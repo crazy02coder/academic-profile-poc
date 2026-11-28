@@ -277,6 +277,7 @@ async def _tez_detail(client, card: dict, sem) -> dict:
         return card
     card["advisor"] = clean(re.sub(r"<[^>]+>", " ", d.get("danisman") or "").replace("Danışman:", ""))
     card["place"] = clean(d.get("yer") or "")
+    card["jury"] = clean(re.sub(r"<[^>]+>", " ", str(d.get("juri") or d.get("juriUyeleri") or "")))
     card["abstract_tr"] = clean(d.get("trOzet") or "")[:3000]
     card["abstract_en"] = clean(d.get("enOzet") or "")[:3000]
     return card
@@ -300,7 +301,7 @@ async def tez_one(kayitno: str, tezno: str) -> dict:
     """Tek bir tezin ayrıntısı (danışman, yer, Türkçe ve İngilizce özet): kullanıcı tezi açtığında okunur."""
     async with httpx.AsyncClient(timeout=30, follow_redirects=True, event_hooks=RATE_HOOKS, headers={"User-Agent": USER_AGENT}) as client:
         card = await _tez_detail(client, {"kayitno": kayitno, "tezno": tezno}, asyncio.Semaphore(1))
-    return {k: card.get(k, "") for k in ("advisor", "place", "abstract_tr", "abstract_en")}
+    return {k: card.get(k, "") for k in ("advisor", "jury", "place", "abstract_tr", "abstract_en")}
 
 
 async def tez_works(profile, log, details: bool = False) -> tuple[list[dict], dict | None]:

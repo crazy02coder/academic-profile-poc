@@ -163,8 +163,46 @@ async def groups() -> list[dict]:
         raise RuntimeError("WhatsApp bağlı değil.")
     from neonize.utils.jid import Jid2String
     rows = await asyncio.wait_for(_client.get_joined_groups(), 20)
-    out = [{"jid": Jid2String(g.JID), "name": g.GroupName.Name or "Adsız grup", "members": len(g.Participants)} for g in rows]
+    try:
+        names = {c.JID.User: c.Info.FullName or c.Info.PushName for c in await asyncio.wait_for(_client.contact.get_all_contacts(), 20)}
+    except Exception:  # noqa: BLE001 — rehber okunamazsa üyeler numarayla görünür
+        names = {}
+
+    def people(g) -> list[dict]:
+        found = []
+        for p in g.Participants:
+            j = p.PhoneNumber if p.PhoneNumber.User else p.JID
+            if j.Server == "s.whatsapp.net":
+                found.append({"phone": "+" + j.User, "name": names.get(j.User) or "+" + j.User})
+        return sorted(found, key=lambda x: x["name"].lower())
+
+    out = [{"jid": Jid2String(g.JID), "name": g.GroupName.Name or "Adsız grup", "members": len(g.Participants), "people": people(g)} for g in rows]
     return sorted(out, key=lambda g: g["name"].lower())
+
+
+async def contacts() -> list[dict]:
+    """Bağlı hesabın rehberi (alıcı seçimi için): ad ve numara."""
+    if not ready():
+        raise RuntimeError("WhatsApp bağlı değil.")
+    rows = await asyncio.wait_for(_client.contact.get_all_contacts(), 20)
+    out = {}
+    for c in rows:
+        name = c.Info.FullName or c.Info.FirstName  # yalnız rehbere kayıtlı kişiler (tanınmayan numaralar gelmez)
+        if name and c.JID.Server == "s.whatsapp.net":
+            out[c.JID.User] = {"phone": "+" + c.JID.User, "name": name}
+    return sorted(out.values(), key=lambda c: c["name"].lower())
+
+
+async def avatar(phone: str) -> str:
+    """Kişinin profil fotoğrafının adresi; yoksa ya da gizliyse boş."""
+    from neonize.utils.jid import build_jid
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    if not ready() or not digits:
+        return ""
+    try:
+        return (await asyncio.wait_for(_client.get_profile_picture(build_jid(digits)), 10)).URL
+    except Exception:  # noqa: BLE001 — fotoğraf yok ya da gizli
+        return ""
 
 
 async def _drop(forget: bool = False) -> None:

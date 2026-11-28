@@ -34,8 +34,8 @@
   const GROUPS = [
     [".uni-grid", "deep"], [".timeline", "side"], [".co-list", "rise"], [".proj-list", "rise"], [".place-list", "rise"], [".campus-btns", "rise"],
     [".kpis", "rise"], [".t-score-grid, .sc-grid, .t-cards", "rise"], [".student-term-courses", "drop"], [".section-list", "drop"], [".pat-list", "rise"],
-    [".collabs", "rise"], [".bubble-grid", "deep"], [".home-tiles, .tile-row", "deep"], [".settings-pane.on", "rise"], [".aday-list", "drop"], [".lp-grid", "rise"],
-    ["#unitStaff, .staff-list, .people-list", "rise"], ["tbody", "drop"],
+    [".collabs", "rise"], [".home-tiles, .tile-row", "deep"], [".settings-pane.on", "rise"], [".aday-list", "drop"], [".lp-grid", "rise"],
+    ["#unitStaff, .staff-list, .people-list", "rise"], ["tbody", "drop"], [".col-body", "side"],
   ];
   const FROM = {
     deep: { opacity: 0, transform: "perspective(1100px) translateZ(-320px) rotateX(24deg) scale(.82)" },
@@ -62,6 +62,7 @@
       hosts.forEach((host) => land([...host.children], mode));
     });
     count(scope); tabsFor(scope);
+    (scope.matches("[data-co3d]") ? [scope] : [...scope.querySelectorAll("[data-co3d]")]).forEach((el) => { if (!el.dataset.on) net3d(el); });
   }
   // Açılan bölüm (accordion): içindekiler özetin altından sırayla düşer.
   document.addEventListener("toggle", (e) => {
@@ -74,8 +75,66 @@
     });
   }, true);
 
+  /* ---------------------------------------------------------------- 3B iş birliği ağı (three.js) */
+  // Ortadaki kişi ve çevresinde birlikte çalıştıkları: çok ortak yayını olan merkeze yakın durur. Sürükle: döndür; yüze tıkla: kartını aç.
+  async function net3d(host) {
+    host.dataset.on = "1";
+    const rows = [...host.parentElement.querySelectorAll(".co-row")].slice(0, 40);
+    const T = rows.length < 2 ? null : await import("/static/vendor/three.module.min.js").catch(() => null);
+    if (!T || !host.isConnected) { host.remove(); return; }
+    const canvas = document.createElement("canvas"), tip = document.createElement("span"); tip.hidden = true; host.append(canvas, tip);
+    const r = new T.WebGLRenderer({ canvas, alpha: true, antialias: true }); r.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+    const scene = new T.Scene(), cam = new T.PerspectiveCamera(42, 1, .1, 100), world = new T.Group(); scene.add(world); cam.position.z = 12.5;
+    const iris = getComputedStyle(document.documentElement).getPropertyValue("--iris").trim() || "#4a3cf5";
+    const face = (label, src, size) => {
+      const cv = document.createElement("canvas"); cv.width = cv.height = 128;
+      const g = cv.getContext("2d"), tex = new T.CanvasTexture(cv); tex.colorSpace = T.SRGBColorSpace;
+      const draw = (img) => {
+        g.clearRect(0, 0, 128, 128); g.save(); g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fillStyle = "#eceafd"; g.fill(); g.clip();
+        if (img) { const k = Math.max(128 / img.width, 128 / img.height); g.drawImage(img, 64 - img.width * k / 2, 64 - img.height * k * .42, img.width * k, img.height * k); }
+        else { g.fillStyle = iris; g.font = "600 44px Inter, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(label, 64, 68); }
+        g.restore(); g.lineWidth = 6; g.strokeStyle = iris; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.stroke(); tex.needsUpdate = true;
+      };
+      draw(null);
+      if (src) { const img = new Image(); img.onload = () => draw(img); img.src = src; }
+      const s = new T.Sprite(new T.SpriteMaterial({ map: tex })); s.scale.setScalar(size); return s;
+    };
+    const me = document.querySelector(".ph-branding h1, .view h1")?.textContent.trim() || "";
+    world.add(face(me.split(/\s+/).map((w) => w[0]).slice(0, 2).join(""), document.querySelector(".ph-branding img[src*='/photo']")?.src, 2.3));
+    const nodes = rows.map((row, i) => {
+      const w = (parseFloat(row.style.getPropertyValue("--w")) || 0) / 100, R = 3.1 + 2.6 * (1 - w);
+      const y = 1 - (2 * (i + .5)) / rows.length, q = Math.sqrt(1 - y * y), a = i * 2.39996;
+      const s = face(row.querySelector(".co-av").textContent.trim().slice(0, 2), `${row.querySelector(".co-av img")?.getAttribute("src") || ""}`, 1.05 + w * .7);
+      s.position.set(Math.cos(a) * q * R, y * R * .72, Math.sin(a) * q * R); s.userData = { row, name: row.querySelector(".co-main b").textContent };
+      world.add(s, new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(), s.position]), new T.LineBasicMaterial({ color: iris, transparent: true, opacity: .18 + w * .5 })));
+      return s;
+    });
+    const ray = new T.Raycaster(), ptr = new T.Vector2();
+    let drag = null, moved = 0, hot = null, spin = 0;
+    canvas.onpointerdown = (e) => { drag = { x: e.clientX, y: e.clientY }; moved = 0; canvas.setPointerCapture(e.pointerId); };
+    canvas.onpointerup = () => { drag = null; if (moved < 5 && hot) hot.userData.row.click(); };
+    canvas.onpointerleave = () => { hot = null; tip.hidden = true; };
+    canvas.onpointermove = (e) => {
+      const b = canvas.getBoundingClientRect();
+      if (drag) { world.rotation.y += (e.clientX - drag.x) * .008; world.rotation.x = Math.max(-.9, Math.min(.9, world.rotation.x + (e.clientY - drag.y) * .005)); moved += Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y); drag = { x: e.clientX, y: e.clientY }; return; }
+      ptr.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1); ray.setFromCamera(ptr, cam);
+      hot = ray.intersectObjects(nodes)[0]?.object || null; canvas.style.cursor = hot ? "pointer" : "grab";
+      tip.hidden = !hot; if (hot) { tip.textContent = hot.userData.name; tip.style.transform = `translate(${e.clientX - b.left + 14}px, ${e.clientY - b.top - 10}px)`; }
+    };
+    const tick = () => {
+      if (!host.isConnected) { r.dispose(); return; }
+      requestAnimationFrame(tick);
+      const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
+      if (canvas.width !== Math.round(w * r.getPixelRatio())) { r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+      if (!drag && !hot && !calm) world.rotation.y += .0022;
+      spin += .02; nodes.forEach((s, i) => { s.position.y += Math.sin(spin + i) * .0015; });
+      r.render(scene, cam);
+    };
+    tick();
+  }
+
   /* ---------------------------------------------------------------- sayaç */
-  const COUNT = ".kpi b, .co-side b, .tab .n, .fx-count, .t-score-total b, .sc-num, .metric b, .stat b, .globe-head b";
+  const COUNT = ".kpi b, .co-side b, .tab .n, .fx-count, .t-score-total b, .sc-num, .metric b, .stat b, .globe-head b, .t-item-num b, .stat-pill b";
   function count(scope) {
     if (calm) return;
     scope.querySelectorAll(COUNT).forEach((el) => {
@@ -134,17 +193,18 @@
   const LIT = ".uni-card, .co-row, .proj-row, .ai-idea, .campus-btn, .place-row, .person, .thesis, .kpi, .settings-pane .card, .t-score-card, .collab";
   if (!calm && matchMedia("(hover: hover) and (pointer: fine)").matches) {
     let tilted = null;
+    const TILT = ".uni-card, .entry, .co-row, .proj-row, .kpi, .t-item, .thesis.clickable, .publication-table tbody tr, .library-org-card, .pm-fact, .ai-idea, .collab";
     document.addEventListener("pointermove", (e) => {
       const el = e.target.closest?.(LIT);
       if (el) { const r = el.getBoundingClientRect(); el.style.setProperty("--mx", `${e.clientX - r.left}px`); el.style.setProperty("--my", `${e.clientY - r.top}px`); }
-      const card = e.target.closest?.(".uni-card, .bubble");
-      if (tilted && tilted !== card) { tilted.style.transform = ""; tilted = null; }
+      // 3B eğilme: açı CSS değişkeniyle verilir (öğenin kendi transform'u ezilmez)
+      const card = e.target.closest?.(TILT);
+      if (tilted && tilted !== card) { tilted.classList.remove("fx-tilt"); tilted.style.removeProperty("--rx"); tilted.style.removeProperty("--ry"); tilted = null; }
       if (card) {
-        const r = card.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
-        card.style.transform = `perspective(900px) rotateX(${(-y * 7).toFixed(2)}deg) rotateY(${(x * 9).toFixed(2)}deg) translateZ(10px)`; tilted = card;
+        const r = card.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5, k = Math.min(1, 320 / r.width);
+        card.classList.add("fx-tilt"); card.style.setProperty("--rx", `${(-y * 10 * k).toFixed(2)}deg`); card.style.setProperty("--ry", `${(x * 12 * k).toFixed(2)}deg`); tilted = card;
       }
     }, { passive: true });
-    document.addEventListener("pointerleave", () => { if (tilted) { tilted.style.transform = ""; tilted = null; } }, true);
   }
 
   /* ---------------------------------------------------------------- başlat */

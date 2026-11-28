@@ -1170,6 +1170,50 @@ async def notify_settings_save(body: NotifySettingsIn):
         raise HTTPException(422, str(exc)) from None
 
 
+_YOK_PHOTOS: dict[str, bytes] = {}
+
+
+@app.get("/api/yok-photo/{guid}")
+async def yok_photo(guid: str):
+    """YÖK Akademik'teki profil fotoğrafı (iş birliği kartları için); oturum boyunca bellekte saklanır."""
+    import base64
+    from fastapi.responses import Response
+    from . import yokdir
+    if not re.fullmatch(r"[A-Za-z0-9-]{8,64}", guid):
+        raise HTTPException(422, "Geçersiz kimlik.")
+    if guid not in _YOK_PHOTOS:
+        # YÖK fotoğrafı ayrı bir uçtan verir; uç yalnız görsel isteyen (Accept: image/*) isteğe yanıt verir, yoksa 406 döner.
+        try:
+            async with yokdir._client(15) as client:
+                r = await client.get(f"{yokdir.API}/akademisyen/{guid}/fotograf", headers={"Accept": "image/*,*/*"})
+            _YOK_PHOTOS[guid] = r.content if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") else b""
+        except Exception as exc:  # noqa: BLE001 — YÖK'e ulaşılamadı; sonra yeniden denenir
+            logger.warning("YÖK fotoğrafı okunamadı (%s): %s", guid, type(exc).__name__)
+            raise HTTPException(404, "Fotoğraf okunamadı.") from None
+    if not _YOK_PHOTOS[guid]:
+        raise HTTPException(404, "Fotoğraf yok.")
+    return Response(_YOK_PHOTOS[guid], media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/api/whatsapp/contacts")
+async def whatsapp_contacts():
+    from . import whatsapp
+    try:
+        return await whatsapp.contacts()
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(409, str(exc) if isinstance(exc, RuntimeError) else f"Rehber okunamadı ({type(exc).__name__}).") from None
+
+
+@app.get("/api/whatsapp/avatar")
+async def whatsapp_avatar(phone: str):
+    from fastapi.responses import RedirectResponse
+    from . import whatsapp
+    url = await whatsapp.avatar(phone[:20])
+    if not url:
+        raise HTTPException(404, "Fotoğraf yok.")
+    return RedirectResponse(url)
+
+
 @app.get("/api/whatsapp/groups")
 async def whatsapp_groups():
     from . import whatsapp
@@ -2020,6 +2064,33 @@ async def firm_teydeb(fid: str, refresh: bool = False):
     if d is None:
         raise HTTPException(404, "Firma resmi listede bulunamadı.")
     return d
+
+
+@app.get("/api/universities/{uid}/career")
+async def university_career(uid: str, refresh: bool = False):
+    """Meslek bakışı: lisansüstü program sayfalarından şemalı çıkarım (kural önce, boş alan için sayfa başına tek model çağrısı)."""
+    from . import career
+    if not re.fullmatch(r"[a-z0-9-]{1,120}", uid) or not await yokdir._university(uid):
+        raise HTTPException(404, "Üniversite bulunamadı.")
+    return await career.programs(uid, _llm, refresh)
+
+
+class ThesisIdeaIn(BaseModel):
+    title: str = Field(min_length=3, max_length=500)
+    abstract: str = Field(default="", max_length=8000)
+    year: str = Field(default="", max_length=10)
+    authors: list[str] = Field(default_factory=list, max_length=30)
+    keywords: list[str] = Field(default_factory=list, max_length=30)
+
+
+@app.post("/api/thesis-idea")
+async def thesis_idea(body: ThesisIdeaIn):
+    """Yayından tez yönleri ve hocaya mesaj cümlesi: tek model çağrısı, yayın başına saklanır. Kişisel bilgi alınmaz."""
+    from . import career
+    try:
+        return await career.thesis_idea(_llm, body.model_dump())
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(503 if isinstance(exc, RuntimeError) else 422, str(exc)) from None
 
 
 @app.get("/api/tez/detail")

@@ -3456,3 +3456,227 @@ details > summary { cursor: pointer; }
 details > summary::marker, details > summary::-webkit-details-marker { color: var(--iris); }
 
 @media (prefers-reduced-motion: reduce) { .fx-splash { transition: opacity .3s ease; } .fx-splash.out { transform: none; opacity: 0; } .side::before { animation: none; } }
+
+/* ================================================================================================================== */
+/* ---- akademik basamaklar */
+.ladder-card { margin-bottom: 18px; }
+.ladder-lead { margin: 0 0 18px; color: var(--text-2); font-size: 14px; }
+.ladder-done { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px 4px 8px; border-radius: 999px; font-size: 12px; font-weight: 650; color: #067647; background: color-mix(in srgb, var(--mint) 18%, transparent); }
+.ladder-done svg { width: 13px; height: 13px; }
+.ladder { position: relative; }
+.ladder ol { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+.ladder-track { position: absolute; left: 12.5%; right: 12.5%; top: 16px; height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.ladder-track i { position: absolute; inset: 0; border-radius: 4px; background: linear-gradient(90deg, var(--iris), var(--mint)); transform-origin: left; transform: scaleX(var(--to)); animation: ladderFill 1.3s var(--ease-out) .15s backwards; }
+.ladder li { display: grid; justify-items: center; gap: 3px; text-align: center; animation: ladderStep .6s var(--spring) backwards; animation-delay: calc(.2s + var(--i) * .28s); }
+.ladder-dot { display: grid; place-items: center; width: 36px; height: 36px; margin-bottom: 6px; border-radius: 50%; color: #fff; background: var(--surface); border: 2px dashed var(--line-2); box-sizing: border-box; }
+.ladder-dot svg { width: 17px; height: 17px; }
+.ladder li.done .ladder-dot { border: 0; background: linear-gradient(135deg, var(--iris), var(--iris-2)); }
+.ladder li.now .ladder-dot { border: 0; background: var(--mint); box-shadow: 0 0 0 0 color-mix(in srgb, var(--mint) 55%, transparent); animation: ladderPulse 1.9s ease-out infinite 1.4s; }
+.ladder li b { font-size: 14px; font-weight: 650; }
+.ladder li small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ladder li.next b { color: var(--muted); font-weight: 550; }
+.ladder li.now small { color: #067647; font-weight: 650; }
+@keyframes ladderFill { from { transform: scaleX(0); } }
+@keyframes ladderStep { from { opacity: 0; transform: translateY(10px) scale(.9); } }
+@keyframes ladderPulse { to { box-shadow: 0 0 0 14px transparent; } }
+@media (max-width: 560px) { .ladder li b { font-size: 12px; } .ladder-dot { width: 30px; height: 30px; } .ladder-track { top: 13px; } }
+/* zaman çizgisi: çizgi yukarıdan aşağı çizilir; bulunulan görev işaretlenir */
+.timeline::before { transform-origin: top; animation: tlDraw 1.1s var(--ease-out) backwards; }
+.timeline li { padding-left: 6px; margin-left: -6px; }
+.timeline.career li:first-child .tl-role::after { content: "Şu an"; margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 650; color: #067647; background: color-mix(in srgb, var(--mint) 18%, transparent); vertical-align: 2px; }
+@keyframes tlDraw { from { transform: scaleY(0); } }
+
+/* ---- proje / patent penceresi: içeriği kadar yer kaplar; özet = süre çubuğu + bilgi kutuları */
+.modal-box.modal-full { width: min(880px, calc(100vw - 32px)); min-height: 0; }
+.project-modal h2 { font-size: 22px; letter-spacing: -.02em; max-width: 40ch; }
+.pm-pane.on { display: grid; gap: 14px; }
+.pm-span { padding: 16px 18px 18px; border: 1px solid var(--line); border-radius: 16px; background: color-mix(in srgb, var(--iris) 3%, var(--surface)); }
+.pm-span-ends { display: flex; justify-content: space-between; align-items: end; gap: 12px; margin-bottom: 12px; }
+.pm-span-ends span { display: grid; gap: 2px; } .pm-span-ends span:last-child { text-align: right; }
+.pm-span-ends small { font-size: 12px; color: var(--muted); } .pm-span-ends b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.pm-span-ends em { font-style: normal; font-size: 12.5px; font-weight: 650; color: var(--iris); padding: 3px 10px; border-radius: 999px; background: var(--primary-soft); }
+.pm-span-bar { height: 8px; border-radius: 8px; background: var(--line); overflow: hidden; }
+.pm-span-bar i { display: block; height: 100%; width: var(--p); border-radius: 8px; background: linear-gradient(90deg, var(--iris), var(--iris-2)); transform-origin: left; animation: ladderFill .9s var(--ease-out) .1s backwards; }
+.pm-span-bar.done i { background: linear-gradient(90deg, var(--iris), var(--mint)); }
+.pm-fact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.pm-fact { display: grid; gap: 4px; align-content: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.pm-fact small { font-size: 12px; color: var(--muted); }
+.pm-fact b { font-size: 15px; font-weight: 650; line-height: 1.3; }
+.pm-fact.money b { font-size: 19px; color: #067647; font-variant-numeric: tabular-nums; }
+.pm-fact.ok b::before, .pm-fact.live b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--mint); vertical-align: 1px; }
+.pm-fact.live b::before { background: var(--iris); animation: navDot 2s ease-out infinite; }
+.pm-table:empty { display: none; }
+.pm-row small { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 550; }
+/* proje satırları: geniş ekranda iki sütun kart */
+.proj-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); align-items: stretch; }
+.proj-row { align-content: start; }
+@media (prefers-reduced-motion: reduce) {
+  .ladder li, .ladder-track i, .ladder li.now .ladder-dot, .timeline::before, .pm-span-bar i { animation: none; }
+}
+
+/* ================================================================================================================== */
+/* ---- yan menüde yanıp sönen nokta yok */
+.nav a.active::after { display: none; }
+/* ---- kartlar 3B: fareye doğru eğilir, öne çıkar */
+.fx-tilt { transform: perspective(800px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(14px) !important; transition: transform .12s ease-out !important; box-shadow: var(--shadow-lg); z-index: 3; position: relative; }
+.uni-grid { padding: 10px 12px; }
+/* ---- ana sayfa: başlığın arkasında 3B küre */
+.hero-3d { position: absolute; left: 50%; top: 50%; width: min(760px, 100%); height: 130%; translate: -50% -50%; opacity: .5; pointer-events: none; -webkit-mask-image: radial-gradient(closest-side, #000 35%, transparent 92%); mask-image: radial-gradient(closest-side, #000 35%, transparent 92%); }
+/* ---- yayınlar: tablo yerine kart ızgarası (sıralama ve filtre başlıkları üstte araç çubuğu olur) */
+.publication-table, .publication-table thead, .publication-table tbody { display: block; min-width: 0; }
+.publication-datatable.card { background: none; border: 0; box-shadow: none; }
+.publication-table thead tr { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.publication-datatable .publication-table th { width: auto !important; min-width: 0 !important; padding: 4px 6px 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.publication-table th:first-child, .publication-table th:last-child { display: none; }
+.publication-table tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 12px; }
+.publication-table tbody tr { display: grid; grid-template-columns: auto auto 1fr auto; grid-template-areas: "kind year . fav" "title title title title" "src src src src" "ver ver cite cite"; gap: 8px 10px; align-items: center; align-content: start;
+  padding: 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow-sm); }
+.publication-table tbody tr:hover { background: var(--surface); border-color: var(--iris); }
+.publication-datatable .publication-table td { display: block; width: auto !important; padding: 0; border: 0; }
+.publication-table td:nth-child(1) { display: none !important; }
+.publication-table td:nth-child(2) { grid-area: title; } .publication-table td:nth-child(3) { grid-area: kind; } .publication-table td:nth-child(4) { grid-area: year; font-weight: 700; color: var(--iris); }
+.publication-table td:nth-child(5) { grid-area: src; } .publication-table td:nth-child(6) { grid-area: ver; } .publication-table td:nth-child(8) { grid-area: fav; }
+.publication-table td:nth-child(7) { grid-area: cite; justify-self: end; font-weight: 700; font-variant-numeric: tabular-nums; }
+.publication-table td:nth-child(7)::after { content: " atıf"; font-weight: 500; font-size: 12px; color: var(--muted); }
+.publication-table td[colspan] { grid-column: 1 / -1; }
+.publication-table tbody tr:has(td[colspan]) { grid-column: 1 / -1; display: block; }
+.publication-table .t-title { font-size: 15px; font-weight: 650; line-height: 1.4; }
+/* ---- proje ve patent satırları: kart */
+.thesis, .thesis:first-child { margin: 0 0 12px; padding: 16px 18px; border: 1px solid var(--line); border-left: 3px solid var(--iris); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-sm); }
+.thesis.clickable { cursor: pointer; }
+/* ---- açılır bölümler (accordion): hap başlık, dönen ok, açılınca çerçeveli gövde */
+.thesis summary, .student-links > summary, details.line-item > summary { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 10px; border-radius: 999px; list-style: none; cursor: pointer;
+  font-size: 12.5px; font-weight: 650; color: var(--iris); background: var(--primary-soft); transition: background-color .16s ease, transform .5s var(--spring); }
+.thesis summary::-webkit-details-marker, .student-links > summary::-webkit-details-marker { display: none; }
+.thesis summary::before, .student-links > summary::before, details.line-item > summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .3s var(--spring); }
+details[open] > summary::before { transform: rotate(45deg) !important; }
+.thesis summary:active { transform: scale(.96); }
+.thesis .abs { margin-top: 10px; padding: 14px 16px; border-radius: 14px; background: color-mix(in srgb, var(--iris) 4%, var(--surface)); border: 1px solid var(--line); }
+.student-accordion { border-radius: 18px; overflow: hidden; transition: border-color .2s ease, box-shadow .2s ease; }
+.student-accordion > summary { transition: background-color .16s ease; }
+.student-accordion > summary:hover { background: color-mix(in srgb, var(--iris) 5%, transparent); }
+.student-accordion[open] { border-color: color-mix(in srgb, var(--iris) 40%, var(--line)); box-shadow: var(--shadow); }
+.student-accordion[open] > summary { background: linear-gradient(90deg, color-mix(in srgb, var(--iris) 10%, transparent), transparent); border-bottom: 1px solid var(--line); }
+.student-accordion > summary > :last-child { transition: transform .35s var(--spring); }
+.student-accordion[open] > summary > :last-child { transform: rotate(180deg); }
+/* ---- ekstra bilgi: sayılar hap içinde */
+.extra-info-value { display: flex; flex-wrap: wrap; gap: 8px; line-height: 1.3; }
+.stat-pill { display: inline-flex; align-items: baseline; gap: 7px; padding: 8px 14px; border-radius: 14px; border: 1px solid var(--line); background: color-mix(in srgb, var(--iris) 4%, var(--surface)); font-size: 13px; color: var(--text-2); }
+.stat-pill b { font-size: 20px; font-weight: 750; color: var(--iris); font-variant-numeric: tabular-nums; }
+/* ---- WhatsApp rehberi */
+.nt-find { margin: 8px 0; }
+.nt-contact i { position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; font-style: normal; font-weight: 700; font-size: 13px; color: var(--iris); background: var(--primary-soft); }
+.nt-contact img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.nt-contact[hidden] { display: none; }
+
+/* ================================================================================================================== */
+/* ---- yayın kartları: yana taşmaz; alt çubuk (sayı, sayfa, dışa aktar) ayrı kart */
+.publication-datatable > .tbl-wrap { overflow: visible; }
+.publication-table { width: 100% !important; min-width: 0 !important; }
+.publication-table tbody tr, .publication-datatable .publication-table td { min-width: 0; overflow-wrap: anywhere; }
+.publication-table .chips { flex-wrap: wrap; }
+.publication-datatable .dt-footer { margin-top: 14px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+/* ---- dersler, ödüller: kart ızgarası */
+.list-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.list-row { display: grid; gap: 8px; align-content: start; padding: 16px; border-radius: 16px; background: var(--surface); border-top: 3px solid var(--iris); box-shadow: var(--shadow-sm); }
+.list-row b { font-size: 14.5px; line-height: 1.35; }
+.list-row .chips { margin: 0 !important; }
+/* ---- metrikler: renkli kutu yerine sade kart, sayılar büyük */
+.mt-box, .mt-box.wos, .mt-box.scopus { padding: 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); border-top: 3px solid #d92d20; }
+.mt-box.scopus { border-top-color: #f08c00; }
+.mt-box h4 { margin-bottom: 12px; font-size: 13.5px; font-weight: 650; letter-spacing: 0; text-transform: none; }
+.mt-box dl { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.mt-box dl div { display: grid; gap: 2px; padding: 10px 8px; border: 0; border-radius: 12px; text-align: center; background: color-mix(in srgb, var(--text) 4%, transparent); }
+.mt-box dd { order: -1; font-size: 24px; font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.mt-box dt { font-size: 12px; color: var(--muted); opacity: 1; }
+/* ---- araştırma alanları */
+.yk-field, .yk-field.lead { padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); border-left: 3px solid var(--line-2); background: var(--surface); }
+.yk-field.lead { border-left-color: var(--iris); background: color-mix(in srgb, var(--iris) 5%, var(--surface)); }
+.yk-field small, .yk-field.lead small { font-size: 12px; font-weight: 550; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.yk-field > div { font-size: 15px; font-weight: 600; }
+.yk-field.lead > div { font-size: 17px; }
+/* ---- WhatsApp: grup üyeleri */
+.nt-members { margin: -2px 0 4px 12px; }
+.nt-members summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--iris); padding: 4px 0; }
+.nt-members .nt-groups { margin-top: 6px; max-height: 200px; }
+
+/* ================================================================================================================== */
+/* ---- profil kapağı: menü kesilmesin (kart taşmayı kırpmaz; köşeyi kapak kendi yuvarlar) */
+.card:has(> .ph-branding) { overflow: visible; }
+.ph-branding, .ph-band { border-radius: 23px 23px 0 0 !important; }
+/* ---- patentler: üst üste duran kağıtlar; üstüne gelince sayfa 3B kalkar */
+.thesis.patent-sheet { position: relative; margin: 0 6px 22px 0; padding: 22px 26px 20px; border: 1px solid var(--line); border-left: 1px solid var(--line); border-radius: 4px 18px 4px 4px;
+  background: linear-gradient(var(--surface), var(--surface)) padding-box, repeating-linear-gradient(transparent 0 27px, color-mix(in srgb, var(--iris) 7%, transparent) 27px 28px);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, .06), 6px 6px 0 -1px var(--surface), 6px 6px 0 0 var(--line), 12px 12px 0 -1px var(--surface), 12px 12px 0 0 var(--line);
+  transform-origin: left center; transition: transform .45s var(--spring), box-shadow .3s ease; }
+.thesis.patent-sheet::after { content: ""; position: absolute; top: -1px; right: -1px; width: 26px; height: 26px; border-radius: 0 18px 0 6px; background: linear-gradient(225deg, var(--bg) 50%, color-mix(in srgb, var(--iris) 18%, var(--surface)) 50%); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.thesis.patent-sheet:nth-child(odd) { rotate: -.25deg; } .thesis.patent-sheet:nth-child(even) { rotate: .2deg; }
+.thesis.patent-sheet:hover { transform: perspective(1100px) rotateX(3deg) rotateY(-4deg) translateY(-4px) translateZ(12px); box-shadow: 0 22px 36px -18px rgba(30, 20, 90, .35), 6px 6px 0 -1px var(--surface), 6px 6px 0 0 var(--line), 12px 12px 0 -1px var(--surface), 12px 12px 0 0 var(--line); }
+/* ---- fakülte / bölüm / akademisyen sütunları: soldan sırayla, kapak gibi açılır */
+.miller { perspective: 1600px; }
+.miller .col { transform-origin: left center; animation: colOpen .75s var(--spring) backwards; }
+.miller .col:nth-child(2) { animation-delay: .12s; } .miller .col:nth-child(3) { animation-delay: .24s; }
+@keyframes colOpen { from { opacity: 0; transform: rotateY(-38deg) translateX(-26px); } }
+@media (prefers-reduced-motion: reduce) { .miller .col { animation: none; } .thesis.patent-sheet { rotate: none; transition: none; } }
+
+/* ================================================================================================================== */
+/* ---- profil menüsü: kapak taşanı kırpmaz, menü sayı şeridinin üstünde açılır */
+.ph-branding { overflow: visible !important; position: relative; z-index: 8; }
+.kebab { z-index: 30; }
+/* ---- 3B iş birliği ağı */
+.co-3d { position: relative; height: 440px; padding: 0; overflow: hidden; background: radial-gradient(60% 70% at 50% 50%, color-mix(in srgb, var(--iris) 8%, var(--surface)), var(--surface) 75%); }
+.co-3d canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: pan-y; }
+.co-3d span { position: absolute; left: 0; top: 0; padding: 6px 11px; border-radius: 10px; font-size: 12.5px; font-weight: 600; white-space: nowrap; pointer-events: none; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+.co-3d span[hidden] { display: none; }
+/* ---- proje kartı: kaynak rozeti akışta durur, etiketlerle çakışmaz */
+.proj-row { padding: 16px 18px; }
+.proj-row > .proj-src { position: static; justify-self: start; }
+.proj-row .chips { flex-wrap: wrap; }
+/* ---- firma / üniversite projeleri: kutu ızgarası */
+:where(div, section):has(> .thesis.clickable) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 14px; align-items: start; }
+:has(> .thesis.clickable) > :not(.thesis) { grid-column: 1 / -1; }
+:has(> .thesis.clickable) > .thesis { margin: 0; height: 100%; box-sizing: border-box; }
+/* ---- patent kağıtları: üst üste binmez */
+.thesis.patent-sheet, .thesis.patent-sheet:nth-child(odd), .thesis.patent-sheet:nth-child(even) { rotate: none; margin: 0 16px 34px 0; }
+.thesis.patent-sheet:hover { z-index: 2; }
+
+/* ================================================================================================================== */
+/* ---- meslek bakışı */
+.cv { display: grid; gap: 16px; }
+.cv-lead { margin: 0 0 12px; font-size: 13.5px; max-width: 80ch; }
+.cv-none { margin: 4px 0 0; }
+.cv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px; }
+.cv-prog { display: grid; gap: 10px; align-content: start; padding: 16px; border-top: 3px solid var(--iris); }
+.cv-prog h4 { margin: 0; font-size: 15px; line-height: 1.35; }
+.cv-rows { display: grid; gap: 6px; }
+.cv-row { display: grid; grid-template-columns: 110px 1fr; gap: 10px; font-size: 13px; }
+.cv-row small { color: var(--muted); font-size: 12.5px; }
+.cv-verify { font-style: normal; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; color: #9a6700; background: rgba(250, 176, 5, .16); white-space: nowrap; }
+.cv-quote { margin: 0; padding: 10px 12px; border-left: 3px solid var(--line-2); border-radius: 0 10px 10px 0; background: color-mix(in srgb, var(--text) 3%, transparent); font-size: 12.5px; color: var(--text-2); }
+.cv-prog footer, .cv-item footer, .ot-row footer { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+.cv-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-bottom: 12px; }
+.cv-list { display: grid; gap: 10px; }
+.cv-item { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; font-size: 13px; }
+.cv-item span { color: var(--text-2); }
+.cv-foot { margin: 0; text-align: center; }
+@media (max-width: 640px) { .cv-form { grid-template-columns: 1fr; } }
+/* ---- yayından tez önerisi */
+.m-thesis { margin-top: 18px; display: grid; gap: 10px; }
+.idea-list { display: grid; gap: 8px; }
+.idea { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; cursor: pointer; transition: border-color .16s ease, background-color .16s ease; }
+.idea input { position: absolute; opacity: 0; pointer-events: none; }
+.idea.on { border-color: var(--iris); background: color-mix(in srgb, var(--iris) 5%, var(--surface)); }
+.idea:focus-within { outline: 2px solid var(--iris); outline-offset: 2px; }
+.idea span { font-size: 13.5px; color: var(--text-2); line-height: 1.5; }
+.idea small { font-size: 12px; color: var(--muted); }
+.idea-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }
+.idea-msg { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.6; resize: vertical; }
+.idea-msg:focus { outline: 0; border-color: var(--iris); box-shadow: 0 0 0 4px var(--glow); }
+@media (max-width: 640px) { .idea-form { grid-template-columns: 1fr; } }
+/* ---- kendi tezleri */
+.ot-card { margin-bottom: 18px; }
+.ot-list { display: grid; gap: 10px; }
+.ot-row { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--mint); border-radius: 14px; }
+.ot-row b { font-size: 14.5px; line-height: 1.4; }
+.ot-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 4px 0; }
+.ot-people div { display: grid; gap: 2px; } .ot-people dt { font-size: 12px; color: var(--muted); } .ot-people dd { margin: 0; font-size: 13.5px; }
