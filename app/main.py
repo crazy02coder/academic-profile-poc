@@ -2075,6 +2075,13 @@ async def university_career(uid: str, refresh: bool = False):
     return await career.programs(uid, _llm, refresh)
 
 
+@app.get("/api/career/terms")
+async def career_terms(job: str = Query(default="", max_length=60), dept: str = Query(default="", max_length=80)):
+    """Meslek ve lisans bölümü için alan terimleri (program eşleştirmesi ve danışman araması bunlarla yapılır)."""
+    from . import career
+    return await career.terms(_llm, job, dept)
+
+
 class ThesisIdeaIn(BaseModel):
     title: str = Field(min_length=3, max_length=500)
     abstract: str = Field(default="", max_length=8000)

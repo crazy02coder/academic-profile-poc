@@ -3680,3 +3680,7 @@ details[open] > summary::before { transform: rotate(45deg) !important; }
 .ot-row b { font-size: 14.5px; line-height: 1.4; }
 .ot-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 4px 0; }
 .ot-people div { display: grid; gap: 2px; } .ot-people dt { font-size: 12px; color: var(--muted); } .ot-people dd { margin: 0; font-size: 13.5px; }
+
+.cv-page { margin: -6px 0 0; font-size: 12px; }
+.cv-terms { margin: 0 0 10px; font-size: 12.5px; }
+.cv-item .chips { margin: 2px 0; }

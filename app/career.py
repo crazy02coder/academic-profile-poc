@@ -34,6 +34,7 @@ _RULES = {
     "gun_saat": r"pazartesi|sali\b|carsamba|persembe|cuma\b|cumartesi|pazar\b|hafta sonu|hafta ici|\b\d{1,2}[:.]\d{2}\s*[-–]\s*\d{1,2}[:.]\d{2}",
     "donem": r"\d+\s*(?:yariyil|donem|semester)",
 }
+_PROGRAM = re.compile(r"yuksek lisans|doktora|tezli|tezsiz|master|\bphd\b|\bmba\b|butunlesik|sanatta yeterlik")
 _OUTSIDE = r"sertifika|surekli egitim|\bsem\b|ozel ogrenci|yasam boyu|kurs program"
 
 
@@ -98,16 +99,26 @@ async def programs(uid: str, llm, refresh: bool = False) -> dict:
     from . import student_view
     data = await student_view.get(uid, llm, refresh, section="graduate")
     group = (data.get("groups") or {}).get("graduate") or {}
+    # Sayfa, program başlıklarına göre bölünür: her program kendi başlığı altındaki metinle ayrı karttır; böylece bir
+    # programın ALES/ücret bilgisi başka programa yazılmaz. Program başlığı taşımayan sayfa tek kart kalır.
     pages: dict[str, dict] = {}
+    current: dict[str, str] = {}
     for item in group.get("items") or []:
         url = item.get("source_url") or ""
         if not url:
             continue
-        page = pages.setdefault(url, {"title": item.get("source_title") or item.get("title") or url, "parts": [], "official": item.get("official", True)})
+        page_title = item.get("source_title") or item.get("title") or url
+        heading = clean(item.get("title") or "")
+        if _PROGRAM.search(fold(heading)) and len(heading) <= 140:
+            current[url] = heading
+        name = current.get(url, "")
+        key = f"{url}#{fold(name)}" if name else url
+        page = pages.setdefault(key, {"title": name or page_title, "page": page_title if name else "", "url": url, "parts": [], "official": item.get("official", True)})
         page["parts"].append(" ".join(x for x in (item.get("title"), item.get("quote") or item.get("detail")) if x))
     stamp = time.strftime("%Y-%m-%d", time.localtime(data.get("checked_at") or time.time()))
     model, out, outside = None, [], []
-    for url, page in list(pages.items())[:14]:
+    for page in list(pages.values())[:24]:
+        url = page["url"]
         text = "\n".join(dict.fromkeys(page["parts"]))
         key = "page-" + hashlib.sha256(text.encode()).hexdigest()[:24]  # metin değişmediyse model yeniden çağrılmaz
         row = None if refresh else _load(key)
@@ -125,7 +136,7 @@ async def programs(uid: str, llm, refresh: bool = False) -> dict:
                     pass
             _save(key, row)
         evidence = next((row[f] for f in ("son_basvuru", "ucret", "kontenjan", "ales_sarti", "dil_sarti") if row.get(f)), "") or text[:300]
-        entry = {**row, "title": clean(page["title"])[:200], "kaynak_url": url, "alinma_tarihi": stamp, "kanit_metni": evidence,
+        entry = {**row, "title": clean(page["title"])[:200], "page": clean(page["page"])[:160], "kaynak_url": url, "alinma_tarihi": stamp, "kanit_metni": evidence,
                  "official": page["official"], "text": fold(text)[:4000]}
         (outside if re.search(_OUTSIDE, fold(page["title"] + " " + text[:600])) and not re.search(r"yuksek lisans|doktora", fold(page["title"])) else out).append(entry)
     return {"uid": uid, "status": data.get("status") or "", "home": data.get("home") or "", "checked_at": stamp,
@@ -169,4 +180,39 @@ async def thesis_idea(llm, paper: dict) -> dict:
         raise RuntimeError("Model geçerli bir öneri döndürmedi.")
     result = {"title": title, "has_abstract": bool(abstract), "directions": directions, "created": time.strftime("%Y-%m-%d")}
     _save(key, result)
+    return result
+
+
+# ------------------------------------------------------------------ meslek → alan terimleri
+async def terms(llm, job: str, dept: str) -> dict:
+    """Meslek ve lisans bölümü için alan terimleri (Türkçe ve İngilizce): tek model çağrısı, meslek başına diskte saklanır.
+    Model yoksa yalnız yazılan kelimelerle döner (saklanmaz)."""
+    job, dept = clean(job)[:60], clean(dept)[:80]
+    plain = {"tr": [x for x in (job, dept) if x], "en": [], "model": False}
+    if not job and not dept:
+        return plain
+    key = "terms-" + hashlib.sha256(f"{fold(job)}|{fold(dept)}".encode()).hexdigest()[:24]
+    hit = _load(key)
+    if hit:
+        return hit
+    try:
+        model = await llm() if callable(llm) else llm
+    except Exception:  # noqa: BLE001
+        model = None
+    if not model or not getattr(model, "available", False):
+        return plain
+    schema = {"type": "object", "required": ["tr", "en"], "properties": {"tr": {"type": "array", "items": {"type": "string"}},
+                                                                             "en": {"type": "array", "items": {"type": "string"}}}}
+    try:
+        answer = await model.json(
+            "Bir meslek sahibi lisansüstü program ve danışman arıyor. Mesleğinin ve lisans bölümünün ait olduğu akademik alanı "
+            "anlatan 4-7 Türkçe ve 4-7 İngilizce terim ver (alan ve alt alan adları; ör. mimar → mimarlık, yapı, kentsel tasarım / "
+            "architecture, building, urban design). Derece adları (yüksek lisans, doktora) ve genel kelimeler verme.\n"
+            f"Meslek: {job or '—'}\nLisans bölümü: {dept or '—'}", schema=schema, fast=True, timeout=40) or {}
+    except Exception:  # noqa: BLE001
+        return plain
+    tidy = lambda rows: list(dict.fromkeys(clean(str(x))[:50] for x in (rows or []) if clean(str(x))))[:8]  # noqa: E731
+    result = {"tr": tidy(plain["tr"] + list(answer.get("tr") or [])), "en": tidy(answer.get("en")), "model": True}
+    if result["en"]:
+        _save(key, result)
     return result

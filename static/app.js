@@ -1683,7 +1683,7 @@ const careerSrc = (x) => `<a class="source-link" href="${esc(safeUrl(x.kaynak_ur
 const careerNone = `<p class="muted cv-none">Bu bilgi sitede bulunamadı.</p>`;
 function careerProgramHtml(x) {
   const rows = CAREER_FIELDS.map(([k, label, verify]) => `<div class="cv-row"><small>${label}</small><span>${x[k] ? esc(x[k]) : `<i class="faint">bulunamadı</i>`}${x[k] && verify ? ` <em class="cv-verify">kaynağı doğrulayın</em>` : ""}</span></div>`).join("");
-  return `<article class="card cv-prog"><h4>${esc(x.title)}</h4><div class="cv-rows">${rows}</div>
+  return `<article class="card cv-prog"><h4>${esc(x.title)}</h4>${x.page ? `<p class="faint cv-page">${esc(x.page)}</p>` : ""}<div class="cv-rows">${rows}</div>
     ${x.kanit_metni ? `<blockquote class="cv-quote">${esc(String(x.kanit_metni).slice(0, 320))}</blockquote>` : ""}<footer>${careerSrc(x)}</footer></article>`;
 }
 async function renderCareerView(refresh = false) {
@@ -1723,22 +1723,30 @@ function drawCareer(d, box) {
   $$("[data-cv-filter]", box).forEach((b) => { b.onclick = () => { f[b.dataset.cvFilter] = !f[b.dataset.cvFilter]; drawCareer(d, box); }; });
   $("[data-cv-fit]", box).onsubmit = async (e) => {
     e.preventDefault();
-    const job = $("#cvJob").value.trim(), dept = $("#cvDept").value.trim(), terms = [job, dept].map(fold).flatMap((t) => t.split(/\s+/)).filter((t) => t.length > 3);
+    const job = $("#cvJob").value.trim(), dept = $("#cvDept").value.trim();
     const fit = $("#cvFit"), adv = $("#cvAdvisors");
-    if (!terms.length) { fit.innerHTML = `<p class="muted cv-none">Meslek ya da bölüm yaz.</p>`; return; }
-    const hits = all.filter((x) => terms.some((t) => x.text.includes(t) || fold(x.title).includes(t)));
-    fit.innerHTML = hits.length ? `<div class="cv-list">${hits.map((x) => `<div class="cv-item"><b>${esc(x.title)}</b><span>${x.hazirlik ? `Bilimsel hazırlık: ${esc(x.hazirlik)}` : "Bilimsel hazırlık bilgisi sayfada bulunamadı."}</span><footer>${careerSrc(x)}</footer></div>`).join("")}</div>`
-      : `<p class="muted cv-none">Program sayfalarında bu terimler geçmiyor. Başvuru koşulu için enstitüye danışın.</p>`;
+    if (!job && !dept) { fit.innerHTML = `<p class="muted cv-none">Meslek ya da bölüm yaz.</p>`; return; }
+    fit.innerHTML = `<div class="loading-line" role="status"><span class="spinner"></span>Alan terimleri hazırlanıyor…</div>`;
+    // Meslek alan terimlerine çevrilir (tek model çağrısı, meslek başına saklanır); model yoksa yazılan kelimeyle sürer.
+    const tm = await api(`/api/career/terms?${new URLSearchParams({ job, dept })}`, { quiet: true }).catch(() => ({ tr: [job, dept].filter(Boolean), en: [] }));
+    const words = [...new Set([...(tm.tr || []), ...(tm.en || [])].map((t) => fold(t).trim()).filter((t) => t.length > 2))];
+    // Tam kelime ya da kök + çekim eki: "doktor" yalnız "doktor", "doktorlar", "doktorluk" ile eşleşir; "doktora" ile eşleşmez.
+    const SUFFIX = "(?:lar|ler|lik|luk|ligi|lugu|i|u|in|un|nin|nun|s)?";
+    const rx = words.map((t) => [t, new RegExp(`(?:^|[^a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}${SUFFIX}(?![a-z0-9])`)]);
+    const hits = all.map((x) => ({ x, by: rx.filter(([, r]) => r.test(`${fold(x.title)} ${x.text}`)).map(([t]) => t) })).filter((h) => h.by.length);
+    fit.innerHTML = `<p class="faint cv-terms">${tm.model ? "Alan terimleri" : "Aranan kelimeler (model bağlı değil)"}: ${words.map(esc).join(", ")}</p>` + (hits.length ? `<div class="cv-list">${hits.map(({ x, by }) => `<div class="cv-item"><b>${esc(x.title)}</b><span class="chips">${by.map((t) => `<span class="chip blue">eşleşen: ${esc(t)}</span>`).join("")}</span><span>${x.hazirlik ? `Bilimsel hazırlık: ${esc(x.hazirlik)}` : "Bilimsel hazırlık bilgisi sayfada bulunamadı."}</span><footer>${careerSrc(x)}</footer></div>`).join("")}</div>`
+      : `<p class="muted cv-none">Program sayfalarında bu terimler geçmiyor. Başvuru koşulu için enstitüye danışın.</p>`);
     hydrateIcons(fit);
-    if (job.length < 3) return;
+    const topic = (tm.tr || []).slice(0, 3).join(" ") || job, english = (tm.en || []).slice(0, 4).join(" ");
+    if (topic.length < 3) return;
     adv.innerHTML = `<div class="loading-line" role="status"><span class="spinner"></span>Yakın akademisyenler aranıyor…</div>`;
     try {
-      const r = await api(`/api/tools/advisors?q=${encodeURIComponent(job)}&uni=${encodeURIComponent(d.id)}&mode=tez`, { quiet: true });
+      const r = await api(`/api/tools/advisors?${new URLSearchParams({ q: topic, uni: d.id, mode: "tez", ...(english ? { english } : { translate: "true" }) })}`, { quiet: true });
       adv.innerHTML = (r.items || []).length ? `<div class="t-advisors">${r.items.slice(0, 6).map((a, i) => `<article class="card t-adv"><div class="t-adv-rank">${i + 1}</div>${avatar(a.name, a.job_id ? `/api/jobs/${encodeURIComponent(a.job_id)}/photo?v=2` : "")}
           <div class="t-adv-main"><div class="t-adv-head"><div><h3>${esc(a.name)}</h3><p class="t-adv-unit">${esc([a.institution, a.department].filter(Boolean).join(" · "))}</p></div><div class="t-match"><b>%${a.match}</b><span>uyum</span></div></div>
             <div class="chips t-adv-chips"><span class="chip ${a.active ? "teal" : "gold"}">Son yayın ${esc(String(a.last_year || "—"))}</span><span class="chip">${fmtNum(a.works)} konu yayını</span><span class="chip">${fmtNum(a.citations)} atıf</span></div>
             <div class="t-adv-actions"><a class="btn sm primary" href="${a.chat_id ? `#/profil/${encodeURIComponent(a.chat_id)}` : `#/akademisyenler?q=${encodeURIComponent(a.name)}`}">${icon("user")}${a.chat_id ? "Profili aç" : "Profili incele"}</a>
-              <a class="btn sm ghost" href="#/danisman?mode=tez&uni=${encodeURIComponent(d.id)}&q=${encodeURIComponent(job)}">Danışman bulucuda aç</a></div></div></article>`).join("")}</div><p class="faint">Kaynak: OpenAlex yayın kayıtları · ${new Date().toLocaleDateString("tr-TR")}</p>`
+              <a class="btn sm ghost" href="#/danisman?mode=tez&uni=${encodeURIComponent(d.id)}&q=${encodeURIComponent(topic)}">Danışman bulucuda aç</a></div></div></article>`).join("")}</div><p class="faint">Kaynak: OpenAlex yayın kayıtları · ${new Date().toLocaleDateString("tr-TR")}</p>`
         : `<p class="muted cv-none">${esc(r.message || "Bu terimle yakın akademisyen bulunamadı.")}</p>`;
       hydrateIcons(adv);
     } catch (err) { adv.innerHTML = `<p class="muted cv-none">${esc(err.message || "Danışman araması yapılamadı.")}</p>`; }

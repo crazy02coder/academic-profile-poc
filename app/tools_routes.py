@@ -55,12 +55,12 @@ async def score_criteria_save(body: dict):
 
 
 @router.get("/advisors")
-async def advisor_search(q: str = Query(..., min_length=3, max_length=400), uni: str = Query("", max_length=80), mode: str = "tez"):
+async def advisor_search(q: str = Query(..., min_length=3, max_length=400), uni: str = Query("", max_length=80), mode: str = "tez",
+                         english: str = Query("", max_length=300), translate: bool = False):
     mode = "2209" if mode == "2209" else "tez"
     if mode == "2209" and not uni:
         raise HTTPException(422, "2209-A için kendi üniversiteni seç.")
-    english = ""
-    if not q.isascii():
+    if not english and (translate or not q.isascii()):
         try:
             english = await asyncio.wait_for(library._translate(q, await LLM().probe()), 25)
         except Exception:  # noqa: BLE001  çeviri yoksa Türkçe metinle aranır
