@@ -4078,10 +4078,10 @@ button.wz-card:active { transform: scale(.98); }
 .chat-bar { display: flex; align-items: flex-end; gap: 8px; flex: 1; width: 100%; min-width: 0; padding: 6px 6px 6px 18px; border: 1px solid var(--line-2);
   border-radius: 24px; background: var(--surface); transition: border-color var(--dur-1, 150ms) ease, box-shadow var(--dur-1, 150ms) ease; }
 .chat-bar:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 16%, transparent); }
-:is(.student-chat-form, .composer) .chat-bar :is(textarea, input) { flex: 1; min-width: 0; height: auto; min-height: 0 !important; max-height: 160px; margin: 0;
+:is(.student-chat-form, .composer, .out-pick) .chat-bar :is(textarea, input) { flex: 1; min-width: 0; height: auto; min-height: 0 !important; max-height: 160px; margin: 0;
   padding: 9px 0 !important; border: 0 !important; border-radius: 0; outline: 0; background: none !important; box-shadow: none !important;
   color: var(--text); font: inherit; font-size: 15px; line-height: 1.45; resize: none; field-sizing: content; }
-:is(.student-chat-form, .composer) .chat-bar :is(textarea, input)::placeholder { color: var(--faint); }
+:is(.student-chat-form, .composer, .out-pick) .chat-bar :is(textarea, input)::placeholder { color: var(--faint); }
 .chat-bar-ic { align-self: center; display: grid; color: var(--muted); } .chat-bar-ic svg { width: 18px; height: 18px; }
 .chat-send { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%;
   background: var(--brand); color: var(--on-brand, #fff); cursor: pointer; touch-action: manipulation;
@@ -4137,15 +4137,21 @@ button.wz-card:active { transform: scale(.98); }
 :root[data-theme="dark"] .aday-fact-ic { color: var(--text); background: color-mix(in srgb, var(--brand) 35%, var(--surface)); }
 @media (max-width: 560px) { .aday-fact { flex-basis: 50%; } .aday-fact + .aday-fact::before { display: none; } }
 
-/* Meslek Danışmanı: bölüm arama, özet cümle, üç gösterge kutusu, eğilim grafikleri, İŞKUR meslek kartları */
+/* Meslek Danışmanı: bölüm arama, özet cümle, üç gösterge kutusu, eğilim grafikleri */
 .out { display: grid; gap: var(--sp-4, 16px); }
 .out-head h2 { margin: 0 0 4px; font-size: 22px; } .out-head p { margin: 0; color: var(--muted); max-width: 70ch; }
 .out-pick { display: grid; gap: 10px; }
-.out-search { max-width: 560px; }
+.out-search { max-width: 560px; align-items: center; padding-right: 18px; }
+.out-search input::-webkit-search-cancel-button { cursor: pointer; }
 .out-sugg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .out-sugg-t { width: 100%; font-size: 12px; font-weight: 600; color: var(--muted); }
 .out-sugg .chip { cursor: pointer; min-height: 32px; } .out-sugg .chip.on { background: var(--brand); color: var(--on-brand, #fff); border-color: var(--brand); }
 .out-hint { margin: 0; }
+.out-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.out-pair > div { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2, var(--surface)); }
+.out-pair small { font-size: 12px; color: var(--muted); } .out-pair b { font-size: 22px; font-variant-numeric: tabular-nums; } .out-pair em { font-style: normal; font-size: 12px; color: var(--muted); }
+.out-pair > p { grid-column: 1 / -1; margin: 0; font-size: 12px; }
+@media (max-width: 560px) { .out-pair { grid-template-columns: 1fr; } }
 .out-card { display: grid; gap: 14px; padding-top: 4px; border-top: 1px solid var(--line); }
 .out-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; } .out-title h3 { margin: 12px 0 0; font-size: 20px; }
 .out-summary { margin: 0; font-size: 15px; line-height: 1.6; max-width: 75ch; color: var(--text-2); }
@@ -4157,13 +4163,6 @@ button.wz-card:active { transform: scale(.98); }
 .out-kpi em { font-style: normal; font-size: 12px; color: var(--muted); }
 .out-meter { display: flex; gap: 4px; margin-top: 2px; } .out-meter i { flex: 1; height: 8px; border-radius: 999px; background: var(--surface-2); }
 .out-meter i.on { background: var(--brand); }
-.out-h { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 0; font-size: 16px; } .out-h small { font-size: 12px; font-weight: 500; color: var(--muted); }
-.out-jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
-.out-job { display: grid; gap: 8px; align-content: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
-.out-job header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; } .out-job header b { font-size: 15px; }
-.out-job p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.out-job details p { -webkit-line-clamp: unset; display: block; margin-top: 6px; }
-.out-job summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--brand); }
 .out-src { margin: 0; font-size: 12px; }
 :root[data-theme="dark"] .out-meter i.on { background: color-mix(in srgb, var(--brand) 70%, #fff); }
-:root[data-theme="dark"] .out-job summary { color: var(--text); }
+:root[data-theme="dark"] 

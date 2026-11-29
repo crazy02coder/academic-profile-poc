@@ -1,4 +1,4 @@
-/* Akademik İz — Öğrenci bakışı (wizard.js motoruyla karar ağacı) ve Meslek Danışmanı (bölüm seçimi + TÜİK/İŞKUR verisi).
+/* Akademik İz — Öğrenci bakışı (wizard.js motoruyla karar ağacı) ve Meslek Danışmanı (bölüm seçimi + TÜİK verisi).
  * Durum adrestedir: #/universite/<id>?v=student&a=P1:…&a=K1:C … ve ?v=career&a=B:<bölüm> (app.js: uniHash / syncUniversityFromHash).
  */
 "use strict";
@@ -125,7 +125,7 @@ function stuLeaf({ el, leaf, ctx, alive }) {
 }
 
 // =================================================================== MESLEK DANIŞMANI
-// Bölüm seçilir; Türkiye geneli mezun istihdamı (TÜİK, 2022–2025) ve meslekler (İŞKUR) tek ekranda. Veri hazır veri
+// Bölüm seçilir; Türkiye geneli mezun istihdamı (TÜİK, 2022–2025) ve üniversitenin ilk iş bulma süresi (YÖK) tek ekranda. Veri hazır veri
 // dosyasından gelir (/api/career-outlook). Seçim adreste durur (#/universite/<id>?v=career&a=B:<bölüm>).
 const OUTLOOK = { data: null, pending: null, error: "" };
 const KAZANC = ["Çok düşük", "Düşük", "Orta", "Yüksek", "Çok yüksek"];
@@ -157,11 +157,11 @@ function renderCareerAdvisor() {
   const deps = OUTLOOK.data.departments || [], chosen = Object.fromEntries(advisorAnswersFor(d, "career")).B;
   const cur = deps.find((x) => x.bolum === chosen), local = outlookLocal(d, deps);
   host.innerHTML = `<div class="card card-pad out">
-    <header class="out-head"><h2>Meslek Danışmanı</h2><p>Bir bölüm seçin: mezunlar hangi oranda ve ne kadar sürede iş buluyor, kazanç düzeyi ne, hangi meslekleri yapıyor.</p></header>
+    <header class="out-head"><h2>Meslek Danışmanı</h2><p>Bir bölüm seçin: mezunlar hangi oranda ve ne kadar sürede iş buluyor, kazanç düzeyleri ne.</p></header>
     <div class="out-pick"><label class="sr-only" for="outQ">Bölüm ara</label>
       <div class="chat-bar out-search"><span class="chat-bar-ic" aria-hidden="true">${icon("search")}</span><input id="outQ" type="search" placeholder="Bölüm ara: ör. Bilgisayar mühendisliği" autocomplete="off"></div>
       <div class="out-sugg" data-out-sugg></div></div>
-    <div data-out-body>${cur ? outlookCard(cur, deps) : `<p class="faint out-hint">${local.length ? "Bu üniversitedeki bölümlerden birini seçin ya da arayın." : "Bir bölüm arayın."}</p>`}</div></div>`;
+    <div data-out-body>${cur ? outlookCard(cur, deps, d) : `<p class="faint out-hint">${local.length ? "Bu üniversitedeki bölümlerden birini seçin ya da arayın." : "Bir bölüm arayın."}</p>`}</div></div>`;
   hydrateIcons(host);
   const sugg = $("[data-out-sugg]", host), input = $("#outQ", host);
   const chips = (list, title) => list.length ? `<span class="out-sugg-t">${esc(title)}</span>${list.map((x) => `<button type="button" class="chip${x.bolum === chosen ? " on" : ""}" data-out-pick="${esc(x.bolum)}">${esc(x.bolum)}</button>`).join("")}` : "";
@@ -174,8 +174,9 @@ function renderCareerAdvisor() {
   input.oninput = draw;
   sugg.onclick = (e) => { const b = e.target.closest("[data-out-pick]"); if (b) advNavigate("career")([["B", b.dataset.outPick]]); };
 }
-function outlookCard(x, deps) {
-  const T = OUTLOOK.data.turkiye || {}, M = OUTLOOK.data.meslekler || {};
+function outlookCard(x, deps, d) {
+  const T = OUTLOOK.data.turkiye || {}, Y = OUTLOOK.data.kaynak?.yok || {};
+  const uni = OUTLOOK.data.universiteler?.[fold(d?.data?.name)], [uYear, uSure] = outLast(uni?.sure);
   const [year, emp] = outLast(x.istihdam), [, sure] = outLast(x.sure), [, kaz] = outLast(x.kazanc);
   const tEmp = T.istihdam?.[year], tSure = T.sure?.[year];
   const ranked = deps.filter((y) => y.istihdam?.[year] != null).sort((a, b) => b.istihdam[year] - a.istihdam[year]), place = ranked.findIndex((y) => y.bolum === x.bolum) + 1;
@@ -185,7 +186,6 @@ function outlookCard(x, deps) {
     const ch = o[l] - o[f]; return !ch ? `${f}'den bu yana değişmedi` : `${f}'den bu yana ${ch > 0 ? "+" : "−"}${outNum(Math.abs(ch))} ${unit} · ${(better(ch)) ? "iyileşti" : "kötüleşti"}`; };
   const summary = `${x.bolum} mezunlarının ${emp != null ? `%${outNum(emp)}'i kayıtlı bir işte çalışıyor` : "istihdam oranı yayımlanmamış"}${tEmp != null ? ` (lisans ortalaması %${outNum(tEmp)})` : ""}.`
     + `${sure != null ? ` İlk işe ortalama ${outNum(sure)} ayda giriyorlar.` : ""}${kaz ? ` Kazanç düzeyleri bölümler arasında “${kaz.toLocaleLowerCase("tr")}” grubunda.` : ""}`;
-  const jobs = (x.meslekler || []).map((k) => M[k]).filter(Boolean);
   return `<section class="out-card" aria-label="${esc(x.bolum)}">
     <div class="out-title"><h3>${esc(x.bolum)}</h3>${x.en ? `<span class="faint">${esc(x.en)}</span>` : ""}</div>
     <p class="out-summary">${esc(summary)}</p>
@@ -198,14 +198,14 @@ function outlookCard(x, deps) {
       <div class="out-kpi"><small>Aylık kazanç grubu</small><b>${esc(kaz || "—")}</b>
         <span class="out-meter" role="img" aria-label="Beş kademeden ${level + 1}. kademe">${KAZANC.map((_, i) => `<i class="${i <= level ? "on" : ""}"></i>`).join("")}</span><em>5 kademeli TÜİK sınıflaması</em></div>
     </div>
+    <div class="out-pair" aria-label="İlk iş bulma süresi: bölüm ve üniversite">
+      <div><small>Bu bölüm · Türkiye geneli</small><b>${sure == null ? "—" : `${outNum(sure)} ay`}</b><em>TÜİK · 2015–2024 mezunları</em></div>
+      <div><small>Bu üniversite · tüm lisans mezunları</small><b>${uSure == null ? "—" : `${outNum(uSure, 2)} ay`}</b>
+        <em>${uni ? `<a href="${esc(uni.url)}" target="_blank" rel="noopener">YÖK</a> · ${uYear - 1}-${uYear} mezunları${Y.turkiye ? ` · Türkiye ${outNum(Y.turkiye, 2)} ay` : ""}` : "YÖK raporunda bu üniversite yok"}</em></div>
+      <p class="faint">Yöntemler farklı: YÖK yalnız mezuniyet yılında işe girenleri sayar, TÜİK on yıllık mezunları. Rakamlar birbirinin yerine geçmez.</p>
+    </div>
     <div class="aday-charts">${adayLine(ys.map((y) => ({ year: y, v: x.istihdam?.[y] })), { title: "Kayıtlı istihdam oranı (%)", digits: 1, num: outNum, note: trendNote(x.istihdam, "puan", (c) => c > 0) })}
       ${adayLine(ys.map((y) => ({ year: y, v: x.sure?.[y] })), { title: "İlk iş bulma süresi (ay)", digits: 1, invert: true, num: outNum, note: trendNote(x.sure, "ay", (c) => c < 0) })}</div>
-    <h4 class="out-h">Meslekler <small>İŞKUR meslek bilgi dosyaları</small></h4>
-    ${jobs.length ? `<div class="out-jobs">${jobs.map((j) => `<article class="out-job"><header><b>${esc(j.ad)}</b>${j.kategori ? `<span class="chip">${esc(j.kategori)}</span>` : ""}</header>
-        ${j.tanim ? `<p>${esc(j.tanim)}</p>` : ""}
-        ${j.alanlar ? `<details><summary>Çalışma alanları ve iş bulma olanakları</summary><p>${esc(j.alanlar)}</p></details>` : ""}
-        ${safeUrl(j.url) ? `<a class="source-link" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">${icon("external")}Meslek dosyası (PDF)</a>` : ""}</article>`).join("")}</div>`
-      : `<p class="cv-none">İŞKUR'da bu bölümle eşleşen bir meslek dosyası bulunamadı.</p>`}
-    <p class="faint out-src">Kaynak: <a href="${esc(OUTLOOK.data.kaynak?.tuik?.url || "")}" target="_blank" rel="noopener">${esc(OUTLOOK.data.kaynak?.tuik?.ad || "TÜİK")}</a> (Türkiye geneli, üniversiteye özgü değil) · İŞKUR Meslek Bilgi Dosyaları · veri: ${esc(OUTLOOK.data.olusturma || "")}</p>
+    <p class="faint out-src">Kaynak: <a href="${esc(OUTLOOK.data.kaynak?.tuik?.url || "")}" target="_blank" rel="noopener">${esc(OUTLOOK.data.kaynak?.tuik?.ad || "TÜİK")}</a> (Türkiye geneli, üniversiteye özgü değil) · veri: ${esc(OUTLOOK.data.olusturma || "")}</p>
   </section>`;
 }

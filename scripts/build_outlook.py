@@ -1,25 +1,21 @@
-"""Meslek Danışmanı veri seti: bölüm → istihdam göstergeleri (TÜİK) + meslekler (İŞKUR).
+"""Meslek Danışmanı veri seti: bölüm → istihdam göstergeleri (TÜİK) ve üniversite → ilk iş bulma süresi (YÖK).
 
-Kaynaklar (ikisi de resmî, kaynak gösterilerek yeniden kullanılabilir):
-  TÜİK "Yükseköğretim İstihdam Göstergeleri, 2025" (bülten 58027): lisans bölümlerine göre kayıtlı istihdam oranı,
-    ilk iş bulma süresi ve aylık ortalama kazanç grubu (2022–2025, Türkiye geneli); eğitim alanlarına göre alanıyla
-    uyumlu meslekte çalışma oranı.
-  İŞKUR Meslek Bilgi Dosyaları (fakülte meslekleri): mesleğin tanımı, çalışma alanları ve iş bulma olanakları; dosyada
-    mesleğin eğitiminin verildiği bölüm adları geçer, bölüm–meslek eşlemesi buradan kurulur.
+Kaynak: TÜİK "Yükseköğretim İstihdam Göstergeleri, 2025" (bülten 58027; kaynak gösterilerek yeniden kullanılabilir):
+lisans bölümlerine göre kayıtlı istihdam oranı, ilk iş bulma süresi ve aylık ortalama kazanç grubu (2022–2025,
+Türkiye geneli); eğitim alanlarına göre alanıyla uyumlu meslekte çalışma oranı. Tablolar bülten sayfasından tarayıcıyla
+alınır (indirme bağlantıları imzalı ve kısa ömürlüdür).
 
-Çıktı: data/career_outlook.json → scripts/publish_data.py --outlook ile akademik-iz-data'ya.
-Kullanım: python scripts/build_outlook.py [--tuik-only]
+Çıktı: data/career_outlook.json → scripts/publish_data.py --outlook data ..\\akademik-iz-data ile yayımlanır.
+Kullanım: python scripts/build_outlook.py  (--yok: yalnız YÖK üniversite göstergesini yeniler)
 """
 from __future__ import annotations
 
-import io
 import json
 import re
 import sys
 import time
 from pathlib import Path
 
-import httpx
 import xlrd
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -143,99 +139,50 @@ def tuik() -> dict:
             "turkiye": {"istihdam": {y: (total or {}).get(y) for y in YEARS}, "sure": {y: (total_sure or {}).get(y) for y in YEARS}}}
 
 
-ISKUR = "https://esube.iskur.gov.tr/Meslek/MeslekleriTaniyalim.aspx"
-_SECTIONS = re.compile(r"\b(TANIM|A-\s*G[ÖO]REVLER|B-\s*MESLE|C-\s*[ÇC]ALI[ŞS]MA ORTAMI|D-\s*MESLEK E[ĞG][İI]T[İI]M[İI]|E-\s*[ÇC]ALI[ŞS]MA ALANLARI|F-\s*E[ĞG][İI]T[İI]M|G-\s*MESLEKTE|H-\s*EK B[İI]LG[İI]|I-\s*KAYNAK)")
+YOK_LIST = "https://veriyonetim.yok.gov.tr/page/510"
+YOK_YEARS = [str(y) for y in range(2018, 2025)]
 
 
-def _iskur_list() -> list[dict]:
-    """Fakülte meslekleri listesi (sayfalı ASP.NET tablosu): kod, ad, kategori, dosya bağlantısı."""
-    from playwright.sync_api import sync_playwright
-    rows: dict[str, dict] = {}
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
-        page = browser.new_page(locale="tr-TR")
-        page.goto(ISKUR, wait_until="domcontentloaded", timeout=60000)
-        page.select_option("#ctl04_ctlcmbEgitim", "1")
-        page.click("#ctl04_btnRaporOlustur")
-        page.wait_for_load_state("networkidle")
-        for _ in range(80):  # sayfa başına 15 satır; "Sonraki Sayfa" düğmesi devre dışı kalana kadar
-            for r in page.eval_on_selector_all("tr:has(a[href*='MeslekDosya'])", """els => els.map(tr => {
-                const td = [...tr.querySelectorAll('td')].map(c => c.innerText.trim()), a = tr.querySelector("a[href*='MeslekDosya']");
-                return {cells: td, url: a.href}; })"""):
-                cells = [c for c in r["cells"] if c]
-                code = next((c for c in cells if re.fullmatch(r"\d{4}\.\d{2}", c)), "")
-                if code:
-                    name = next((c for c in cells if c != code and not re.search(r"meslekleri|tanıyalım|^dosya", c, re.I)), "")
-                    kategori = next((c for c in cells if re.search(r"tanıyalım", c, re.I)), "")
-                    rows[code] = {"kod": code, "ad": name, "kategori": re.sub(r"\s*Meslek\w*\s+Tanıyalım$", "", kategori), "url": r["url"]}
-            nxt = page.locator("#ctl04_ctlDataPagerMeslekleriTaniyalim_btnNext")
-            if not nxt.count() or "disabled" in (nxt.get_attribute("class") or ""):
-                break
-            # bazen açılan uyarı penceresi düğmeyi örter: sayfanın kendi geri gönderim komutu çağrılır
-            with page.expect_navigation(wait_until="networkidle", timeout=60000):
-                page.evaluate("__doPostBack('ctl04$ctlDataPagerMeslekleriTaniyalim$btnNext', '')")
-        browser.close()
-    print(f"  İŞKUR listesi: {len(rows)} fakülte mesleği")
-    return list(rows.values())
-
-
-def _sections(text: str) -> dict[str, str]:
-    parts, out = _SECTIONS.split(text), {}
-    for i in range(1, len(parts) - 1, 2):
-        out[fold(parts[i])[:12]] = clean(parts[i + 1])
+def yok() -> dict:
+    """Üniversite İzleme ve Değerlendirme Raporu (YÖK, üniversite başına PDF): A.3.3 lisans mezunlarının yurt içi ilk iş
+    bulma süresi (ay). Değerler sağa yaslıdır; son değer 2024 (2023-2024 mezunları). {fold(ad): {ad, sure{yıl}, url}}."""
+    import html
+    import io
+    import httpx
+    from pypdf import PdfReader
+    client = httpx.Client(follow_redirects=True, timeout=60, headers={"User-Agent": "Mozilla/5.0"})
+    page = client.get(YOK_LIST).text
+    docs = [(u, clean(html.unescape(re.sub(r"<[^>]+>", "", t)))) for u, t in re.findall(r'href="([^"]*/document/\d+)"[^>]*>(.*?)</a>', page, re.S)]
+    out = {}
+    for url, title in docs:
+        if "niversite" not in title:  # genel rapor bağlantıları
+            continue
+        try:
+            text = "\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(client.get(url).content)).pages)
+        except Exception as e:  # noqa: BLE001
+            print(f"  atlandı: {title} ({e})")
+            continue
+        line = next((l for l in text.splitlines() if l.startswith("A.3.3 ")), "")
+        nums = [float(v.replace(",", ".")) for v in re.findall(r"\d+,\d+", line.split("(ay)")[-1])]
+        if nums:
+            out[fold(title)] = {"ad": title, "sure": dict(zip(YOK_YEARS[-len(nums):], nums)), "url": url}
+    print(f"  YÖK: {len(out)} üniversite")
     return out
 
 
-def _dossier(client: httpx.Client, job: dict) -> dict | None:
-    from pypdf import PdfReader
-    try:
-        raw = client.get(job["url"]).content
-        text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(raw)).pages)
-    except Exception:  # noqa: BLE001 — okunamayan dosya atlanır
-        return None
-    sec = _sections(text)
-    pick = lambda prefix: next((v for k, v in sec.items() if k.startswith(prefix)), "")  # noqa: E731
-    egitim = pick("d meslek")
-    where = egitim.split("MESLEK EĞİTİMİNE GİRİŞ")[0] if egitim else ""
-    return {**job, "tanim": pick("tanim")[:420], "alanlar": pick("e calisma")[:700], "egitim_yeri": clean(where)[:600]}
-
-
-_STEM = re.compile(r"(li[gğ]i|l[ıi][gğ][ıi]|l[uü][gğ][uü]|bilimleri|bilimi|ögretmenligi|ogretmenligi)$")
-
-
-def _match(departments: list[dict], jobs: list[dict]) -> None:
-    """Bölüm → meslekler: dosyanın "eğitimin verildiği yerler" metninde bölümün adı geçiyorsa; yoksa ad kökü eşleşmesi
-    (Bilgisayar mühendisliği → Bilgisayar Mühendisi). Eşleşme yoksa liste boş kalır (tahmin yok)."""
-    for d in departments:
-        name = fold(d["bolum"])
-        stem = _STEM.sub("", name).strip()
-        found = [j for j in jobs if f" {name} " in f" {fold(j['egitim_yeri'])} "]
-        if not found and len(stem) >= 5:
-            found = [j for j in jobs if fold(j["ad"]).startswith(stem) or (len(name.split()) > 1 and fold(j["ad"]).startswith(_STEM.sub("", name.split()[0]) + " ")
-                                                                         and name.split()[-1][:5] in fold(j["ad"]))]
-        d["meslekler"] = [j["kod"] for j in found[:6]]
-
-
-def iskur(departments: list[dict]) -> dict:
-    jobs = _iskur_list()
-    with httpx.Client(timeout=60, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"}) as client:
-        dossiers = [x for x in (_dossier(client, j) for j in jobs) if x]
-    print(f"  İŞKUR dosyaları: {len(dossiers)} okundu")
-    _match(departments, dossiers)
-    print(f"  eşleşen bölüm: {sum(1 for d in departments if d['meslekler'])} / {len(departments)}")
-    return {"meslekler": {j["kod"]: {k: j[k] for k in ("ad", "kategori", "url", "tanim", "alanlar")} for j in dossiers},
-            "kaynak_iskur": {"ad": "İŞKUR, Meslek Bilgi Dosyaları", "url": ISKUR}}
-
-
 def main() -> None:
-    print("TÜİK tabloları…")
-    out = {"kaynak": {"tuik": {"ad": "TÜİK, Yükseköğretim İstihdam Göstergeleri, 2025", "url": "https://veriportali.tuik.gov.tr/tr/press/58027",
-                               "kapsam": "Türkiye geneli; 2015–2024 lisans mezunları, 2025 kayıtları"}},
-           "olusturma": time.strftime("%Y-%m-%d"), **tuik()}
-    if "--tuik-only" not in sys.argv:
-        print("İŞKUR meslek dosyaları…")
-        out.update(iskur(out["departments"]))
-        out["kaynak"]["iskur"] = out.pop("kaynak_iskur")
+    if "--yok" in sys.argv:  # yalnız YÖK üniversite göstergesini yenile, TÜİK kısmı aynı kalır
+        out = json.loads(OUT.read_text(encoding="utf-8"))
+    else:
+        print("TÜİK tabloları…")
+        out = {"kaynak": {"tuik": {"ad": "TÜİK, Yükseköğretim İstihdam Göstergeleri, 2025", "url": "https://veriportali.tuik.gov.tr/tr/press/58027",
+                                   "kapsam": "Türkiye geneli; 2015–2024 lisans mezunları, 2025 kayıtları"}}, **tuik()}
+    print("YÖK üniversite raporları…")
+    out["kaynak"]["yok"] = {"ad": "YÖK, Üniversite İzleme ve Değerlendirme Raporu 2025", "url": YOK_LIST,
+                            "kapsam": "Üniversite geneli lisans mezunları; mezuniyetten ilk sigortalı işe kadar geçen süre (yurt içi)",
+                            "turkiye": 4.57}  # genel raporda Şekil A.3.3-3, 2023-2024 lisans mezunları genel ortalaması
+    out["universiteler"] = yok()
+    out["olusturma"] = time.strftime("%Y-%m-%d")
     OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"yazıldı: {OUT} · {len(out['departments'])} bölüm")
 
