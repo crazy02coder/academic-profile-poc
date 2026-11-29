@@ -95,52 +95,157 @@ async def _model_fill(llm, text: str, found: dict) -> dict:
     return {f: clean(str(v))[:400] for f, v in answer.items() if f in missing and v and fold(str(v)) and fold(str(v)) in low}
 
 
-async def programs(uid: str, llm, refresh: bool = False) -> dict:
-    from . import student_view
-    data = await student_view.get(uid, llm, refresh, section="graduate")
-    group = (data.get("groups") or {}).get("graduate") or {}
-    # Sayfa, program başlıklarına göre bölünür: her program kendi başlığı altındaki metinle ayrı karttır; böylece bir
-    # programın ALES/ücret bilgisi başka programa yazılmaz. Program başlığı taşımayan sayfa tek kart kalır.
-    pages: dict[str, dict] = {}
-    current: dict[str, str] = {}
-    for item in group.get("items") or []:
-        url = item.get("source_url") or ""
-        if not url:
+QUERIES = ("yüksek lisans programları", "doktora programları", "tezsiz yüksek lisans", "uzaktan eğitim yüksek lisans",
+           "lisansüstü başvuru koşulları ALES", "lisansüstü öğrenim ücreti kontenjan", "enstitü programlar",
+           "sürekli eğitim merkezi sertifika programı", "özel öğrenci başvuru")
+UNI_TTL = 7 * 24 * 3600
+
+
+async def _discover(home: str) -> list[dict]:
+    """Program sayfalarını kurumun kendi alan adında (enstitü alt alan adları dahil) arama motoruyla bulur.
+    Anahtarlı servis (Serper / Google CSE) varsa o, yoksa diğer sağlayıcılar. Program adı taşıyan sayfalar öne alınır."""
+    import asyncio
+    from urllib.parse import urlsplit
+    from .discover import registrable
+    from .student_view import _url_key
+    from .websearch import provider_order, site_results_race
+    if not provider_order():
+        return []
+    domain = registrable(urlsplit(home).hostname or "")
+    found = await asyncio.gather(*(site_results_race(home, q, None, k=6) for q in QUERIES), return_exceptions=True)
+    rows, seen = [], set()
+    for part in found:
+        for row in part if isinstance(part, list) else []:
+            url = row.get("url") or ""
+            key = _url_key(url) if url else ""
+            if not key or key in seen or registrable(urlsplit(url).hostname or "") != domain:
+                continue
+            seen.add(key)
+            rows.append({"url": url, "title": clean(row.get("title") or "")[:200]})
+    rows.sort(key=lambda r: not _PROGRAM.search(fold(r["title"] + " " + r["url"])))
+    return rows[:16]
+
+
+async def _read(client, url: str, domain: str) -> tuple[str, list[dict]]:
+    """Sayfanın başlığı ve başlık altı blokları. Önce düz okuma (disk önbelleğiyle); metin çıkmazsa (betikle çizilen
+    sayfa) tarayıcıyla okunur. PDF ise ilk sayfalarının metni tek blok olur."""
+    import asyncio
+    import io as _io
+    from . import student_view as sv
+    from .org_assets import read_public
+    hit = sv._cached_page(url)
+    if hit:
+        raw, mime, final = hit
+    else:
+        raw, mime, final = await read_public(client, url, 3_000_000)
+        sv._cache_page(url, raw, mime, final)
+    if mime == "application/pdf" or raw.startswith(b"%PDF"):
+        def pdf_text():
+            from pypdf import PdfReader
+            return clean(" ".join(p.extract_text() or "" for p in PdfReader(_io.BytesIO(raw)).pages[:6]))
+        text = await asyncio.wait_for(asyncio.to_thread(pdf_text), 15)
+        return "", [{"heading": "", "text": text[:9000]}] if text else []
+    try:
+        html = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        html = raw.decode("windows-1254", errors="replace")
+    blocks = await asyncio.to_thread(sv._body_blocks, html)
+    if sum(len(b["text"]) for b in blocks) < 400:
+        try:
+            rendered = await asyncio.wait_for(sv._render_shared(final, domain), 45)
+        except Exception:  # noqa: BLE001 — tarayıcı yoksa düz okuma sonucu kalır
+            rendered = None
+        if rendered:
+            html = rendered[0]
+            blocks = await asyncio.to_thread(sv._body_blocks, html)
+    page = sv._page(html, final, domain) or {}
+    return clean(page.get("title") or ""), blocks
+
+
+def _segments(page_title: str, blocks: list[dict]) -> list[dict]:
+    """Sayfayı program başlıklarına böler. Başlığı program adı olan sayfa tek programdır; içinde birden çok program
+    başlığı geçen sayfada her başlık ayrı programdır. Program başlığı taşımayan metin "" adıyla (sayfa geneli) döner."""
+    own = clean(page_title.split("|")[0].split(" - ")[0])
+    whole = bool(_PROGRAM.search(fold(own)))
+    out: dict[str, list[str]] = {}
+    for block in blocks:
+        text = block.get("text") or ""
+        if len(text) < 25 or re.search(r"cookie|cerez|tum haklar|all rights reserved|feedback and suggestions", fold(text)):
             continue
-        page_title = item.get("source_title") or item.get("title") or url
-        heading = clean(item.get("title") or "")
-        if _PROGRAM.search(fold(heading)) and len(heading) <= 140:
-            current[url] = heading
-        name = current.get(url, "")
-        key = f"{url}#{fold(name)}" if name else url
-        page = pages.setdefault(key, {"title": name or page_title, "page": page_title if name else "", "url": url, "parts": [], "official": item.get("official", True)})
-        page["parts"].append(" ".join(x for x in (item.get("title"), item.get("quote") or item.get("detail")) if x))
-    stamp = time.strftime("%Y-%m-%d", time.localtime(data.get("checked_at") or time.time()))
-    model, out, outside = None, [], []
-    for page in list(pages.values())[:24]:
-        url = page["url"]
-        text = "\n".join(dict.fromkeys(page["parts"]))
-        key = "page-" + hashlib.sha256(text.encode()).hexdigest()[:24]  # metin değişmediyse model yeniden çağrılmaz
-        row = None if refresh else _load(key)
-        if row is None:
-            row = _rules(text)
-            if any(not row[f] for f in FIELDS):
-                if model is None:
-                    try:
-                        model = await llm() if callable(llm) else llm
-                    except Exception:  # noqa: BLE001 — model yoksa kural sonucu yeter
-                        model = False
+        heading = clean((block.get("heading") or "").split(" · ")[-1])
+        name = own if whole else (heading if _PROGRAM.search(fold(heading)) and len(heading) <= 140 else "")
+        out.setdefault(name, []).append(f"{heading}: {text}" if heading and heading != name else text)
+    return [{"name": name, "text": "\n".join(dict.fromkeys(parts))} for name, parts in out.items()]
+
+
+async def programs(uid: str, llm, refresh: bool = False) -> dict:
+    """Üniversitenin lisansüstü programları. Sayfalar kurumun alan adında arama motoruyla bulunur, tek tek okunur,
+    program başlıklarına bölünür; alanlar kuralla, boş kalanlar bölüm başına tek model çağrısıyla çıkarılır.
+    Sonuç bir hafta saklanır ("Yeniden tara" yeniler). Hiçbir alanı çıkmayan ve program adı taşımayan sayfa kart olmaz."""
+    import asyncio
+    from urllib.parse import urlsplit
+    from .config import USER_AGENT
+    from .discover import registrable
+    from .org_assets import public_client, university_home
+    saved = None if refresh else _load(f"uni-{uid}")
+    if saved and time.time() - saved.get("ts", 0) < UNI_TTL:
+        return saved["data"]
+    home = await university_home(uid)
+    stamp = time.strftime("%Y-%m-%d")
+    empty = {"uid": uid, "status": "", "home": home or "", "checked_at": stamp, "programs": [], "outside": [], "links": []}
+    if not home:
+        return empty
+    domain = registrable(urlsplit(home).hostname or "")
+    rows = await _discover(home)
+    gate = asyncio.Semaphore(3)
+    async with public_client(timeout=15, headers={"User-Agent": USER_AGENT, "Accept-Language": "tr"}) as client:
+        async def one(row):
+            async with gate:
                 try:
-                    row.update(await _model_fill(model, text, row))
-                except Exception:  # noqa: BLE001
-                    pass
-            _save(key, row)
-        evidence = next((row[f] for f in ("son_basvuru", "ucret", "kontenjan", "ales_sarti", "dil_sarti") if row.get(f)), "") or text[:300]
-        entry = {**row, "title": clean(page["title"])[:200], "page": clean(page["page"])[:160], "kaynak_url": url, "alinma_tarihi": stamp, "kanit_metni": evidence,
-                 "official": page["official"], "text": fold(text)[:4000]}
-        (outside if re.search(_OUTSIDE, fold(page["title"] + " " + text[:600])) and not re.search(r"yuksek lisans|doktora", fold(page["title"])) else out).append(entry)
-    return {"uid": uid, "status": data.get("status") or "", "home": data.get("home") or "", "checked_at": stamp,
-            "programs": out, "outside": outside, "links": (group.get("links") or [])[:20]}
+                    return row, await asyncio.wait_for(_read(client, row["url"], domain), 70)
+                except Exception:  # noqa: BLE001 — okunamayan sayfa atlanır
+                    return row, ("", [])
+        pages = await asyncio.gather(*(one(r) for r in rows))
+    model, out, outside, links, calls = None, [], [], [], 0
+    for row, (title, blocks) in pages:
+        title = title or row["title"]
+        made = False
+        for seg in _segments(title, blocks):
+            text = seg["text"]
+            if len(text) < 120:
+                continue
+            key = "page-" + hashlib.sha256(text.encode()).hexdigest()[:24]  # metin değişmediyse model yeniden çağrılmaz
+            found = None if refresh else _load(key)
+            if found is None:
+                found = _rules(text)
+                if seg["name"] and any(not found[f] for f in FIELDS) and calls < 20:
+                    if model is None:
+                        try:
+                            model = await llm() if callable(llm) else llm
+                        except Exception:  # noqa: BLE001 — model yoksa kural sonucu yeter
+                            model = False
+                    try:
+                        calls += 1
+                        found.update(await _model_fill(model, text, found))
+                    except Exception:  # noqa: BLE001
+                        pass
+                _save(key, found)
+            facts = [f for f in FIELDS + EXTRA if found.get(f)]
+            if not seg["name"] and len(facts) < 2:
+                continue  # program adı da bilgisi de olmayan genel metin (iletişim kutusu vb.) kart olmaz
+            evidence = next((found[f] for f in ("son_basvuru", "ucret", "kontenjan", "ales_sarti", "dil_sarti") if found.get(f)), "") or text[:300]
+            entry = {**found, "title": (seg["name"] or title)[:200], "page": title[:160] if seg["name"] and seg["name"] != title else "",
+                     "kaynak_url": row["url"], "alinma_tarihi": stamp, "kanit_metni": evidence, "official": True, "text": fold(text)[:4000]}
+            is_outside = re.search(_OUTSIDE, fold(entry["title"] + " " + text[:400])) and not _PROGRAM.search(fold(entry["title"]))
+            (outside if is_outside else out).append(entry)
+            made = True
+        if not made:
+            links.append({"title": title[:160], "url": row["url"]})
+    out.sort(key=lambda x: (-sum(bool(x.get(f)) for f in FIELDS), x["title"]))
+    data = {**empty, "programs": out[:60], "outside": outside[:20], "links": links[:20], "searched": bool(rows)}
+    if rows:
+        _save(f"uni-{uid}", {"ts": time.time(), "data": data})
+    return data
 
 
 # ------------------------------------------------------------------ yayından tez önerisi

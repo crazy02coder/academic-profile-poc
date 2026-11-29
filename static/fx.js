@@ -12,7 +12,7 @@
 (function () {
   "use strict";
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const SPRING = "linear(0, .25 6%, .62 14%, .9 22%, 1.04 31%, 1.07 38%, 1.05 46%, 1.01 58%, .995 72%, 1)";
+  const SPRING = "cubic-bezier(.2, .8, .2, 1)";  // sıçramasız: üretkenlik aracında hareket fark edilmemeli
   const seen = new WeakSet(), counted = new WeakSet();
 
   /* ---------------------------------------------------------------- açılış perdesi */
@@ -26,7 +26,7 @@
     document.body.appendChild(el);
     const close = () => { if (el.dataset.out) return; el.dataset.out = "1"; el.classList.add("out"); setTimeout(() => el.remove(), 620); };
     el.onclick = close; document.addEventListener("keydown", close, { once: true });
-    setTimeout(close, calm ? 500 : 1900);
+    setTimeout(close, calm ? 300 : 900);
   }
 
   /* ---------------------------------------------------------------- sıralı düşme */
@@ -38,18 +38,18 @@
     ["#unitStaff, .staff-list, .people-list", "rise"], ["tbody", "drop"], [".col-body", "side"],
   ];
   const FROM = {
-    deep: { opacity: 0, transform: "perspective(1100px) translateZ(-320px) rotateX(24deg) scale(.82)" },
-    drop: { opacity: 0, transform: "translateY(-14px) scale(.985)" },
-    rise: { opacity: 0, transform: "translateY(18px) scale(.975)" },
-    side: { opacity: 0, transform: "translateX(-18px)" },
+    deep: { opacity: 0, transform: "translateY(10px)" },
+    drop: { opacity: 0, transform: "translateY(-6px)" },
+    rise: { opacity: 0, transform: "translateY(8px)" },
+    side: { opacity: 0, transform: "translateX(-8px)" },
   };
   function land(children, mode) {
     let k = 0;
     children.forEach((el) => {
       if (seen.has(el) || !(el instanceof HTMLElement) || el.hidden) return;
       seen.add(el);
-      if (calm || k > 28) return;  // çok uzun listede ilk ekrandan sonrası beklemesin
-      el.animate([FROM[mode], { opacity: 1, transform: "none" }], { duration: mode === "deep" ? 760 : 560, delay: k * (mode === "deep" ? 55 : 42), easing: SPRING, fill: "backwards" });
+      if (calm || k > 9) return;  // çok uzun listede ilk ekrandan sonrası beklemesin
+      el.animate([FROM[mode], { opacity: 1, transform: "none" }], { duration: 220, delay: k * 24, easing: SPRING, fill: "backwards" });
       k += 1;
     });
   }
@@ -62,6 +62,10 @@
       hosts.forEach((host) => land([...host.children], mode));
     });
     count(scope); tabsFor(scope);
+    (scope.matches("table.tbl") ? [scope] : [...scope.querySelectorAll("table.tbl:not(.publication-table)")]).forEach((table) => {
+      const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim());
+      table.querySelectorAll("tbody tr").forEach((tr) => [...tr.children].forEach((td, i) => { if (heads[i] && !td.dataset.th) td.dataset.th = heads[i]; }));
+    });
     (scope.matches("[data-co3d]") ? [scope] : [...scope.querySelectorAll("[data-co3d]")]).forEach((el) => { if (!el.dataset.on) net3d(el); });
   }
   // Açılan bölüm (accordion): içindekiler özetin altından sırayla düşer.
@@ -69,9 +73,7 @@
     const d = e.target;
     if (!(d instanceof HTMLDetailsElement) || !d.open || calm) return;
     [...d.children].filter((el) => el.tagName !== "SUMMARY").forEach((el, i) => {
-      el.animate([{ opacity: 0, transform: "translateY(-10px)" }, { opacity: 1, transform: "none" }], { duration: 420, delay: i * 50, easing: SPRING, fill: "backwards" });
-      const rows = el.querySelectorAll(":scope > *");
-      if (rows.length > 1 && rows.length < 60) rows.forEach((row, k) => { if (k < 24) row.animate([FROM.drop, { opacity: 1, transform: "none" }], { duration: 480, delay: 90 + k * 38, easing: SPRING, fill: "backwards" }); });
+      el.animate([{ opacity: 0, transform: "translateY(-10px)" }, { opacity: 1, transform: "none" }], { duration: 180, delay: i * 20, easing: SPRING, fill: "backwards" });
     });
   }, true);
 
@@ -145,7 +147,7 @@
       const dec = m[2] ? m[2].length : 0, target = Number(m[1].replace(/\./g, "") + (dec ? "." + m[2] : ""));
       if (!target || target > 1e7) return;
       const fmt = (v) => v.toLocaleString("tr-TR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
-      const start = performance.now(), ms = Math.min(1100, 500 + Math.log10(target + 1) * 180);
+      const start = performance.now(), ms = 600;
       const step = (now) => {
         if (!el.isConnected) return;
         const t = Math.min(1, (now - start) / ms), e = 1 - Math.pow(1 - t, 4);
@@ -181,7 +183,7 @@
       [...bar.querySelectorAll("button")].forEach((b, k) => { b.classList.toggle("on", k === i); b.setAttribute("aria-selected", k === i); });
       panes.forEach((p, k) => p.classList.toggle("on", k === i));
       const b = bar.children[i]; glider.style.width = b.offsetWidth + "px"; glider.style.transform = `translateX(${b.offsetLeft}px)`;
-      if (!calm) panes[i].animate([{ opacity: 0, transform: `translateX(${dir * 26}px)` }, { opacity: 1, transform: "none" }], { duration: 420, easing: SPRING });
+      if (!calm) panes[i].animate([{ opacity: 0, transform: `translateX(${dir * 8}px)` }, { opacity: 1, transform: "none" }], { duration: 180, easing: SPRING });
       try { sessionStorage.setItem("fx-settings-tab", String(i)); } catch { /* yok */ }
     };
     bar.onclick = (e) => { const b = e.target.closest("button"); if (b) show(+b.dataset.i); };
@@ -202,7 +204,7 @@
       if (tilted && tilted !== card) { tilted.classList.remove("fx-tilt"); tilted.style.removeProperty("--rx"); tilted.style.removeProperty("--ry"); tilted = null; }
       if (card) {
         const r = card.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5, k = Math.min(1, 320 / r.width);
-        card.classList.add("fx-tilt"); card.style.setProperty("--rx", `${(-y * 10 * k).toFixed(2)}deg`); card.style.setProperty("--ry", `${(x * 12 * k).toFixed(2)}deg`); tilted = card;
+        card.classList.add("fx-tilt"); tilted = card;
       }
     }, { passive: true });
   }

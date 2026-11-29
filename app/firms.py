@@ -669,3 +669,51 @@ async def tubitak_teydeb(q: str) -> dict:
         seen.add(key)
         out.append(r | {"official": _firm_ref(industry.match(r.get("firm") or ""))})
     return {"projects": sorted(out, key=lambda r: -(r["year"] or 0)), "error": ""}
+
+
+# ------------------------------------------------------------------ üniversitenin AB projeleri (CORDIS)
+async def university_cordis(uid: str, name: str, refresh: bool = False) -> dict:
+    """Üniversitenin katılımcı ya da koordinatör olduğu AB projeleri (Horizon, FP7…). Kayıt yalnız katılımcı kuruluşlardan
+    birinin adı üniversitenin adıyla eşleşiyorsa alınır. 30 gün saklanır."""
+    path = ROOT / "data" / "cordis-uni" / f"{uid}.json"
+    if not refresh:
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            if time.time() - saved.get("ts", 0) < 30 * 86400:
+                return saved["data"]
+        except (OSError, ValueError, KeyError):
+            pass
+    want = fold(name)
+    hits: dict[str, dict] = {}
+    try:
+        async with httpx.AsyncClient(timeout=30, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}) as client:
+            for query in dict.fromkeys((want.upper(), clean(name))):  # CORDIS'te Türk kurum adları çoğunlukla Türkçe harfsiz yazılır
+                r = await client.get(CORDIS, params={"q": f"contenttype='project' AND '{query}'", "p": 1, "num": 100, "format": "json"})
+                if r.status_code != 200:
+                    return {"projects": [], "error": f"CORDIS {r.status_code}", "fetched": ""}
+                for hit in _as_list(((r.json().get("hits") or {}).get("hit"))):
+                    project = (hit or {}).get("project") or {}
+                    if project.get("id"):
+                        hits[str(project["id"])] = project
+    except (httpx.HTTPError, ValueError) as exc:
+        return {"projects": [], "error": f"CORDIS: {type(exc).__name__}", "fetched": ""}
+    out = []
+    for pid, project in hits.items():
+        orgs = _as_list((((project.get("relations") or {}).get("associations") or {}).get("organization")))
+        own = next((o for o in orgs if isinstance(o, dict) and fold(clean(o.get("legalName") or "")) == want), None)
+        if not own:
+            continue
+        attrs = own.get("@attributes") or {}
+        try:
+            grant = round(float(attrs.get("ecContribution"))) or None
+        except (TypeError, ValueError):
+            grant = None
+        out.append({"id": pid, "acronym": clean(project.get("acronym") or ""), "title": clean(project.get("title") or ""),
+                    "start": (project.get("startDate") or "")[:10], "end": (project.get("endDate") or "")[:10],
+                    "role": "Koordinatör" if attrs.get("type") == "coordinator" else "Katılımcı", "grant": grant,
+                    "partners": sum(1 for o in orgs if isinstance(o, dict) and o is not own),
+                    "url": f"https://cordis.europa.eu/project/id/{pid}"})
+    data = {"projects": sorted(out, key=lambda x: x["start"], reverse=True), "error": "", "fetched": time.strftime("%Y-%m-%d")}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"ts": time.time(), "data": data}, ensure_ascii=False), encoding="utf-8")
+    return data

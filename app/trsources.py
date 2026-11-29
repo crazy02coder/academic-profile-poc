@@ -304,6 +304,40 @@ async def tez_one(kayitno: str, tezno: str) -> dict:
     return {k: card.get(k, "") for k in ("advisor", "jury", "place", "abstract_tr", "abstract_en")}
 
 
+async def tez_find(name: str, title: str) -> dict:
+    """Özgeçmişteki bir tezi Tez Merkezi'nde bulur ve danışmanıyla döndürür. Önce tez adıyla arar (profildeki ad
+    Türkçe harfsiz yazılmış olabilir: "murat simsek" yazar aramasında "MURAT ŞİMŞEK"i bulmaz), sonra başlığın ilk
+    kelimeleriyle, en son yazar adıyla. Başlığı eşleşen ilk kayıtta durur. Tarif ya da eşleşme yoksa boş döner."""
+    recipe = recipes.load(TEZ_DOMAIN)["replay"].get("tez_search")
+    want = fold(title)
+    if not recipe or not want:
+        return {}
+    words = set(want.split())
+
+    def same(text: str) -> bool:
+        t = fold(text or "")
+        if not t:
+            return False
+        if t == want or (len(t) > 20 and (t in want or want in t)):
+            return True
+        other = set(t.split())
+        return len(words) >= 4 and len(words & other) / len(words | other) >= 0.8
+
+    head = " ".join(clean(title).split()[:6])
+    tries = [("TezAd", clean(title)), ("TezAd", head)] + ([("AdSoyad", _upper_tr(name))] if name else [])
+    async with httpx.AsyncClient(timeout=30, follow_redirects=True, event_hooks=RATE_HOOKS, headers={"User-Agent": USER_AGENT}) as client:
+        hit = None
+        for field, query in dict.fromkeys(tries):
+            cards = await _tez_search(client, recipe, field, query) or []
+            hit = next((c for c in cards if same(c["title"]) or same(c["alt_title"])), None)
+            if hit:
+                break
+        if not hit:
+            return {}
+        hit = await _tez_detail(client, hit, asyncio.Semaphore(1))
+    return {k: hit.get(k, "") for k in ("title", "author", "year", "type", "university", "advisor", "jury", "pdf", "kayitno", "tezno")}
+
+
 async def tez_works(profile, log, details: bool = False) -> tuple[list[dict], dict | None]:
     name = profile.name or profile.query_name
     upper = _upper_tr(name)

@@ -376,6 +376,8 @@ async def scholar_works(profile: Profile, log) -> tuple[list[dict], dict | None]
             profile.links["scholar"] = f"https://scholar.google.com/citations?user={known}"
             m = re.search(r"user=([\w-]{12})", profile.links["scholar"])
             await log("publications", "running", "Scholar profili YÖK'teki kimlikle açılıyor.")
+    # Kimlik kayıttaki bağlantıdan ya da YÖK'ten geldiyse profil kişinin kendisinindir (ad aramasıyla tahmin edilmedi).
+    own_profile = bool(m)
     if not m:
         # Profil linki yoksa: Scholar arama sayfasında 'User profiles for' kutusu (best-effort)
         q = f'author:"{profile.name or profile.query_name}" {profile.get("institution", "")}'.strip()
@@ -419,6 +421,11 @@ async def scholar_works(profile: Profile, log) -> tuple[list[dict], dict | None]
         out.extend(rows)
         if len(rows) < 100:
             break
+    if own_profile:
+        # Kişinin kendi Scholar profilindeki yayınlar kimliği belli kayıtlardır: adaş ayıklamasına girmez
+        # (dedup.drop_homonyms). Aksi halde yalnız Scholar'da görünen bildiri ve kitap bölümleri "adaş" diye düşüyordu.
+        for rec in out:
+            rec["orcid_match"] = True
     if meta:
         await log("publications", "running", f"Google Scholar [{meta['via']}]: {len(out)} yayın, "
                                              f"{meta.get('citations') or '?'} atıf, h-index {meta.get('h_index') or '?'}.")
@@ -880,18 +887,24 @@ def yok_detail_sync(paper: dict, profile_url: str, emit) -> dict:
     return out
 
 
+YOK_NOTE = {"text": ""}
+
+
 async def yok_works(profile: Profile, log, *, sections: set[str] | None = None, publications: bool = True,
                     fast: bool = False) -> tuple[list[dict], dict | None]:
     pending: list = []
 
     def emit(msg: str):
+        YOK_NOTE["text"] = msg  # son YÖK mesajı: yanıt alınamazsa nedeni kullanıcıya gösterilir
         pending.append(asyncio.ensure_future(log("yok", "running", msg)))
 
+    YOK_NOTE["text"] = ""
     try:
         res = await yok_profile_api(profile.name or profile.query_name, profile.get("institution", ""),
                                     profile.links.get("yok", ""), emit, sections, publications, fast)
     except httpx.HTTPError as exc:
-        emit(f"YÖK'e ulaşılamadı ({type(exc).__name__}).")
+        status = getattr(getattr(exc, "response", None), "status_code", "")
+        emit(f"YÖK'e ulaşılamadı ({type(exc).__name__}{f' · HTTP {status}' if status else ''}).")
         res = {}
     if pending:
         await asyncio.gather(*pending, return_exceptions=True)

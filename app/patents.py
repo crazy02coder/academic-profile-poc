@@ -23,7 +23,7 @@ from .config import ROOT
 from .text import fold, lower_tr, name_score, name_tokens, strip_titles
 
 OPS = "https://ops.epo.org/3.2"
-VERSION = 2  # sonuç biçimi: değişince kayıtlı profillerin patentleri yeniden alınır
+VERSION = 3  # sonuç biçimi: değişince kayıtlı profillerin patentleri yeniden alınır
 TEXT_DIR = ROOT / "data" / "patents"  # açıklama metinleri (yayımlanmış belge değişmez: süresiz önbellek)
 FULLTEXT = ("EP", "WO")  # OPS tam metni (açıklama) yalnız bu yayınlarda var; TR'de yalnız özet
 PAGES_DIR = TEXT_DIR / "pages"  # özgün belgenin taranmış sayfaları (PNG)
@@ -152,7 +152,37 @@ def _families(docs: list[dict]) -> list[dict]:
             "_raw": richest["applicants"]["raw"] + richest["inventors"]["raw"],
             "_inventors": richest["inventors"]["raw"], "_applicants": richest["applicants"]["raw"],
             "url": f"https://worldwide.espacenet.com/patent/search?q=pn%3D{first['number']}{first['kind']}"})
-    return sorted(out, key=lambda f: f["year"], reverse=True)
+    return sorted(_merge_same(out), key=lambda f: f["year"], reverse=True)
+
+
+def _merge_same(rows: list[dict]) -> list[dict]:
+    """Aynı buluşun ayrı aile numarasıyla gelen kayıtlarını birleştirir (ör. TR ulusal başvuru ile sonradan yapılan WO/EP
+    başvurusu EPO'da iki aile olabilir). Ölçüt: başlık (Türkçe ya da İngilizce) aynı VE en az bir buluş sahibi ortak.
+    Kişi, firma ve üniversite listelerinin hepsi buradan geçer; aynı patent iki satır görünmez."""
+    def people(f: dict) -> set[str]:
+        return {_norm(x).split()[0] for x in f["_inventors"] if _norm(x).split()}
+
+    kept: list[dict] = []
+    index: dict[str, dict] = {}
+    for f in sorted(rows, key=lambda f: f["year"] or "9999"):
+        keys = {fold(t) for t in (f["title"], f.get("title_en")) if t and fold(t) and fold(t) != "basliksiz"}
+        base = next((index[k] for k in keys if k in index and people(index[k]) & people(f)), None)
+        if base is None:
+            kept.append(f)
+            for k in keys:
+                index.setdefault(k, f)
+            continue
+        base["numbers"] = list(dict.fromkeys(base["numbers"] + f["numbers"]))
+        base["countries"] = sorted(set(base["countries"]) | set(f["countries"]))
+        base["abstract"] = base["abstract"] or f["abstract"]
+        base["title_en"] = base.get("title_en") or f.get("title_en") or (f["title"] if fold(f["title"]) != fold(base["title"]) else "")
+        for key in ("_raw", "_inventors", "_applicants"):
+            base[key] = list(dict.fromkeys(base[key] + f[key]))
+        if len(f["inventors"]) > len(base["inventors"]):
+            base["inventors"] = f["inventors"]
+        if len(f["applicants"]) > len(base["applicants"]):
+            base["applicants"] = f["applicants"]
+    return kept
 
 
 def _public(f: dict) -> dict:

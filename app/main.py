@@ -1171,25 +1171,29 @@ async def notify_settings_save(body: NotifySettingsIn):
 
 
 _YOK_PHOTOS: dict[str, bytes] = {}
+_YOK_PHOTO_GATE = asyncio.Semaphore(1)
 
 
 @app.get("/api/yok-photo/{guid}")
 async def yok_photo(guid: str):
     """YÖK Akademik'teki profil fotoğrafı (iş birliği kartları için); oturum boyunca bellekte saklanır."""
-    import base64
     from fastapi.responses import Response
     from . import yokdir
     if not re.fullmatch(r"[A-Za-z0-9-]{8,64}", guid):
         raise HTTPException(422, "Geçersiz kimlik.")
-    if guid not in _YOK_PHOTOS:
-        # YÖK fotoğrafı ayrı bir uçtan verir; uç yalnız görsel isteyen (Accept: image/*) isteğe yanıt verir, yoksa 406 döner.
-        try:
-            async with yokdir._client(15) as client:
-                r = await client.get(f"{yokdir.API}/akademisyen/{guid}/fotograf", headers={"Accept": "image/*,*/*"})
-            _YOK_PHOTOS[guid] = r.content if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") else b""
-        except Exception as exc:  # noqa: BLE001 — YÖK'e ulaşılamadı; sonra yeniden denenir
-            logger.warning("YÖK fotoğrafı okunamadı (%s): %s", guid, type(exc).__name__)
-            raise HTTPException(404, "Fotoğraf okunamadı.") from None
+    # YÖK fotoğrafı ayrı bir uçtan verir; uç yalnız görsel isteyen (Accept: image/*) isteğe yanıt verir, yoksa 406 döner.
+    # İstekler tek tek gider ve sigorta atmışken hiç atılmaz: aynı anda yığılan istekler YÖK'ün bağlantıyı kesmesine yol açar.
+    async with _YOK_PHOTO_GATE:
+        if guid not in _YOK_PHOTOS:
+            if yokdir.paused():
+                raise HTTPException(404, "YÖK şu an beklemede.")
+            try:
+                async with yokdir._client(15) as client:
+                    r = await client.get(f"{yokdir.API}/akademisyen/{guid}/fotograf", headers={"Accept": "image/*,*/*"})
+                _YOK_PHOTOS[guid] = r.content if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") else b""
+            except Exception as exc:  # noqa: BLE001 — YÖK'e ulaşılamadı; sonra yeniden denenir
+                logger.warning("YÖK fotoğrafı okunamadı (%s): %s", guid, type(exc).__name__)
+                raise HTTPException(404, "Fotoğraf okunamadı.") from None
     if not _YOK_PHOTOS[guid]:
         raise HTTPException(404, "Fotoğraf yok.")
     return Response(_YOK_PHOTOS[guid], media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
@@ -2075,6 +2079,18 @@ async def university_career(uid: str, refresh: bool = False):
     return await career.programs(uid, _llm, refresh)
 
 
+@app.get("/api/teknofest")
+async def teknofest_search(uni: str = Query(default="", max_length=160), person: str = Query(default="", max_length=120)):
+    """TEKNOFEST finalist takımları: üniversite ya da kişi adıyla eşleşenler (hazır veri setinden; siteye istek atılmaz)."""
+    from . import teknofest
+    try:
+        return await teknofest.search(uni, person)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"teknofest.org'a ulaşılamadı ({type(exc).__name__}).") from None
+
+
 @app.get("/api/career/terms")
 async def career_terms(job: str = Query(default="", max_length=60), dept: str = Query(default="", max_length=80)):
     """Meslek ve lisans bölümü için alan terimleri (program eşleştirmesi ve danışman araması bunlarla yapılır)."""
@@ -2098,6 +2114,26 @@ async def thesis_idea(body: ThesisIdeaIn):
         return await career.thesis_idea(_llm, body.model_dump())
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(503 if isinstance(exc, RuntimeError) else 422, str(exc)) from None
+
+
+_TEZ_FIND: dict = {}
+
+
+@app.get("/api/tez/find")
+async def tez_find(name: str = Query(default="", max_length=120), title: str = Query(min_length=5, max_length=500)):
+    """Özgeçmişteki bir tezi Tez Merkezi'nde arar (danışman için): yalnız kullanıcı düğmeye basınca, sonuç bir gün saklanır."""
+    key = (name, title)
+    hit = _TEZ_FIND.get(key)
+    if hit and time.time() - hit[0] < 86400:
+        return hit[1]
+    try:
+        data = await trsources.tez_find(name, title)
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"Tez Merkezi'ne ulaşılamadı ({type(exc).__name__}).") from None
+    if len(_TEZ_FIND) > 500:
+        _TEZ_FIND.clear()
+    _TEZ_FIND[key] = (time.time(), data)
+    return data
 
 
 @app.get("/api/tez/detail")
@@ -2498,6 +2534,15 @@ async def university_extra(uid: str, refresh: bool = False):
     except (httpx.HTTPError, ValueError) as exc:
         out["errors"].append(f"YÖK Akademik: {type(exc).__name__}")
     return out
+
+
+@app.get("/api/universities/{uid}/projects")
+async def university_projects(uid: str, refresh: bool = False):
+    """Üniversitenin AB projeleri (CORDIS): katılımcı ya da koordinatör olduğu kayıtlar; 30 gün saklanır."""
+    uni = await yokdir._university(uid) if re.fullmatch(r"[a-z0-9-]{1,120}", uid) else None
+    if not uni:
+        raise HTTPException(404, "Üniversite bulunamadı.")
+    return await firms.university_cordis(uid, uni["name"], refresh)
 
 
 @app.get("/api/universities/{uid}/patents")

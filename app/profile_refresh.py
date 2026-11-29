@@ -356,7 +356,8 @@ async def collect(old: dict, sections: set[str], sources: set[str], llm, log) ->
                     if fresh.get(key):
                         merged[key] = fresh[key]
             else:
-                await warn("YÖK profil yanıtı alınamadı; kayıtlı bilgiler korundu.")
+                from .sources import YOK_NOTE
+                await warn(f"YÖK profil yanıtı alınamadı; kayıtlı bilgiler korundu. Neden: {YOK_NOTE['text'] or 'YÖK boş yanıt döndürdü.'}")
             p.yok = merged
             records.extend(yok_records)
         except Exception as exc:

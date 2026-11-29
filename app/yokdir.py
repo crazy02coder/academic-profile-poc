@@ -95,47 +95,27 @@ def people_key(university_label: str, faculty_name: str) -> str:
     return "people2-" + hashlib.sha1(f"{university_label}|{' '.join(sorted(want))}".encode()).hexdigest()[:12]
 
 
-COOLDOWN = 20 * 60  # YÖK yanıt vermez / reddederse bu süre boyunca hiç istek atılmaz
-_PAUSE_FILE = DIR / "_pause.json"
 
 
 def paused_until() -> float:
-    try:
-        return float(json.loads(_PAUSE_FILE.read_text())["until"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return 0.0
+    """Sigorta (devre kesici) kaldırıldı: YÖK istekleri artık hiçbir zaman bekletilmez. Çağıranlar için sabit 0 döner."""
+    return 0.0
 
 
 def paused() -> bool:
-    return time.time() < paused_until()
-
-
-def _trip(reason: str) -> None:
-    try:
-        DIR.mkdir(parents=True, exist_ok=True)
-        _PAUSE_FILE.write_text(json.dumps({"until": time.time() + COOLDOWN, "reason": reason}))
-    except OSError:
-        pass
+    return False
 
 
 async def api(client, path: str, **params):
-    """YÖK API çağrısı: `data` alanını döndürür. Zaman aşımı/engelde sigorta atar; tekrar denemez."""
+    """YÖK API çağrısı: `data` alanını döndürür."""
     from . import hogwarts
     if hogwarts.handles(path, params):  # canlı test kurumu: pakete gömülü yanıt, ağa çıkılmaz
         return hogwarts.yok_api(path, params)
-    if paused():
-        raise httpx.ConnectError("YÖK Akademik şu an yanıt vermiyor; bir süre sonra yeniden denenecek.")
-    try:
-        if URGENT.get():  # kullanıcının beklediği küçük istek: arka plan taramalarının eşzamanlılık sırasını beklemez
+    if URGENT.get():  # kullanıcının beklediği küçük istek: arka plan taramalarının eşzamanlılık sırasını beklemez
+        r = await client.get(API + path, params=params)
+    else:
+        async with _GATE:
             r = await client.get(API + path, params=params)
-        else:
-            async with _GATE:
-                r = await client.get(API + path, params=params)
-    except (httpx.TimeoutException, httpx.ConnectError) as exc:
-        _trip(type(exc).__name__)
-        raise
-    if r.status_code in (403, 429) or r.status_code >= 500:
-        _trip(f"HTTP {r.status_code}")
     r.raise_for_status()
     body = r.json()
     if not body.get("result", True):

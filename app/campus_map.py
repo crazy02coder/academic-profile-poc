@@ -326,7 +326,7 @@ async def scene(uid: str) -> dict | None:
     path = DIR / f"{uid}.3d.json"
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
-        if time.time() - saved.get("ts", 0) < TTL and saved.get("v") == VERSION:
+        if time.time() - saved.get("ts", 0) < TTL and saved.get("v") == VERSION and saved["data"].get("radius") == RADIUS:
             return saved["data"]
     except (OSError, ValueError, KeyError):
         pass
@@ -334,10 +334,11 @@ async def scene(uid: str) -> dict | None:
     if not center:
         return None
     lat, lon, _ = center
-    radius = 520
+    # Sahne, yer listesiyle aynı alanı kaplar: listedeki her yer (en çok RADIUS metre uzakta) çizili bölgenin içinde kalır.
+    radius = RADIUS
     elements = await _overpass(
-        f'[out:json][timeout:25];(way["building"](around:{radius},{lat},{lon});way["highway"](around:{radius},{lat},{lon});'
-        f'way["leisure"~"park|pitch|garden"](around:{radius},{lat},{lon});way["natural"="water"](around:{radius},{lat},{lon}););out geom tags 2500;', 22)
+        f'[out:json][timeout:40];(way["building"](around:{radius},{lat},{lon});way["highway"](around:{radius},{lat},{lon});'
+        f'way["leisure"~"park|pitch|garden"](around:{radius},{lat},{lon});way["natural"="water"](around:{radius},{lat},{lon}););out geom tags 12000;', 45)
     if elements is None:
         return None
     kx = 111320 * math.cos(math.radians(lat))
@@ -371,8 +372,8 @@ async def scene(uid: str) -> dict | None:
             water.append(pts)
         elif tags.get("leisure") and len(pts) >= 4:
             greens.append(pts)
-    data = {"center": {"lat": lat, "lon": lon}, "radius": radius, "buildings": buildings[:1800], "roads": roads[:1500],
-            "greens": greens[:200], "water": water[:60]}
+    data = {"center": {"lat": lat, "lon": lon}, "radius": radius, "buildings": buildings[:6000], "roads": roads[:4000],
+            "greens": greens[:400], "water": water[:100]}
     if buildings:
         try:
             DIR.mkdir(parents=True, exist_ok=True)

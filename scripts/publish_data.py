@@ -33,7 +33,7 @@ import sys
 import time
 from pathlib import Path
 
-FILES = ("poc/universities.json", "arge_merkezleri.json", "yok_university_logos.json", "firm_logos/index.json")
+FILES = ("poc/universities.json", "arge_merkezleri.json", "yok_university_logos.json", "firm_logos/index.json", "teknofest.json.gz")
 PACKED = {"journal_quartiles.sqlite": "journal_quartiles.sqlite.gz"}  # kaynak → yayımlanan (sıkıştırılmış) ad
 
 
@@ -173,6 +173,16 @@ def main_search(source: Path, target: Path) -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--teknofest":
+        # Yalnız TEKNOFEST veri setini (data/teknofest.json.gz) gönderir; diğer dosyalara ve kayıtlarına dokunmaz.
+        src, dst = Path(sys.argv[2]) / "teknofest.json.gz", Path(sys.argv[3])
+        listing = json.loads((dst / "manifest.json").read_text(encoding="utf-8"))
+        shutil.copyfile(src, dst / "teknofest.json.gz")
+        listing["files"]["teknofest.json.gz"] = {"size": (dst / "teknofest.json.gz").stat().st_size, "sha256": digest(dst / "teknofest.json.gz")}
+        listing["generated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        (dst / "manifest.json").write_text(json.dumps(listing, ensure_ascii=False, indent=1), encoding="utf-8")
+        print("teknofest.json.gz yayın klasörüne yazıldı.")
+        sys.exit(0)
     if len(sys.argv) == 4 and sys.argv[1] == "--search":
         sys.exit(main_search(Path(sys.argv[2]), Path(sys.argv[3])))
     if len(sys.argv) != 3:
