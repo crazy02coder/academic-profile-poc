@@ -13,6 +13,9 @@
  *     chip: (ctx, value) => "…",             // (isteğe bağlı) iz çubuğu etiketi
  *     leaf: {...},                           // yaprak: soru yerine sonuç çizilir (veri eşlemesi cfg.leaf'e verilir)
  *     restart: { label, to },                // yaprakta "Başka bir konu" düğmesi
+ *     default: value | (ctx) => value,       // yanıtsızken kullanılan değer (iz çubuğunda görünmez; sekme düğümü için)
+ *   cfg.tabs: düğüm id'si — o düğümün seçenekleri sihirbazın üstünde hep duran sekme çubuğu olur; cfg.onTab(value) varsa
+ *   sekme seçimi ona bırakılır (yoksa yalnız o düğümün yanıtıyla baştan başlanır).
  *   } } }
  *
  * Durum yalnız yanıt listesidir: [[düğüm, değer], …]. Motor adresi bilmez; her değişiklikte cfg.navigate(yanıtlar)
@@ -36,7 +39,8 @@
         node = cfg.tree.nodes[id];
         ctx.answers = Object.fromEntries(path.map((p) => [p.id, p.value]));
         if (!node || (node.leaf && !(node.next && given.has(id)))) break;
-        const auto = node.leaf ? undefined : node.skip?.(ctx);
+        let auto = node.leaf ? undefined : node.skip?.(ctx);
+        if (auto === undefined && !node.leaf && !given.has(id) && node.default !== undefined) auto = val(node.default, ctx);
         let value = auto, option = null;
         if (auto === undefined) {
           if (!given.has(id)) break;
@@ -81,14 +85,24 @@
       return empty + body + (off.length ? `<h3 class="wz-group muted">${esc(val(node.offTitle, ctx) || "Şu an kullanılamayanlar")}</h3><div class="wz-cards">${off.map(card).join("")}</div>` : "");
     }
 
+    function tabs(ctx) {
+      const node = cfg.tabs && cfg.tree.nodes[cfg.tabs];
+      if (!node) return "";
+      const current = String(ctx.answers[cfg.tabs] ?? "");
+      return `<div class="wz-tabs" role="tablist" aria-label="${esc(val(node.question, ctx) || "Konu")}">${(val(node.options, ctx) || []).map((o) => {
+        const on = String(o.value) === current;
+        return `<button type="button" class="wz-tab" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" data-wz-tab="${esc(o.value)}">${o.icon && typeof icon === "function" ? icon(o.icon) : ""}<span><b>${esc(o.label)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</span></button>`;
+      }).join("")}</div>`;
+    }
+
     function render(animate) {
       const state = resolve(), key = `${state.id}|${JSON.stringify(kept(state.path))}`, forward = state.path.length >= depth;
       const changed = key !== shown;
       shown = key; depth = state.path.length; ticket += 1;
       const node = state.node, ctx = state.ctx;
-      if (!node) { host.innerHTML = `${trail(state)}<p class="wz-note">Bu adım bulunamadı.</p>`; return; }
+      if (!node) { host.innerHTML = `${tabs(ctx)}${trail(state)}<p class="wz-note">Bu adım bulunamadı.</p>`; return; }
       const notice = val(cfg.notice, ctx);
-      let html = trail(state) + (notice ? `<div class="notice warn wz-notice"><div>${esc(notice)}</div></div>` : "");
+      let html = tabs(ctx) + trail(state) + (notice ? `<div class="notice warn wz-notice"><div>${esc(notice)}</div></div>` : "");
       if (node.leaf) {
         const parent = state.path[state.path.length - 1];
         const siblings = (parent && val(parent.node.options, ctx) || []).filter((o) => !o.disabled && String(o.value) !== String(parent.value));
@@ -105,7 +119,7 @@
       if (typeof hydrateIcons === "function") hydrateIcons(host);
       const step = host.querySelector(".wz-step");
       if (animate && changed && !calm() && !byKey) step.animate([{ opacity: 0, transform: `translateX(${forward ? 24 : -24}px)` }, { opacity: 1, transform: "none" }], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
-      if (animate && changed) host.querySelector(byKey && !node.leaf ? ".wz-card:not(.off)" : ".wz-q")?.focus({ preventScroll: !byKey });
+      if (animate && changed) host.querySelector(byKey && document.activeElement?.dataset?.wzTab === undefined && !node.leaf ? ".wz-card:not(.off)" : byKey ? '.wz-tab[aria-selected="true"]' : ".wz-q")?.focus({ preventScroll: !byKey });
       byKey = false;
       if (node.leaf) cfg.leaf({ el: host.querySelector("[data-wz-result]"), node, leaf: node.leaf, ctx, state, alive: ((mine) => () => mine === ticket && host.isConnected)(ticket),
         choose: (value) => go([...kept(state.path), [state.id, value]]) });
@@ -114,6 +128,13 @@
 
     host.addEventListener("click", (e) => {
       const state = resolve(), node = state.node, base = kept(state.path), t = e.target;
+      const tab = t.closest("[data-wz-tab]");
+      if (tab) {
+        if (tab.getAttribute("aria-selected") === "true" && kept(state.path).length <= 1) return;
+        byKey = e.detail === 0;
+        if (cfg.onTab) cfg.onTab(tab.dataset.wzTab); else go([[cfg.tabs, tab.dataset.wzTab]], byKey);
+        return;
+      }
       const pick = t.closest("[data-wz-pick]");
       if (pick && node && !node.leaf) {
         pick.classList.add("picked");  // kısa onay; ardından sonraki soru
@@ -132,6 +153,13 @@
     });
     host.addEventListener("keydown", (e) => {
       if (e.target.closest("input, textarea, select") || document.querySelector(".modal.open, .ask-layer")) return;
+      const tabList = [...host.querySelectorAll("[data-wz-tab]")], ti = tabList.indexOf(document.activeElement);
+      if (ti >= 0 && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {  // sekmeler arası ok tuşları (WAI-ARIA tabs)
+        e.preventDefault();
+        const next = tabList[(ti + (e.key === "ArrowRight" ? 1 : -1) + tabList.length) % tabList.length];
+        next.focus(); next.click();
+        return;
+      }
       if (e.key === "Escape") { const p = kept(resolve().path); if (p.length) { e.preventDefault(); go(p.slice(0, -1), true); } return; }
       const list = [...host.querySelectorAll(".wz-card:not(.off)")], at = list.indexOf(document.activeElement);
       const move = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];

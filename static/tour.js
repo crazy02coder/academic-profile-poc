@@ -189,13 +189,13 @@
     { sel: "#colDep .fac-lead", side: "bottom", title: "Dekan", text: "Fakültenin dekanı ve göreve başladığı tarih." },
     { sel: "#colStaff", side: "left", wait: 9000, title: "3. sütun: Akademisyenler", text: "Seçilen bölümün kadrosu. Bir kişiye basınca kısa bilgisi açılır; oradan profilini çıkarabilirsiniz." },
 
-    { pre: audience("student"), sel: '.audience-tabs [data-audience="student"]', side: "bottom", title: "Öğrenci Danışmanı", text: "Bir öğrencinin merak ettikleri: programlar, dersler, ücretler, Erasmus ve kampüs." },
+    { pre: audience("student"), sel: '.audience-tabs [data-audience="student"]', side: "bottom", title: "Öğrenci bakışı", text: "Bir öğrencinin merak ettikleri: programlar, dersler, ücretler, Erasmus ve kampüs." },
     { sel: "#studentView .wz-q", side: "bottom", wait: 6000, title: "Tek soru", text: "Danışman her ekranda tek soru sorar. Önce fakültenizi ve bölümünüzü, sonra hangi konuda bilgi istediğinizi seçersiniz; yazı yazmanız gerekmez." },
     { sel: "#studentView .wz-cards", side: "top", wait: 6000, title: "Seçim kartları", text: "Bir karta basınca sonraki soruya geçilir. Tarama yalnızca en sonda seçtiğiniz konu için başlar; bilgi kaynağı ve alınma tarihiyle gelir." },
     { sel: "#studentView .wz-trail", side: "bottom", title: "Verdiğiniz yanıtlar", text: "Yanıtlarınız burada etiket olarak durur. Bir etikete basınca o adıma dönersiniz; tarayıcının Geri tuşu da bir önceki soruya döner." },
     { pre: audience("career"), sel: '.audience-tabs [data-audience="career"]', side: "bottom", title: "Meslek Danışmanı", text: "Lisansüstü düşünen meslek sahipleri için: eğitim durumunuza ve hedefinize göre bu üniversitenin yüksek lisans ve doktora programları. Koşullar yalnızca seçtiğiniz programın ayrıntısında, kaynağıyla gösterilir." },
 
-    { pre: audience("candidate"), sel: '.audience-tabs [data-audience="candidate"]', side: "bottom", title: "Aday bakışı", text: "Üniversite sınavına hazırlanan bir adayın ihtiyacı: taban puanlar, başarı sıraları ve kontenjanlar (YÖK Atlas verisi)." },
+    { pre: audience("candidate"), sel: '.audience-tabs [data-audience="candidate"]', side: "bottom", title: "Aday danışmanı", text: "Üniversite sınavına hazırlanan bir adayın ihtiyacı: taban puanlar, başarı sıraları ve kontenjanlar (YÖK Atlas verisi)." },
     { sel: "#candidateView .aday-stats", side: "bottom", wait: 12000, title: "Özet", text: "Üniversitenin program sayısı, toplam kontenjanı ve doluluk oranı." },
     { sel: "#candidateView .aday-filters", side: "bottom", title: "Süzgeçler", text: "Programları adıyla arayabilir, puan türüne (SAY, EA, SÖZ, DİL) ve düzeye göre süzebilir, başarı sırasına ya da puana göre sıralayabilirsiniz." },
     { sel: "#candidateView [data-aday-list]", side: "top", title: "Program listesi", text: "Programlar fakültelere göre gruplanır. Her satırda taban puan, başarı sırası, kontenjan, öğretim dili ve burs durumu yer alır." },

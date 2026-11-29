@@ -183,20 +183,15 @@ if __name__ == "__main__":
         (dst / "manifest.json").write_text(json.dumps(listing, ensure_ascii=False, indent=1), encoding="utf-8")
         print("teknofest.json.gz yayın klasörüne yazıldı.")
         sys.exit(0)
-    if len(sys.argv) == 4 and sys.argv[1] == "--unis":
-        # Üniversite veri seti (data/unis/<uid>/*.json, scripts/build_unis.py üretir) → yayında unis/<uid>/*.json.
-        src, dst = Path(sys.argv[2]) / "unis", Path(sys.argv[3])
+    if len(sys.argv) == 4 and sys.argv[1] == "--outlook":
+        # Meslek Danışmanı verisi (data/career_outlook.json, scripts/build_outlook.py üretir); diğer dosyalara dokunmaz.
+        src, dst = Path(sys.argv[2]) / "career_outlook.json", Path(sys.argv[3])
         listing = json.loads((dst / "manifest.json").read_text(encoding="utf-8"))
-        count = 0
-        for path in sorted(src.glob("*/*.json")):
-            rel = f"unis/{path.parent.name}/{path.name}"
-            (dst / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, dst / rel)
-            listing["files"][rel] = {"size": (dst / rel).stat().st_size, "sha256": digest(dst / rel)}
-            count += 1
+        shutil.copyfile(src, dst / "career_outlook.json")
+        listing["files"]["career_outlook.json"] = {"size": (dst / "career_outlook.json").stat().st_size, "sha256": digest(dst / "career_outlook.json")}
         listing["generated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
         (dst / "manifest.json").write_text(json.dumps(listing, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"universite veri seti: {count} dosya yayin klasorune yazildi.")
+        print("career_outlook.json yayın klasörüne yazıldı.")
         sys.exit(0)
     if len(sys.argv) == 4 and sys.argv[1] == "--search":
         sys.exit(main_search(Path(sys.argv[2]), Path(sys.argv[3])))

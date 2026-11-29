@@ -2070,26 +2070,21 @@ async def firm_teydeb(fid: str, refresh: bool = False):
     return d
 
 
-@app.get("/api/universities/{uid}/career")
-async def university_career(uid: str, refresh: bool = False):
-    """Meslek Danışmanı: lisansüstü program kataloğu (model çağrısı yok; 7 gün saklanır, süren taramaya eklenilir)."""
-    from . import career
-    if not re.fullmatch(r"[a-z0-9-]{1,120}", uid):
-        raise HTTPException(404, "Üniversite bulunamadı.")
-    return await career.catalog(uid, refresh)
+_OUTLOOK: dict = {}
 
 
-@app.get("/api/universities/{uid}/career/program")
-async def university_career_program(uid: str, id: str = Query(..., pattern=r"^[a-f0-9]{8,40}$"), refresh: bool = False):
-    """Tek programın ayrıntısı: {"program": programa özgü, "enstitu_geneli": enstitü geneli}. Adres istemciden alınmaz;
-    yalnız katalogdaki kayıt okunur. Boş alan için en çok tek model çağrısı."""
-    from . import career
-    if not re.fullmatch(r"[a-z0-9-]{1,120}", uid):
-        raise HTTPException(404, "Üniversite bulunamadı.")
-    try:
-        return await career.program_detail(uid, id, _llm, refresh)
-    except LookupError:
-        raise HTTPException(404, "Program katalogda bulunamadı.") from None
+@app.get("/api/career-outlook")
+async def career_outlook():
+    """Meslek Danışmanı verisi: bölüm → TÜİK istihdam göstergeleri + İŞKUR meslekleri (scripts/build_outlook.py üretir;
+    akademik-iz-data'dan ya da yerel data/ kopyasından okunur)."""
+    from . import remote_data
+    path = await asyncio.to_thread(remote_data.path, "career_outlook.json")
+    if not path:
+        raise HTTPException(404, "Meslek verisi bulunamadı.")
+    stamp = path.stat().st_mtime
+    if _OUTLOOK.get("stamp") != stamp:
+        _OUTLOOK.update(stamp=stamp, data=json.loads(path.read_text(encoding="utf-8")))
+    return _OUTLOOK["data"]
 
 
 @app.get("/api/teknofest")

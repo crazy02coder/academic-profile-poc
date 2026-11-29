@@ -69,13 +69,11 @@ COLLECTION_VERSION = 6
 GROUPS = {
     "graduate": ("Lisansüstü programlar", r"lisansustu|yuksek.lisans|doktora|graduate|master|phd|enstitu"),
     "courses": ("Dersler ve içerikleri", r"ders|mufredat|bologna|course|curriculum|ects|akts|bilgi.paketi"),
-    "fees": ("Ücretler ve burslar", r"ucret|burs|tuition|scholarship|odeme|harc"),
     "erasmus": ("Erasmus ve anlaşmalı kurumlar", r"erasmus|ikili.anlasma|anlasmali|exchange|international|uluslararasi|mobility"),
     "work_travel": ("Work and Travel", r"work[\s&+_-]*(?:and[\s_-]*)?travel|\bwat\b"),
     "campus": ("Kampüs ve ulaşım", r"kampus|yerleske|ulasim|iletisim|campus|contact|location"),
     # Öğrenci Danışmanı başlıkları. Kalıp bilerek hiç eşleşmez: bağlantı etiketleri (dolayısıyla mevcut ders taramaları)
     # değişmesin diye asıl sözlük _DIRECT'tedir.
-    "double_major": ("Çift anadal ve yandal", r"(?!)"),
     "calendar": ("Akademik takvim", r"(?!)"),
     "clubs": ("Öğrenci toplulukları", r"(?!)"),
 }
@@ -83,18 +81,16 @@ GROUPS = {
 # Lisans programı dışındaki başlıklar için arama motoru sorguları (site: kurumun alan adı ile sınırlı).
 SECTION_QUERIES = {
     "graduate": ("lisansüstü programlar başvuru koşulları", "yüksek lisans doktora programları"),
-    "fees": ("öğrenim ücretleri", "burs imkanları"),
     "erasmus": ("Erasmus anlaşmalı üniversiteler", "Erasmus başvuru"),
     "work_travel": ("Work and Travel",),
     "campus": ("kampüs yerleşke ulaşım", "iletişim adres"),
-    "double_major": ("çift anadal yandal başvuru koşulları", "çift anadal yandal yönergesi kontenjan"),
     "calendar": ("akademik takvim", "akademik takvim lisans güz bahar"),
     "clubs": ("öğrenci toplulukları", "öğrenci kulüpleri topluluk listesi"),
 }
 
 # İnternet araması (site kısıtsız) yapılan başlıklar: üniversite adıyla birlikte aranır.
 SECTION_WEB = {"erasmus": "Erasmus öğrenci değişimi", "work_travel": "Work and Travel", "graduate": "lisansüstü başvuru",
-               "fees": "öğrenim ücreti burs", "campus": "kampüs ulaşım"}
+               "campus": "kampüs ulaşım"}
 
 
 async def _section_web(uid: str, section: str, home: str) -> list[dict]:
@@ -129,27 +125,22 @@ async def _section_web(uid: str, section: str, home: str) -> list[dict]:
 # fact about its programmes. A hostname is a route, not evidence for every page.
 _DIRECT = {**{key: pattern for key, (_, pattern) in GROUPS.items()},
     "erasmus": r"erasmus|exchange|mobility|hareketlilik|ikili.anlasma|bilateral|anlasmali|partner.(?:universit|institution)",
-    "double_major": r"cift.?ana.?dal|yan.?dal|\bcap\b|double.major|\bminor\b",
     "calendar": r"akademik.takvim|academic.calend[ae]r|\btakvim\w*|\bcalend[ae]r\b",
     "clubs": r"ogrenci.(?:toplulu|kulup|kulub)|toplulu[kg]|kulup|kulub|\bclubs?\b|student.(?:club|societ|organi[sz]ation)",
 }
 _BRIDGES = {
     "graduate": r"enstitu|graduate.school|institute|lisansustu",
-    "fees": r"aday.ogrenci|prospective.student|admission|ogrenci.isleri|student.affairs",
     "erasmus": r"international.*(?:office|relation)|uluslararasi.*(?:ofis|iliski|koordinator)|uluslararasilasma",
     "work_travel": r"dil.ogret|dil.merkez|dilmer|language.*(?:cent|teach)|yurt.?disi|international.*(?:office|relation)|uluslararasi.*(?:ofis|iliski)|kariyer|career.cent",
     "campus": r"aday.ogrenci|prospective.student|ogrenci.isleri|student.affairs",
-    "double_major": r"ogrenci.isleri|student.affairs|registrar|\boidb\b",
     "calendar": r"ogrenci.isleri|student.affairs|registrar|\boidb\b",
     "clubs": r"saglik.kultur|kultur.(?:ve.)?spor|\bsks\b|ogrenci.dekanligi|dean.of.students|student.life|ogrenci.yasami",
 }
 _DETAILS = {
     "graduate": r"program|basvuru|application|kabul|admission|kosul|requirement",
-    "fees": r"ucret|burs|tuition|fee|scholarship|indirim|discount",
     "erasmus": r"ikili.anlasma|bilateral.agreement|partner|anlasmali|ogrenci.*(?:egitim|ogrenim|staj)|student.*(?:learn|study|trainee|intern)|hibe|grant|basvuru|application",
     "work_travel": _DIRECT["work_travel"],
     "campus": r"yerleske|kampus|campus|ulasim|transport|address|adres|contact",
-    "double_major": r"basvuru|application|kosul|requirement|kontenjan|quota|yonerge|yonetmelik|regulation|program|sonuc",
     "calendar": r"takvim|calend[ae]r|lisans|on.?lisans|lisansustu|guz|bahar|yaz.okulu|20\d\d",
     "clubs": r"toplulu[kg]|kulup|kulub|club|societ|liste|list|uyelik|membership|etkinlik|event",
 }
@@ -186,11 +177,7 @@ def _read_cache(path):
 
 
 def _load(uid: str, section: str, faculty: str = "", department: str = ""):
-    from .catalogs import pages
-    path = CACHE / f"{_key(uid, section, faculty, department)}.json"
-    saved = _read_cache(path)
-    if saved and pages.known(saved.get("home") or "").get(section) and path.stat().st_mtime < pages.SINCE:
-        return None  # bu başlığın sayfası artık biliniyor: aramayla toplanmış eski kayıt kullanılmaz
+    saved = _read_cache(CACHE / f"{_key(uid, section, faculty, department)}.json")
     if saved and saved.get("version") == CACHE_VERSION and isinstance(saved["groups"].get(section), dict):
         group = saved["groups"][section]
         rows = group.get("items") or []
@@ -3111,6 +3098,11 @@ async def get(uid: str, llm, refresh: bool = False, section: str | None = None, 
         return _manifest(uid, faculty, department)
     if section not in GROUPS:
         raise ValueError("Geçersiz öğrenci bilgisi kategorisi.")
+    if section in known_sections.SECTIONS and not faculty and not department:
+        # Sayfası bilinen kurum (catalogs/pages.py): genel tarama yok; bağlantılar, toplulukta ad listesi.
+        direct = await known_sections.collect(uid, section, await university_home(uid) or "", refresh)
+        if direct:
+            return direct
     note = ""
     if section == "courses":
         department, note = _scoped(faculty, department)
@@ -3137,13 +3129,6 @@ async def get(uid: str, llm, refresh: bool = False, section: str | None = None, 
     # Kayıtlı bilgiler kullanıcı açıkça yenileyene kadar tekrar taranmaz.
     if saved and not refresh:
         return await _with_web(uid, section, faculty, department, {**saved, "cached": True, **extra}, background, llm)
-    if section in known_sections.SECTIONS and not faculty and not department:
-        # Sayfası bilinen kurum: genel tarama yok, bilgi doğrudan o sayfalardan (ve bağlı belgelerden) okunur.
-        direct = await known_sections.collect(uid, section, await university_home(uid) or "", refresh)
-        if direct:
-            CACHE.mkdir(parents=True, exist_ok=True)
-            (CACHE / f"{_key(uid, section)}.json").write_text(json.dumps(direct, ensure_ascii=False), encoding="utf-8")
-            return direct
     if section == "courses" and department:
         # Ders bilgi paketi yapısı bilinen kurum (app/catalogs): ders planı keşif yapılmadan, bilinen adreslerden okunur.
         # Modül bölümü bulamazsa ya da site yanıt vermezse aşağıdaki genel keşif sürer.
@@ -3227,7 +3212,6 @@ async def get(uid: str, llm, refresh: bool = False, section: str | None = None, 
 
 _BRIEF_FOCUS = {
     "graduate": "tezli/tezsiz yüksek lisans ve doktora programları, enstitüler, başvuru koşulları (ALES, yabancı dil, not ortalaması), başvuru tarihleri, kontenjanlar",
-    "fees": "öğrenim ücretleri / katkı payları (tutar ve dönem), burs türleri ve koşulları, ödeme bilgileri",
     "erasmus": "Erasmus ve değişim programları: başvuru koşulları ve tarihleri, hibe tutarları, anlaşmalı ülke ve kurumlar, ofis iletişimi",
     "work_travel": "Work and Travel: üniversitenin duyuruları, koşullar, süreç ve dikkat edilecekler",
     "campus": "yerleşkeler ve adresleri, ulaşım yolları (metro, otobüs, servis), iletişim bilgileri, yurt ve kampüs olanakları",
@@ -3303,9 +3287,6 @@ async def _with_web(uid: str, section: str, faculty: str, department: str, out: 
         return out
     changed = {}
     home = out.get("home") or ""
-    from .catalogs import pages
-    if pages.known(home).get(section):
-        out["web"] = []  # sayfası bilinen başlıkta arama kartı gösterilmez; bilgi doğrudan o sayfadan gelir
     if "web" not in out:
         try:
             home = home or await university_home(uid) or ""
@@ -3606,7 +3587,7 @@ def _syllabus(sel) -> dict:
 
 
 # ------------------------------------------------------------------ OIBS program profili
-PROGRAM_PAGES = (("profile", "progProfile", "Program profili"), ("employment", "progOccupationalProf", "Mezunların iş alanları"),
+PROGRAM_PAGES = (("profile", "progProfile", "Program profili"),
                  ("further", "progAccessFurhterStudies", "Üst kademeye geçiş"), ("goals", "progGoalsObjectives", "Amaç ve hedefler"),
                  ("degree", "progDegree", "Kazanılan derece"))
 

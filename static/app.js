@@ -2805,7 +2805,7 @@ async function viewUni(uid) {
         <div class="identity-info"><h1 id="uName">${esc(d.data?.name || "Üniversite")}</h1><div class="meta" id="uMeta"></div></div>
         <div class="kebab"><button class="icon-btn kebab-btn" type="button" aria-label="Ayarlar ve yenileme" title="Ayarlar ve yenileme">${icon("settings")}</button><div class="kebab-menu" id="uAct" hidden></div></div>
       </div></section>
-    <div class="audience-tabs" role="tablist" aria-label="Üniversite görünümü"><button data-audience="overview" type="button" role="tab" aria-controls="universityOverview">Genel bilgiler</button><button class="active" data-audience="academic" type="button" role="tab" aria-selected="true" aria-controls="academicUniversity">${icon("users")}Akademisyen bakışı</button><button data-audience="candidate" type="button" role="tab" aria-selected="false" aria-controls="candidateView">${icon("grid")}Aday bakışı</button><button data-audience="student" type="button" role="tab" aria-selected="false" aria-controls="studentView">${icon("cap")}Öğrenci Danışmanı</button><button data-audience="career" type="button" role="tab" aria-selected="false" aria-controls="careerView">${icon("briefcase")}Meslek Danışmanı</button><button data-audience="ai" type="button" role="tab" aria-selected="false" aria-controls="aiView">${icon("sparkle")}AI asistan</button></div>
+    <div class="audience-tabs" role="tablist" aria-label="Üniversite görünümü"><button data-audience="overview" type="button" role="tab" aria-controls="universityOverview">Genel bilgiler</button><button class="active" data-audience="academic" type="button" role="tab" aria-selected="true" aria-controls="academicUniversity">${icon("users")}Akademisyen bakışı</button><button data-audience="student" type="button" role="tab" aria-selected="false" aria-controls="studentView">${icon("cap")}Öğrenci bakışı</button><button data-audience="candidate" type="button" role="tab" aria-selected="false" aria-controls="candidateView">${icon("grid")}Aday danışmanı</button><button data-audience="career" type="button" role="tab" aria-selected="false" aria-controls="careerView">${icon("briefcase")}Meslek Danışmanı</button><button data-audience="ai" type="button" role="tab" aria-selected="false" aria-controls="aiView">${icon("sparkle")}AI asistan</button></div>
     <div id="academicUniversity" role="tabpanel"><div class="miller">${col("colFac", "layers", "Fakülteler", "Fakültelerde ara", skeleton(7))}
       ${col("colDep", "grid", "Bölümler", "Bölümlerde ara", `<div class="col-empty">Soldan bir fakülte seçin.</div>`)}
       ${col("colStaff", "users", "Akademisyenler", "Akademisyenlerde ara", `<div class="col-empty">Bir bölüm seçin.</div>`)}</div></div><div id="studentView" role="tabpanel" hidden></div><div id="careerView" role="tabpanel" hidden></div><div id="candidateView" role="tabpanel" hidden></div><div id="universityOverview" role="tabpanel" hidden></div><div id="aiView" role="tabpanel" hidden></div><div id="uniPatents" hidden></div><div id="uniProjects" hidden></div><div id="uniTeknofest" hidden></div>`);
@@ -2828,7 +2828,6 @@ async function viewUni(uid) {
 }
 
 const STUDENT_SECTIONS = [
-  ["fees", "Ücretler ve burslar", "Yayımlanan tutarlar, burslar ve dönem bilgisi", "bookmark"],
   ["erasmus", "Erasmus ve değişim", "Anlaşmalı kurumlar, ülkeler ve başvurular", "globe"],
   ["work_travel", "Work and Travel", "Üniversitenin yayımladığı duyurular", "briefcase"],
   ["campus", "Kampüs ve ulaşım", "Yerleşkeler, konum ve iletişim", "building"],
@@ -2854,7 +2853,7 @@ function studentAssistantHtml(d) {
     <div class="student-chat-scope" data-student-chat-scope hidden></div>
     <div class="student-chat-thread" role="log" aria-live="polite" aria-relevant="additions" aria-label="Öğrenci asistanı sohbeti"></div>
     <div class="student-assistant-status" role="status" aria-live="polite"></div>
-    <form class="student-chat-form"><label class="sr-only" for="studentQuestion">Öğrenci asistanına sor</label><textarea id="studentQuestion" rows="3" maxlength="1000" placeholder="Örneğin: İlk yıl hangi dersler var?" required></textarea><div class="student-chat-toolbar"><span>Enter gönderir · Shift+Enter yeni satır</span><button class="btn primary" type="submit" data-student-chat-submit>${icon("send")}Gönder</button></div></form>
+    <form class="student-chat-form"><label class="sr-only" for="studentQuestion">Öğrenci asistanına sor</label><div class="chat-bar"><textarea id="studentQuestion" rows="1" maxlength="1000" placeholder="Örneğin: İlk yıl hangi dersler var?" required></textarea><button class="chat-send" type="submit" data-student-chat-submit aria-label="Gönder" title="Gönder (Enter) · yeni satır: Shift+Enter">${icon("send")}</button></div></form>
   </aside>`;
 }
 function drawStudentChat(d) {
@@ -3097,7 +3096,7 @@ function cleanPageTitle(t, fallback = "Resmî sayfa") {
 const hostPath = (u) => { try { const x = new URL(u); return (x.hostname.replace(/^www\./, "") + x.pathname).replace(/\/$/, "").slice(0, 70); } catch { return ""; } };
 function studentFactCard(item, section) {
   const src = safeUrl(item.source_url);
-  return `<article class="sv-card"><h4>${esc(item.title)}</h4>${item.period ? `<span class="chip">${esc(item.period)}</span>` : section === "fees" ? '<span class="chip warn">Dönem belirtilmemiş</span>' : ""}
+  return `<article class="sv-card"><h4>${esc(item.title)}</h4>${item.period ? `<span class="chip">${esc(item.period)}</span>` : ""}
     ${item.detail ? `<p>${esc(item.detail)}</p>` : ""}${src ? `<a class="sv-src" href="${esc(src)}" target="_blank" rel="noopener">${icon("external")}Kaynağı aç</a>` : ""}${item.alinma_tarihi ? `<small class="faint">alındı: ${esc(item.alinma_tarihi)}</small>` : ""}</article>`;
 }
 // Hazır veri setindeki ders: amaç, içerik, haftalık konular ve öğrenme çıktıları kayıtla birlikte gelir (kaynak sayfası
@@ -3114,15 +3113,6 @@ function datasetCourseHtml(item) {
   return `<div class="course-description">${parts.map(([heading, value]) => `<section><h4>${heading}</h4><p>${esc(String(value).trim())}</p></section>`).join("")}${weeks.length || outcomes.length ? syllabusHtml({ weeks, outcomes }) : ""}</div>`;
 }
 // Birim bilgisi (hazır veri setinden): fakültenin dekanı, bölüm başkanı ve mezunların iş alanları.
-function studentUnitHtml(unit) {
-  if (!unit) return "";
-  const people = [];  // dekan ve bölüm başkanı akademisyen bakışındaki fakülte listesinde gösterilir
-  const careers = Array.isArray(unit.careers) ? unit.careers.join(", ") : String(unit.careers || "");
-  if (!people.length && !careers) return "";
-  const chips = careers && programChips(careers);
-  return `<div class="student-unit">${people.map(([label, name]) => `<span><small>${label}</small><b>${esc(name)}</b></span>`).join("")}${careers
-    ? `<details class="student-links student-unit-careers"><summary>Mezunların iş alanları</summary>${chips ? `<div class="chips">${chips.map((c) => `<span class="chip teal">${esc(c)}</span>`).join("")}</div>` : `<p>${esc(careers)}</p>`}</details>` : ""}</div>`;
-}
 function studentItems(group, section) {
   const items = group.items;
   if (section === "courses" && group.format === "course_catalog") {
@@ -3160,8 +3150,8 @@ function studentItems(group, section) {
   const ordered = [...pages].sort((a, b) => b[1].length - a[1].length);
   const groups = ordered.slice(0, 5).map(groupHtml).join("") + (ordered.length > 5
     ? `<details class="student-links sv-more"><summary>${ordered.length - 5} kaynak sayfası daha</summary>${ordered.slice(5).map(groupHtml).join("")}</details>` : "");
-  const table = rows.length ? `<div class="sv-group"><div class="sv-group-head"><b>${section === "erasmus" ? "Anlaşmalı kurumlar" : section === "clubs" ? "Öğrenci toplulukları" : section === "fees" ? "Ücret tablosu" : "Tablo kayıtları"}</b><span>${fmtNum(rows.length)} ${section === "clubs" ? "topluluk" : "satır"}${rows[0].alinma_tarihi ? ` · alındı: ${esc(rows[0].alinma_tarihi)}` : ""}</span></div>
-    <div class="input slim sv-rows-q">${icon("search")}<input placeholder="${section === "erasmus" ? "Ülke veya üniversite ara" : section === "clubs" ? "Topluluk ara" : section === "fees" ? "Program ara" : "Tabloda ara"}" data-sv-rows-q></div>
+  const table = rows.length ? `<div class="sv-group"><div class="sv-group-head"><b>${section === "erasmus" ? "Anlaşmalı kurumlar" : section === "clubs" ? "Öğrenci toplulukları" : "Tablo kayıtları"}</b><span>${fmtNum(rows.length)} ${section === "clubs" ? "topluluk" : "satır"}${rows[0].alinma_tarihi ? ` · alındı: ${esc(rows[0].alinma_tarihi)}` : ""}</span></div>
+    <div class="input slim sv-rows-q">${icon("search")}<input placeholder="${section === "erasmus" ? "Ülke veya üniversite ara" : section === "clubs" ? "Topluluk ara" : "Tabloda ara"}" data-sv-rows-q></div>
     <ul class="sv-rows">${rows.map((x) => { let t = x.quote || x.title; if (x.context_quote && t.startsWith(x.context_quote)) t = t.slice(x.context_quote.length).trim(); return `<li data-q="${esc(fold(t))}"><span>${esc(t)}</span>${x.period ? `<small>${esc(x.period)}</small>` : ""}</li>`; }).join("")}</ul></div>` : "";
   return `${groups}${table}`;
 }
@@ -3189,7 +3179,6 @@ function studentSectionResult(data, section) {
   const checked = data.status === "dataset" ? `Hazır veri setinden · ${date(data.checked_at)}`
     : `${previous ? "Önceki kayıt" : "Son kontrol"}: ${date(previous || data.checked_at)} · ${fmtNum(data.pages_read || 0)} sayfa okundu`;
   return `<div class="student-section-meta"><span>${checked}</span><button class="btn sm" type="button" data-student-refresh>${icon("refresh")}Yeniden tara</button></div>
-    ${studentUnitHtml(data.unit)}
     ${data.program_note ? `<div class="notice"><div>${esc(data.program_note)}</div></div>` : ""}
     ${data.errors?.length && !data.partial ? `<div class="notice warn"><div>${data.errors.map(esc).join(" ")}</div></div>` : ""}
     ${section === "campus" ? campusMapHtml(data.map?.groups?.length ? data.map : (S.uni?.campusMap || data.map)) : ""}${briefHtml}${webHtml}
@@ -3618,15 +3607,7 @@ async function loadStudentSection(details, d, refresh = false) {
   const draw = (data) => {
     if (S.uni !== d || !details.isConnected) return;
     updateStudentContent(details, () => {
-      if (!opts.filter) { box.innerHTML = studentSectionResult(data, section); return; }
-      // Yaprak süzgeci: eşleşen bulgular gösterilir; eşleşmeyenler ATILMAZ, kapalı bir grupta durur.
-      const group = data.groups?.[section] || { items: [], links: [] }, items = group.items || [], web = data.web || [];
-      const part = (list, keep) => list.filter((x) => opts.filter(x) === keep);
-      box.innerHTML = studentSectionResult({ ...data, web: part(web, true), groups: { ...data.groups, [section]: { ...group, items: part(items, true) } } }, section);
-      const rest = part(items, false), restWeb = part(web, false);
-      if (!part(items, true).length && !part(web, true).length) box.insertAdjacentHTML("afterbegin", `<p class="muted cv-none">Bu konuya özgü bir bulgu ayrılamadı; başlığın tüm bilgileri aşağıdadır.</p>`);
-      if (rest.length || restWeb.length) box.insertAdjacentHTML("beforeend", `<details class="student-links sv-more sv-others"><summary>${esc(opts.otherLabel || "Bu başlıktaki diğer bilgiler")} (${fmtNum(rest.length + restWeb.length)})</summary>${
-        studentSectionResult({ ...data, unit: null, program_note: "", errors: [], map: null, web: restWeb, groups: { ...data.groups, [section]: { ...group, items: rest, links: [] } } }, section).replace(/<div class="student-section-meta">[\s\S]*?<\/div>/, "")}</details>`);
+      box.innerHTML = studentSectionResult(data, section);
     });
     $("[data-student-refresh]", box).onclick = () => loadStudentSection(details, d, true);
     mountLinkPreviews(box, d);
@@ -4024,7 +4005,28 @@ function setUniversityAudience(audience, { fromHash = false } = {}) {
   if (audience === "candidate") renderCandidateView();
 }
 
-// Aday bakışı: YÖK Atlas'tan programların taban puanı, başarı sırası, kontenjanı, puan türü, dili ve bursu.
+// Aday danışmanı: yıllara göre çizgi grafik (SVG, kütüphanesiz). invert: küçük değer iyidir (başarı sırası); iyi yön
+// her grafikte yukarıdır. Her noktada değer yazılı; ekran okuyucu için tüm değerler aria-label'da.
+function adayLine(points, { title, invert = false, digits = 0, num, note: given = "" }) {
+  const pts = points.filter((p) => p.v != null);
+  if (!pts.length) return "";
+  const W = 320, H = 132, PX = 32, PT = 26, PB = 24, vals = pts.map((p) => p.v), lo = Math.min(...vals), span = Math.max(...vals) - lo || 1;
+  const x = (i) => pts.length === 1 ? W / 2 : PX + i * (W - 2 * PX) / (pts.length - 1);
+  const y = (v) => { const t = (v - lo) / span; return PT + (invert ? t : 1 - t) * (H - PT - PB); };
+  const xy = pts.map((p, i) => [x(i).toFixed(1), y(p.v).toFixed(1)]);
+  const first = pts[0], last = pts[pts.length - 1], d = last.v - first.v, better = invert ? d < 0 : d > 0;
+  const note = given || (pts.length < 2 || !d ? "değişmedi" : invert
+    ? `${first.year}'den bu yana ${num(Math.abs(d))} sıra ${d < 0 ? "yükseldi · zorlaştı" : "geriledi · kolaylaştı"}`
+    : `${first.year}'den bu yana ${d > 0 ? "+" : "−"}${num(Math.abs(d), digits)} puan`);
+  const area = xy.length > 1 ? `<path class="al-area" d="M${xy[0][0]},${H - PB} L${xy.map((p) => p.join(",")).join(" L")} L${xy[xy.length - 1][0]},${H - PB} Z"/>` : "";
+  return `<figure class="aday-chart"><figcaption><b>${esc(title)}</b><span class="${!d ? "" : better ? "up" : "down"}">${esc(note)}</span></figcaption>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`${title}: ${pts.map((p) => `${p.year} ${num(p.v, digits)}`).join(", ")}`)}">
+      <line class="al-grid" x1="${PX - 12}" x2="${W - PX + 12}" y1="${H - PB}" y2="${H - PB}"/>${area}
+      ${xy.length > 1 ? `<polyline class="al-line" points="${xy.map((p) => p.join(",")).join(" ")}"/>` : ""}
+      ${pts.map((p, i) => `<circle class="al-dot${i === pts.length - 1 ? " last" : ""}" cx="${xy[i][0]}" cy="${xy[i][1]}" r="${i === pts.length - 1 ? 4.5 : 3.5}"/><text class="al-val" x="${xy[i][0]}" y="${xy[i][1] - 10}">${num(p.v, digits)}</text><text class="al-yr" x="${xy[i][0]}" y="${H - 6}">${p.year}</text>`).join("")}
+    </svg></figure>`;
+}
+// Aday danışmanı: YÖK Atlas'tan programların taban puanı, başarı sırası, kontenjanı, puan türü, dili ve bursu.
 // Üniversite başına tek istek; fakülteye göre gruplanır, arama ve puan türü süzgeci tarayıcıda çalışır.
 async function renderCandidateView() {
   const d = S.uni, box = $("#candidateView");
@@ -4083,25 +4085,21 @@ async function renderCandidateView() {
     };
     // Ayrıntı: yıllara göre başarı sırası ve taban puan (Atlas'ın verdiği 4 yıl), doluluk, süre, ilçe, akreditasyon.
     const detail = (x) => {
-      const ys = [...(x.years || [])].reverse(), ranks = ys.map((y) => y.rank).filter((v) => v != null);
-      const lo = Math.min(...ranks), hi = Math.max(...ranks);
-      const bars = ys.map((y) => `<div class="aday-yr"><i style="--h:${y.rank == null ? 0 : hi === lo ? 70 : Math.round(30 + (hi - y.rank) / (hi - lo) * 70)}%"></i><b>${num(y.rank)}</b><small>${num(y.score, 2)}</small><em>${y.year}</em></div>`).join("");
-      const now = x.years?.[0] || {}, fill = now.quota && now.placed != null ? Math.round(now.placed / now.quota * 100) : null;
-      const facts = [["Süre", x.duration ? `${x.duration} yıl` : ""], ["Öğretim", x.study], ["Dil", x.language], ["Burs", x.scholarship], ["Yıllık ücret", x.fee ? `${num(x.fee)} TL` : ""],
-        ["İl / ilçe", [tTitle(x.city || ""), tTitle(x.district || "")].filter(Boolean).join(" / ")], ["Üniversite türü", tTitle(x.uni_type || "")], ["Üniversite akreditasyonu", x.uni_accreditation],
-        ["Türkiye Yeterlilikler Çerçevesi", x.tyc], ["Uygulamalı eğitim", x.applied],
-        ["Doluluk", fill == null ? "" : `%${fill} (${num(now.placed)} / ${num(now.quota)})`], ["Akreditasyon", x.accreditation], ["Program grubu", x.group], ["Program kodu", x.code]]
-        .filter(([, v]) => v).map(([k, v]) => `<span><small>${k}</small><b>${esc(String(v))}</b></span>`).join("");
-      const STAFF = { prof: "Profesör", doc: "Doçent", dou: "Dr. Öğr. Üyesi", ogr_gor: "Öğretim görevlisi", ar_gor: "Araştırma görevlisi" };
-      const staffRows = Object.entries(x.staff || {}).filter(([, n]) => n > 0), staffTotal = staffRows.reduce((a, [, n]) => a + n, 0);
-      const staff = staffRows.map(([k, n]) => `<span><small>${STAFF[k] || k}</small><b>${num(n)}</b></span>`).join("");
-      return `<tr class="aday-detail"><td colspan="4"><div class="aday-detail-box"><div><div class="aday-yrs-h">Başarı sırası ve taban puan · yıllara göre <small>(çubuk yükseldikçe program zorlaşmış)</small></div><div class="aday-yrs">${bars}</div></div>
-        <div class="aday-facts">${facts}</div>
-        ${staffTotal ? `<div><div class="aday-yrs-h">Öğretim elemanları · ${num(staffTotal)} kişi</div><div class="aday-facts">${staff}</div></div>` : ""}
+      const ys = [...(x.years || [])].reverse();  // eskiden yeniye
+      // Künye: tek şerit, ikonlu. Ücret, il/ilçe, üniversite türü ve program kodu gösterilmez (kod YÖK Atlas bağlantısında).
+      const facts = [["clock", "Süre", x.duration ? `${x.duration} yıl` : ""], ["book", "Öğretim", x.study], ["globe", "Dil", x.language], ["award", "Burs", x.scholarship],
+        ["layers", "Program grubu", x.group], ["star", "Akreditasyon", x.accreditation], ["briefcase", "Uygulamalı eğitim", x.applied]]
+        .filter(([, , v]) => v).map(([ic, k, v]) => `<div class="aday-fact"><span class="aday-fact-ic" aria-hidden="true">${icon(ic)}</span><div><dt>${k}</dt><dd>${esc(String(v))}</dd></div></div>`).join("");
+      const fillRows = ys.filter((y) => y.quota).map((y) => { const p = y.placed == null ? null : Math.min(100, Math.round(y.placed / y.quota * 100));
+        return `<li><span>${y.year}</span><i role="presentation"><b style="--w:${p ?? 0}%"></b></i><em>${p == null ? "—" : `%${p}`}<small>${num(y.placed)} / ${num(y.quota)}</small></em></li>`; }).join("");
+      return `<tr class="aday-detail"><td colspan="4"><div class="aday-detail-box">
+        <dl class="aday-facts">${facts}</dl>
+        <div class="aday-charts">${adayLine(ys.map((y) => ({ year: y.year, v: y.rank })), { title: "Başarı sırası", invert: true, num })}${adayLine(ys.map((y) => ({ year: y.year, v: y.score })), { title: "Taban puan", digits: 2, num })}
+          ${fillRows ? `<figure class="aday-chart"><figcaption><b>Doluluk</b><span>yerleşen / kontenjan</span></figcaption><ul class="aday-bars">${fillRows}</ul></figure>` : ""}</div>
         ${(x.quotas || []).length ? `<div><div class="aday-yrs-h">Kontenjan ve yerleşme</div><table class="aday-quota"><thead><tr><th>Kontenjan türü</th><th>Kontenjan</th><th>Yerleşen</th></tr></thead><tbody>${x.quotas.map((q) => `<tr><td>${esc(q.name)}</td><td>${num(q.quota)}</td><td>${num(q.placed)}</td></tr>`).join("")}</tbody></table></div>` : ""}
         <div data-aday-nets="${esc(String(x.code || ""))}"><div class="aday-yrs-h">Son yerleşen adayın netleri</div><div class="loading-line"><span class="spinner"></span>YÖK Atlas'tan okunuyor…</div></div>
         ${(x.conditions || []).length ? `<details class="student-links"><summary>Programa yerleşme koşulları (${x.conditions.length})</summary><ol class="aday-cond">${x.conditions.map((c) => `<li><b>Koşul ${esc(c.code)}</b> ${esc(c.text)}</li>`).join("")}</ol></details>` : ""}
-        <div class="aday-links">${x.code ? `<a class="source-link" href="https://yokatlas.yok.gov.tr/detay/${encodeURIComponent(x.code)}" target="_blank" rel="noopener">${icon("external")}YÖK Atlas program sayfası</a>` : ""}</div></div></td></tr>`;
+        <div class="aday-links">${x.code ? `<a class="source-link" href="https://yokatlas.yok.gov.tr/detay/${encodeURIComponent(x.code)}" target="_blank" rel="noopener">${icon("external")}YÖK Atlas program sayfası · kod ${esc(String(x.code))}</a>` : ""}</div></div></td></tr>`;
     };
     const sorters = { rank: (a, b) => (a.years?.[0]?.rank ?? 9e9) - (b.years?.[0]?.rank ?? 9e9), score: (a, b) => (b.years?.[0]?.score ?? -1) - (a.years?.[0]?.score ?? -1),
       quota: (a, b) => (b.years?.[0]?.quota ?? b.quota ?? 0) - (a.years?.[0]?.quota ?? a.quota ?? 0), name: (a, b) => a.name.localeCompare(b.name, "tr"),
@@ -4790,8 +4788,8 @@ function renderProfile(r, chat) {
           .map(([ic, tag, q], k) => `<button type="button" class="ai-idea" data-ask="${esc(q)}" style="--i:${k}"><span>${icon(ic)}</span><small>${esc(tag)}</small><b>${esc(q)}</b></button>`).join("")}</div>
         <p class="ai-ideas-note">Yanıtlar toplanan kaynaklara dayanır ve yayın kimlikleriyle gösterilir; veride olmayan bilgi tahmin olarak belirtilir.</p></div>
       <div class="thread" id="thread"></div>
-      <form class="composer" id="askForm"><div class="input">${icon("message")}<input id="question" placeholder="${esc(p.name)} hakkında bir şey sor…" autocomplete="off"></div>
-        <button class="btn primary" id="send" type="submit">${icon("send")}Gönder</button></form>
+      <form class="composer" id="askForm"><div class="chat-bar"><span class="chat-bar-ic" aria-hidden="true">${icon("message")}</span><input id="question" aria-label="${esc(p.name)} hakkında sor" placeholder="${esc(p.name)} hakkında bir şey sor…" autocomplete="off">
+        <button class="chat-send" id="send" type="submit" aria-label="Gönder" title="Gönder (Enter)">${icon("send")}</button></div></form>
     </div></div>`);
 
   mountSlider($("#phSlider"));
@@ -6340,7 +6338,7 @@ function firmAssistantHtml(f) {
       ["award", "Patentler", "Patentleri hangi konularda?"], ["compass", "Yönelim", "Son yıllarda hangi konulara yöneldi?"], ["globe", "AB projeleri", "Avrupa projelerinde yer almış mı?"], ["sparkle", "Özet", "Ar-Ge profilini kısaca özetler misin?"]]
       .map(([ic, tag, q], k) => `<button type="button" class="ai-idea" data-fa-q="${esc(q)}" style="--i:${k}"><span>${icon(ic)}</span><small>${esc(tag)}</small><b>${esc(q)}</b></button>`).join("")}</div></div>
     <div class="student-chat-thread" role="log" aria-live="polite"></div>
-    <form class="student-chat-form"><textarea rows="3" maxlength="1000" placeholder="Örneğin: Aselsan ile en çok kim yayın yapmış?" required></textarea><div class="student-chat-toolbar"><span>Enter gönderir</span><button class="btn primary" type="submit">${icon("send")}Gönder</button></div></form></aside>`;
+    <form class="student-chat-form"><div class="chat-bar"><textarea rows="1" aria-label="Firma asistanına sor" maxlength="1000" placeholder="Örneğin: Aselsan ile en çok kim yayın yapmış?" required></textarea><button class="chat-send" type="submit" aria-label="Gönder" title="Gönder (Enter)">${icon("send")}</button></div></form></aside>`;
 }
 function bindFirmAssistant(host, fid) {
   const thread = $(".student-chat-thread", host), form = $("form", host), input = $("textarea", form), messages = [];
@@ -6840,7 +6838,7 @@ async function renderUniversityOverview(refresh = false, patentsToo = false) {
   } catch (e) { box.innerHTML = `<p class="notice warn">${esc(e.message)}</p>`; }
   finally { button.textContent = ""; }
 }
-// Aday bakışı: programa son yerleşen adayın netleri (YÖK Atlas, program tıklanınca tek istek; oturumda saklanır).
+// Aday danışmanı: programa son yerleşen adayın netleri (YÖK Atlas, program tıklanınca tek istek; oturumda saklanır).
 const ADAY_NETS = new Map();
 async function loadAdayNets(row, code) {
   const box = row?.querySelector("[data-aday-nets]");
@@ -6862,7 +6860,7 @@ async function loadAdayNets(row, code) {
 const UNI_REFRESH = [["facts", "Künye ve sayılar", "Rektör, şehir, kuruluş; öğrenci, bölüm ve araştırma sayıları", "layers"],
   ["staff", "Kadro ve öğrenci dağılımı", "YÖK Akademik'ten unvan ve temel alan; YÖK İstatistik'ten öğrenci", "users"],
   ["patents", "Patentler", "Üniversitenin başvuru sahibi olduğu patentler (EPO)", "file"],
-  ["atlas", "Aday bakışı", "YÖK Atlas programları, taban puan ve kontenjanlar", "grid"]];
+  ["atlas", "Aday danışmanı", "YÖK Atlas programları, taban puan ve kontenjanlar", "grid"]];
 function refreshUniversityModal(d) {
   openModal(`<form id="uniRefreshForm"><div class="modal-heading"><span class="modal-emblem">${icon("refresh")}</span><div><h2>Neyi yenileyelim?</h2><p class="muted">${esc(d.data.name)} · Yalnız seçtiğin bilgiler yeniden alınır.</p></div></div>
     <div class="pick-all"><button class="link" type="button" data-pick-all="what">Tümünü seç</button></div>
@@ -6951,13 +6949,14 @@ function renderAiView() {
   host.dataset.ready = "1";
   host.innerHTML = `<div class="ai-view wide">${studentAssistantHtml(d)}</div>`;
   // Öneriler: sohbet boşken ortada, konusuna göre ikonlu kartlar; karta basınca soru gönderilir.
-  const ideas = [["cap", "Programlar", "Hangi lisans programları var?"], ["layers", "Dersler", "Bilgisayar Mühendisliği'nde ilk yıl hangi dersler var?"],
-    ["award", "Puanlar", "En yüksek puanla öğrenci alan bölümler hangileri?"], ["bookmark", "Ücret ve burs", "Ücret ve burs bilgileri neler?"],
-    ["globe", "Erasmus", "Erasmus için hangi ülkelerle anlaşma var?"], ["building", "Kampüs", "Kampüse toplu taşımayla nasıl ulaşılır?"],
-    ["users", "Kadro", "Kaç akademisyen var, unvan dağılımı nasıl?"], ["sparkle", "Genel", "Bu üniversiteyi öne çıkaran özellikler neler?"]];
+  // Öğrenci Danışmanı'nda olmayan konular hazır soru olarak (yanıtı Gemini verir); ücret yalnız vakıf üniversitesinde.
+  const ideas = [["briefcase", "Work and Travel", "Öğrenciler Work and Travel programına nasıl katılabilir?"],
+    ["layers", "Çift anadal", "Çift anadal (ÇAP) başvuru şartları ve kontenjanları neler?"], ["layers", "Yandal", "Yandal programına nasıl başvurulur, şartları neler?"],
+    ["refresh", "Yatay geçiş", "Yatay geçiş başvuru şartları, kontenjanları ve takvimi nasıl?"], ["refresh", "Dikey geçiş", "Dikey geçişle (DGS) hangi bölümlere öğrenci alınıyor?"],
+    ...(d.data?.type === "vakıf" ? [["bookmark", "Ücretler", "Güncel öğrenim ücretleri ve burs imkânları neler?"]] : [])];
   const box = $(".student-chat-suggestions", host);
   box.classList.add("ai-ideas");
-  box.innerHTML = `<p class="ai-ideas-title">${esc(d.data.name)} hakkında ne öğrenmek istersin?</p><div class="ai-idea-grid">${ideas.map(([ic, tag, q], k) => `<button type="button" class="ai-idea" data-student-question="${esc(q)}" style="--i:${k}"><span>${icon(ic)}</span><small>${esc(tag)}</small><b>${esc(q)}</b></button>`).join("")}</div>`;
+  box.innerHTML = `<p class="ai-ideas-title">${esc(d.data.name)} hakkında ne öğrenmek istersin?</p><div class="ai-idea-grid student-ideas">${ideas.map(([ic, tag, q], k) => `<button type="button" class="ai-idea" data-student-question="${esc(q)}" style="--i:${k}"><span aria-hidden="true">${icon(ic)}</span><small>${esc(tag)}</small><b>${esc(q)}</b><em class="ai-idea-go" aria-hidden="true">${icon("arrow")}</em></button>`).join("")}</div>`;
   hydrateIcons(host);
   bindStudentChat(d);
   drawStudentChat(d);
@@ -7030,12 +7029,8 @@ function syllabusHtml(sy) {
   return `<div class="syllabus">${info}<div class="syl-grid">${assess}${work}${weeks}${outs}</div></div>`;
 }
 // Program profili (OIBS): mezun iş alanları, profil, üst kademe, derece, amaçlar
-function programChips(text) {
-  const parts = text.replace(/\s+vb\.?\s*(gibi)?.*$/i, "").split(/\s*[,;•\n]\s*/).map((x) => x.trim()).filter((x) => x.length > 2 && x.length < 60);
-  return parts.length >= 3 && parts.length <= 40 ? parts : null;
-}
 // Program kartları ayrı ayrı istenir; her biri verisi gelince kendi yerine dışarıdan sıçrayarak oturur.
-const PROGRAM_CARDS = [["employment", "Mezunların iş alanları"], ["profile", "Program profili"], ["further", "Üst kademeye geçiş"], ["degree", "Kazanılan derece"], ["goals", "Amaç ve hedefler"]];
+const PROGRAM_CARDS = [["profile", "Program profili"], ["further", "Üst kademeye geçiş"], ["degree", "Kazanılan derece"], ["goals", "Amaç ve hedefler"]];
 async function loadProgramProfile(box, d) {
   const host = $("[data-program-url]", box);
   if (!host || host.dataset.loaded) return;
@@ -7053,9 +7048,8 @@ async function loadProgramProfile(box, d) {
       if (!slot?.isConnected) return;
       if (!s) { slot.remove(); return; }
       got += 1;
-      const chips = key === "employment" && programChips(s.text);
       slot.classList.remove("prog-wait");
-      slot.innerHTML = `<h5>${esc(s.heading)}</h5>${chips ? `<div class="chips">${chips.map((c) => `<span class="chip teal">${esc(c)}</span>`).join("")}</div>` : `<p class="${s.text.length > 420 ? "clamp" : ""}">${esc(s.text)}</p>${s.text.length > 420 ? '<button class="link" type="button" data-prog-more>Devamını göster</button>' : ""}`}
+      slot.innerHTML = `<h5>${esc(s.heading)}</h5>${`<p class="${s.text.length > 420 ? "clamp" : ""}">${esc(s.text)}</p>${s.text.length > 420 ? '<button class="link" type="button" data-prog-more>Devamını göster</button>' : ""}`}
         <a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener">${icon("external")}Kaynak</a>`;
       hydrateIcons(slot);
       const more = $("[data-prog-more]", slot);

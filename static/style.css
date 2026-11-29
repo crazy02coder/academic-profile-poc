@@ -4028,3 +4028,142 @@ button.wz-card:active { transform: scale(.98); }
 .wz-staff { display: flex; flex-wrap: wrap; gap: 8px; margin-top: var(--sp-4); } .wz-staff > [data-car-staffbox] { flex-basis: 100%; }
 .wz-src { margin: var(--sp-3) 0 0; }
 @media (max-width: 720px) { .wz-cards, .wz-progs { grid-template-columns: minmax(0, 1fr); } .wz-rows > div { grid-template-columns: 1fr; gap: 2px; } .wz-q { font-size: 19px; } .wz-chip, .wz-card { min-height: 44px; } }
+
+/* Öğrenci Danışmanı konu sekmeleri: sihirbazın üstünde hep duran iki parçalı segment kontrol */
+.wz-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 4px; padding: 4px; margin-bottom: var(--sp-4);
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.wz-tab { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; border: 0; border-radius: var(--r); background: transparent;
+  color: var(--muted); font: inherit; text-align: left; cursor: pointer; touch-action: manipulation;
+  transition: background-color var(--dur-1, 150ms) ease, color var(--dur-1, 150ms) ease, box-shadow var(--dur-1, 150ms) ease; }
+.wz-tab > i { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--surface-3); }
+.wz-tab > i svg { width: 18px; height: 18px; }
+.wz-tab span { display: grid; gap: 2px; min-width: 0; }
+.wz-tab b { font-size: 15px; font-weight: 600; color: inherit; }
+.wz-tab small { font-size: 12.5px; color: var(--muted); }
+.wz-tab:hover { color: var(--text, inherit); background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.wz-tab[aria-selected="true"] { background: var(--surface); color: var(--brand); box-shadow: 0 1px 2px rgba(15, 23, 42, .08), 0 0 0 1px var(--line); }
+.wz-tab[aria-selected="true"] > i { background: var(--brand); color: #fff; }
+.wz-tab:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+@media (max-width: 520px) { .wz-tab { padding: 8px 10px; gap: 8px; } .wz-tab small { display: none; } .wz-tab > i { width: 30px; height: 30px; } }
+@media (prefers-reduced-motion: reduce) { .wz-tab { transition: none; } }
+:root[data-theme="dark"] .wz-tab[aria-selected="true"] { color: var(--text); }  /* koyu temada marka rengi metinde yetersiz kontrast verir */
+
+/* Öğrenci asistanı öneri kartları: 3 sütun (6 kart = 3+3), ikon karosu + konu + soru + ok */
+.ai-view .student-chat-suggestions.ai-ideas:has(.student-ideas) { justify-items: center; }
+.ai-ideas:has(.student-ideas) .ai-ideas-title { width: min(100%, 920px); }
+.ai-idea-grid.student-ideas { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: min(100%, 920px); justify-content: stretch; }
+.ai-idea-grid.student-ideas .ai-idea { display: grid; grid-template-columns: 40px minmax(0, 1fr) 18px; grid-template-areas: "ic tag go" "ic q go";
+  column-gap: 14px; row-gap: 4px; align-items: center; min-height: 104px; padding: 16px 18px; text-align: left;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: none; cursor: pointer; touch-action: manipulation;
+  transition: border-color var(--dur-1, 150ms) ease, box-shadow var(--dur-2, 220ms) ease, transform var(--dur-2, 220ms) ease; }
+.ai-idea-grid.student-ideas .ai-idea > span { grid-area: ic; align-self: start; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
+  color: var(--brand); background: color-mix(in srgb, var(--brand) 10%, var(--surface)); transition: background-color var(--dur-1, 150ms) ease, color var(--dur-1, 150ms) ease; }
+.ai-idea-grid.student-ideas .ai-idea > span svg { width: 19px; height: 19px; }
+.ai-idea-grid.student-ideas .ai-idea small { grid-area: tag; align-self: end; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--muted); text-transform: none; opacity: 1; }
+.ai-idea-grid.student-ideas .ai-idea b { grid-area: q; align-self: start; font-size: 14.5px; font-weight: 600; line-height: 1.4; color: var(--text); text-wrap: pretty; }
+.ai-idea-go { grid-area: go; display: grid; place-items: center; color: var(--muted); opacity: .5; font-style: normal; transition: opacity var(--dur-1, 150ms) ease, transform var(--dur-1, 150ms) ease; }
+.ai-idea-go svg { width: 16px; height: 16px; }
+.ai-idea-grid.student-ideas .ai-idea:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--brand) 40%, var(--line)); box-shadow: 0 10px 24px -16px color-mix(in srgb, var(--brand) 60%, transparent); }
+.ai-idea-grid.student-ideas .ai-idea:hover > span { background: var(--brand); color: var(--on-brand, #fff); }
+.ai-idea-grid.student-ideas .ai-idea:hover .ai-idea-go { opacity: 1; color: var(--brand); transform: translateX(2px); }
+.ai-idea-grid.student-ideas .ai-idea:active { transform: translateY(0); }
+.ai-idea-grid.student-ideas .ai-idea:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+:root[data-theme="dark"] .ai-idea-grid.student-ideas .ai-idea > span { color: var(--text); background: color-mix(in srgb, var(--brand) 35%, var(--surface)); }
+:root[data-theme="dark"] .ai-idea-grid.student-ideas .ai-idea:hover .ai-idea-go { color: var(--text); }
+@media (max-width: 900px) { .ai-idea-grid.student-ideas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .ai-idea-grid.student-ideas { grid-template-columns: 1fr; } .ai-idea-grid.student-ideas .ai-idea { min-height: 0; } }
+@media (prefers-reduced-motion: reduce) { .ai-idea-grid.student-ideas .ai-idea, .ai-idea-go { transition: none; } .ai-idea-grid.student-ideas .ai-idea:hover, .ai-idea-grid.student-ideas .ai-idea:hover .ai-idea-go { transform: none; } }
+
+/* Asistan yazma kutusu (öğrenci, firma, akademisyen): konu bul'daki gibi tek parça; gönder düğmesi kutunun içinde, sağda */
+.chat-bar { display: flex; align-items: flex-end; gap: 8px; flex: 1; width: 100%; min-width: 0; padding: 6px 6px 6px 18px; border: 1px solid var(--line-2);
+  border-radius: 24px; background: var(--surface); transition: border-color var(--dur-1, 150ms) ease, box-shadow var(--dur-1, 150ms) ease; }
+.chat-bar:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 16%, transparent); }
+:is(.student-chat-form, .composer) .chat-bar :is(textarea, input) { flex: 1; min-width: 0; height: auto; min-height: 0 !important; max-height: 160px; margin: 0;
+  padding: 9px 0 !important; border: 0 !important; border-radius: 0; outline: 0; background: none !important; box-shadow: none !important;
+  color: var(--text); font: inherit; font-size: 15px; line-height: 1.45; resize: none; field-sizing: content; }
+:is(.student-chat-form, .composer) .chat-bar :is(textarea, input)::placeholder { color: var(--faint); }
+.chat-bar-ic { align-self: center; display: grid; color: var(--muted); } .chat-bar-ic svg { width: 18px; height: 18px; }
+.chat-send { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--brand); color: var(--on-brand, #fff); cursor: pointer; touch-action: manipulation;
+  transition: background-color var(--dur-1, 150ms) ease, transform var(--dur-1, 150ms) ease; }
+.chat-send:hover { background: var(--brand-2); }
+.chat-send:active { transform: scale(.94); }
+.chat-send:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+.chat-send:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.chat-send svg, .chat-send i[data-icon] { width: 18px; height: 18px; }
+.ai-view .student-chat-form, .assistant-surface .composer { align-items: center; }
+@media (max-width: 560px) { .chat-bar { padding-left: 14px; } :is(.student-chat-form, .composer) .chat-bar :is(textarea, input) { font-size: 16px; } }
+@media (prefers-reduced-motion: reduce) { .chat-bar, .chat-send { transition: none; } .chat-send:active { transform: none; } }
+
+/* Aday danışmanı program ayrıntısı: künye ızgarası, yıllık çizgi grafikler ve çubuk listeler */
+.aday-detail-box { gap: 12px; }
+.aday-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; margin: 0; }
+.aday-fact { min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.aday-fact dt { margin: 0 0 3px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.aday-fact dd { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.aday-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
+.aday-chart { margin: 0; min-width: 0; padding: 12px 14px 10px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.aday-chart figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 10px; margin-bottom: 8px; }
+.aday-chart figcaption b { font-size: 13.5px; font-weight: 600; }
+.aday-chart figcaption span { font-size: 12px; color: var(--muted); }
+.aday-chart figcaption span.up { color: var(--ok); } .aday-chart figcaption span.down { color: var(--warn); }
+.aday-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.al-grid { stroke: var(--line); stroke-dasharray: 3 4; }
+.al-area { fill: color-mix(in srgb, var(--brand) 9%, transparent); }
+.al-line { fill: none; stroke: var(--brand); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.al-dot { fill: var(--surface); stroke: var(--brand); stroke-width: 2; } .al-dot.last { fill: var(--brand); }
+.al-val { fill: var(--text); font-size: 11px; font-weight: 600; text-anchor: middle; font-variant-numeric: tabular-nums; }
+.al-yr { fill: var(--muted); font-size: 10.5px; text-anchor: middle; }
+.aday-bars { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.aday-bars li { display: grid; grid-template-columns: minmax(48px, 140px) 1fr minmax(64px, auto); align-items: center; gap: 10px; font-size: 13px; }
+.aday-bars li > span { color: var(--text-2); }
+.aday-bars i { height: 10px; overflow: hidden; border-radius: 999px; background: var(--surface-2); }
+.aday-bars i b { display: block; width: var(--w); height: 100%; border-radius: inherit; background: var(--brand); transition: width var(--dur-3, 400ms) var(--ease-out, ease); }
+.aday-bars em { font-style: normal; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.aday-bars em small { margin-left: 6px; font-weight: 400; color: var(--muted); }
+:root[data-theme="dark"] .al-line, :root[data-theme="dark"] .al-dot { stroke: color-mix(in srgb, var(--brand) 70%, #fff); }
+:root[data-theme="dark"] .al-dot.last, :root[data-theme="dark"] .aday-bars i b { fill: color-mix(in srgb, var(--brand) 70%, #fff); background: color-mix(in srgb, var(--brand) 70%, #fff); }
+@media (max-width: 560px) { .aday-bars li { grid-template-columns: minmax(44px, 110px) 1fr auto; } .aday-bars em small { display: none; } }
+@media (prefers-reduced-motion: reduce) { .aday-bars i b { transition: none; } }
+
+/* Aday danışmanı künyesi: tek kart içinde ikonlu, bölücülü şerit (ayrı kutular yerine) */
+.aday-facts { display: flex; flex-wrap: wrap; gap: 0; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.aday-fact { display: flex; align-items: center; gap: 10px; flex: 1 1 170px; min-width: 0; padding: 10px 14px; border: 0; border-radius: 0; background: none; position: relative; }
+.aday-fact + .aday-fact::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--line); }
+.aday-fact-ic { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--brand); background: color-mix(in srgb, var(--brand) 9%, var(--surface)); }
+.aday-fact-ic svg { width: 17px; height: 17px; }
+.aday-fact dt { margin: 0 0 2px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.aday-fact dd { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
+:root[data-theme="dark"] .aday-fact-ic { color: var(--text); background: color-mix(in srgb, var(--brand) 35%, var(--surface)); }
+@media (max-width: 560px) { .aday-fact { flex-basis: 50%; } .aday-fact + .aday-fact::before { display: none; } }
+
+/* Meslek Danışmanı: bölüm arama, özet cümle, üç gösterge kutusu, eğilim grafikleri, İŞKUR meslek kartları */
+.out { display: grid; gap: var(--sp-4, 16px); }
+.out-head h2 { margin: 0 0 4px; font-size: 22px; } .out-head p { margin: 0; color: var(--muted); max-width: 70ch; }
+.out-pick { display: grid; gap: 10px; }
+.out-search { max-width: 560px; }
+.out-sugg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.out-sugg-t { width: 100%; font-size: 12px; font-weight: 600; color: var(--muted); }
+.out-sugg .chip { cursor: pointer; min-height: 32px; } .out-sugg .chip.on { background: var(--brand); color: var(--on-brand, #fff); border-color: var(--brand); }
+.out-hint { margin: 0; }
+.out-card { display: grid; gap: 14px; padding-top: 4px; border-top: 1px solid var(--line); }
+.out-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; } .out-title h3 { margin: 12px 0 0; font-size: 20px; }
+.out-summary { margin: 0; font-size: 15px; line-height: 1.6; max-width: 75ch; color: var(--text-2); }
+.out-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.out-kpi { display: grid; gap: 4px; align-content: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.out-kpi small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.out-kpi b { font-size: 28px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--text); }
+.out-kpi span { font-size: 12.5px; font-weight: 600; } .out-kpi span.up { color: var(--ok); } .out-kpi span.down { color: var(--warn); }
+.out-kpi em { font-style: normal; font-size: 12px; color: var(--muted); }
+.out-meter { display: flex; gap: 4px; margin-top: 2px; } .out-meter i { flex: 1; height: 8px; border-radius: 999px; background: var(--surface-2); }
+.out-meter i.on { background: var(--brand); }
+.out-h { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 0; font-size: 16px; } .out-h small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.out-jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.out-job { display: grid; gap: 8px; align-content: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.out-job header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; } .out-job header b { font-size: 15px; }
+.out-job p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.out-job details p { -webkit-line-clamp: unset; display: block; margin-top: 6px; }
+.out-job summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--brand); }
+.out-src { margin: 0; font-size: 12px; }
+:root[data-theme="dark"] .out-meter i.on { background: color-mix(in srgb, var(--brand) 70%, #fff); }
+:root[data-theme="dark"] .out-job summary { color: var(--text); }

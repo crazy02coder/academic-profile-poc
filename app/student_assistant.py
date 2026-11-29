@@ -156,7 +156,6 @@ def _route(question: str, messages: list[dict] | None = None) -> str | None:
                 return section
     # One category only, even when a question mentions several student topics.
     for section, pattern in (
-        ("fees", r"ucret|burs|fiyat|harc|odeme|tuition|scholarship|kac para|maliyet"),
         ("courses", r"ders|mufredat|bologna|course|curriculum|ects|akts|kredi"),
         ("graduate", r"lisansustu|yuksek.lisans|doktora|graduate|master|phd|enstitu"),
         ("courses", r"lisans program|bolum"),
