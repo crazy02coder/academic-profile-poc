@@ -4,6 +4,7 @@ Vikipedi sayfası yalnız başlığı firma adıyla başlıyor ve şirket bilgi 
 aynı adlı kişi/yer sayfaları firmaya bağlanmaz. Bulunamayan alan boş kalır, tahmin edilmez.
 """
 from __future__ import annotations
+from .config import KEEP
 
 import asyncio
 import json
@@ -16,7 +17,7 @@ from . import firms, yokdir
 from .text import clean, fold
 from .uni_facts import WIKI_UA, _claims, _count, _infobox, _pick
 
-TTL = 30 * 24 * 3600
+TTL = KEEP  
 VERSION = 3
 COMPANY_BOX = r"\{\{\s*(?:Şirket bilgi kutusu|Bilgi kutusu şirket|Infobox company|Kuruluş bilgi kutusu)"
 CURRENCY = {"Q172872": "TL", "Q4917": "USD", "Q4916": "EUR"}

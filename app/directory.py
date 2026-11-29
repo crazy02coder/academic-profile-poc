@@ -20,14 +20,14 @@ from urllib.parse import unquote, urldefrag, urljoin, urlparse
 import httpx
 
 from . import yokdir
-from .config import OPENALEX_PARAMS, ROOT, USER_AGENT
+from .config import KEEP, OPENALEX_PARAMS, ROOT, USER_AGENT
 from .discover import registrable, tr_title
 from .net import fetch_smart, parse
 from . import quartiles
 from .text import clean, detect_title, fold, name_in_text, name_score, name_tokens, strip_titles
 
 DIR = ROOT / "data" / "directory"
-TTL = 7 * 24 * 3600
+TTL = KEEP  
 OPENALEX = "https://api.openalex.org"
 
 FACULTY_RX = re.compile(r"fak[üu]lte|faculty|y[üu]ksekokul|meslek y[üu]ksekokulu|enstit[üu]|school of|college of|"

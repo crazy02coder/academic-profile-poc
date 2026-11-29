@@ -144,34 +144,22 @@ class Knowledge:
 
 
 async def answer(kb: Knowledge, question: str, history: list[dict], llm, meta: dict, on_stage=None) -> AsyncIterator[str]:
-    """Bilgi tabanını önek olarak verip cevabı akıtır; `meta`ya ölçümleri yazar."""
-    prefix = SYSTEM + "\n\nBİLGİ TABANI:\n" + kb.full
-    meta.update({"context_tokens": est_tokens(prefix), "trimmed_abstracts": kb.trimmed})
-
-    if llm.available:
-        if on_stage:
-            await on_stage("Model cevabı hazırlıyor…")
-        messages = [{"role": "system", "content": prefix}]
-        for h in history[-6:]:
-            if h.get("role") in ("user", "assistant") and h.get("content"):
-                messages.append({"role": h["role"], "content": str(h["content"])[:2000]})
-        messages.append({"role": "user", "content": "SORU: " + question})
-        stats: dict = {}
-        try:
-            async for piece in llm.stream_chat(messages, stats, fast=True):
-                yield piece
-            meta.update(stats)
-            if stats.get("prompt_tokens"):
-                meta["context_tokens"] = stats["prompt_tokens"]  # tahmin yerine gerçek sayı
-            meta["model"] = stats.get("model") or llm.model
-            return
-        except Exception as exc:  # noqa: BLE001
-            meta["model_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
-            logger.exception("Model profil sohbetine cevap veremedi")
-            yield "\n\n_(Model yanıt vermedi; kural tabanlı cevap:)_\n\n"
-    meta["model"] = "mock"
-    for piece in _mock_answer(kb, question):
-        yield piece
+    """Her soru doğrudan Gemini'ye (Google aramasıyla) gider; profilin kayıtlı verisi gönderilmez (bkz. gemini_ask)."""
+    from . import gemini_ask
+    if on_stage:
+        await on_stage("Gemini yanıtlıyor…")
+    prof = kb.prof
+    who = ", ".join(x for x in (prof.get("name"), prof.get("title"), prof.get("department"), prof.get("university") or prof.get("institution")) if x)
+    try:
+        got = await gemini_ask.ask(question, f"Akademisyen: {who}", history)
+    except Exception as exc:  # noqa: BLE001
+        meta["model_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+        yield f"_{exc if isinstance(exc, RuntimeError) else 'Gemini şu anda yanıt vermiyor.'}_"
+        return
+    meta["model"] = "Gemini (Google arama)"
+    yield got["answer"]
+    if got["sources"]:
+        yield "\n\n**Kaynaklar:** " + " · ".join(f"[{x['title']}]({x['url']})" for x in got["sources"])
 
 
 def _mock_answer(kb: Knowledge, question: str) -> list[str]:

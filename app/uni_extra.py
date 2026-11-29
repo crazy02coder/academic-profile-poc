@@ -13,12 +13,12 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .config import ROOT
+from .config import KEEP, ROOT
 from .discover import registrable
 from .text import clean, fold
 
 DIR = ROOT / "data" / "extra"
-TTL = 30 * 24 * 3600
+TTL = KEEP  
 HEI = "https://hei.api.uni-foundation.eu/api/public/v1/country/TR/hei"
 UA = {"User-Agent": "academic-profile-poc/1.0", "Accept": "application/json"}
 

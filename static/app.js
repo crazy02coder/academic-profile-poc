@@ -1712,14 +1712,14 @@ function tfCard(host, query, lead) {
     const years = [...new Set(r.items.map((x) => parseInt(x.year, 10)).filter(Boolean))].sort(), opts = (pick) => years.map((y) => `<option ${y === pick ? "selected" : ""}>${y}</option>`).join("");
     out.innerHTML = `<div class="tf-filters"><label>Başlangıç<select class="select" data-tf-from>${opts(years[0])}</select></label><label>Bitiş<select class="select" data-tf-to>${opts(years[years.length - 1])}</select></label>
         <label>Sonuç<select class="select" data-tf-kind><option value="">Tümü</option><option value="rank">Dereceye girenler</option><option value="final">Finalistler</option></select></label></div>
-      <div class="tbl-wrap"><table class="tbl tf-table"><thead><tr><th>Yıl</th><th>Yarışma</th><th>Takım</th><th>Kurum</th><th>Sonuç</th>${query.person ? "<th>Yeri</th>" : ""}</tr></thead><tbody></tbody></table></div>
+      <div class="tbl-wrap"><table class="tbl tf-table"><thead><tr><th>Yıl</th><th>Yarışma</th><th>Takım</th>${query.person ? "<th>Kurum</th>" : ""}<th>Sonuç</th>${query.person ? "<th>Yeri</th>" : ""}</tr></thead><tbody></tbody></table></div>
       <p class="faint">Kaynak: teknofest.org finalist takımlar ve derece listeleri · alındı: ${esc(r.built || "")}. Site yalnız finalistleri ve dereceye girenleri yayımlar; yarı final ve çeyrek final listeleri yayımlanmaz.</p>`;
     const body = $("tbody", out);
     const draw = () => {
       const from = +$("[data-tf-from]", out).value, to = +$("[data-tf-to]", out).value, kind = $("[data-tf-kind]", out).value;
       const list = r.items.map((x, i) => ({ x, i })).filter(({ x }) => { const y = parseInt(x.year, 10) || 0, ranked = x.result !== "Finalist"; return (!y || (y >= from && y <= to)) && (!kind || (kind === "rank") === ranked); });
       $("[data-tf-n]", card).textContent = fmtNum(list.length);
-      body.innerHTML = list.map(({ x, i }) => `<tr data-tf-i="${i}" tabindex="0"><td>${esc(x.year || "—")}</td><td>${esc(x.competition || "—")}</td><td><b>${esc(x.team)}</b></td><td>${esc(x.school || "—")}</td>
+      body.innerHTML = list.map(({ x, i }) => `<tr data-tf-i="${i}" tabindex="0"><td>${esc(x.year || "—")}</td><td>${esc(x.competition || "—")}</td><td><b>${esc(x.team)}</b></td>${query.person ? `<td>${esc(x.school || "—")}</td>` : ""}
         <td><span class="chip ${x.result === "Finalist" ? "" : "gold"}">${esc(x.result)}</span></td>${query.person ? `<td>${esc(x.role || "")}</td>` : ""}</tr>`).join("") || `<tr><td colspan="6" class="muted">Bu aralıkta kayıt yok.</td></tr>`;
     };
     $$("select", out).forEach((el) => { el.onchange = draw; });
@@ -1729,88 +1729,8 @@ function tfCard(host, query, lead) {
   }).catch(() => {});
 }
 document.addEventListener("click", (e) => {
-  if (e.target.closest('[data-audience="overview"]') && S.uni?.data?.name) setTimeout(() => tfCard($("#universityOverview"), { uni: S.uni.data.name }, "Bu üniversitenin Teknofest'te finale kalan ve dereceye giren takımları. Satıra tıklayınca takım ayrıntısı açılır."), 80);
   if (e.target.closest('[data-tab="more"]') && S.result?.profile?.name) setTimeout(() => tfCard($('[data-panel="more"] .stack'), { person: S.result.profile.name }, "Bu akademisyenin adının geçtiği Teknofest takımları. Satıra tıklayınca takım ayrıntısı açılır."), 80);
 });
-
-// =================================================================== MESLEK BAKIŞI
-// Lisansüstü programlar şemalı çıkarımla; her bilginin yanında kaynak ve alınma tarihi. Yazılan meslek/bölüm sunucuya
-// yalnız danışman aramasında terim olarak gider, hiçbir yerde saklanmaz.
-const CAREER_FIELDS = [["ogretim_sekli", "Öğretim şekli"], ["tezli_mi", "Tez"], ["son_basvuru", "Başvuru tarihi", true], ["kontenjan", "Kontenjan", true], ["ucret", "Ücret", true], ["ales_sarti", "ALES"], ["dil_sarti", "Dil şartı"]];
-const careerSrc = (x) => `<a class="source-link" href="${esc(safeUrl(x.kaynak_url))}" target="_blank" rel="noopener">${icon("external")}Kaynak</a><span class="faint">alındı: ${esc(x.alinma_tarihi)}</span>`;
-const careerNone = `<p class="muted cv-none">Bu bilgi sitede bulunamadı.</p>`;
-function careerProgramHtml(x) {
-  const rows = CAREER_FIELDS.map(([k, label, verify]) => `<div class="cv-row"><small>${label}</small><span>${x[k] ? esc(x[k]) : `<i class="faint">bulunamadı</i>`}${x[k] && verify ? ` <em class="cv-verify">kaynağı doğrulayın</em>` : ""}</span></div>`).join("");
-  return `<article class="card cv-prog"><h4>${esc(x.title)}</h4>${x.page ? `<p class="faint cv-page">${esc(x.page)}</p>` : ""}<div class="cv-rows">${rows}</div>
-    ${x.kanit_metni ? `<blockquote class="cv-quote">${esc(String(x.kanit_metni).slice(0, 320))}</blockquote>` : ""}<footer>${careerSrc(x)}</footer></article>`;
-}
-async function renderCareerView(refresh = false) {
-  const d = S.uni, box = $("#careerView");
-  if (!d || !box) return;
-  if (d.career && !refresh) { drawCareer(d, box); return; }
-  box.innerHTML = `<div class="card card-pad"><div class="loading-line" role="status"><span class="spinner"></span>Lisansüstü program sayfaları kurumun sitesinde aranıyor ve okunuyor…</div>${skeleton(4)}</div>`;
-  try { d.career = await api(`/api/universities/${encodeURIComponent(d.id)}/career${refresh ? "?refresh=1" : ""}`, { quiet: true }); }
-  catch (e) { if (S.uni === d) box.innerHTML = `<div class="card">${emptyState("briefcase", "Program bilgisi okunamadı", esc(e.message || ""))}</div>`; return; }
-  if (S.uni === d && box.isConnected) drawCareer(d, box);
-}
-function drawCareer(d, box) {
-  const c = d.career, all = c.programs || [], f = d.careerFilter ||= {};
-  const tests = { aksam: (x) => /aksam|hafta sonu|ikinci ogretim/.test(x.text), uzaktan: (x) => /uzaktan|online|cevrimici/.test(x.text), tezsiz: (x) => /tezsiz/.test(x.text), ales: (x) => !!x.ales_sarti, dil: (x) => !!x.dil_sarti };
-  const labels = { aksam: "Akşam / hafta sonu", uzaktan: "Uzaktan", tezsiz: "Tezsiz", ales: "ALES şartı yazan", dil: "Dil şartı yazan" };
-  const list = all.filter((x) => Object.keys(tests).every((k) => !f[k] || tests[k](x)));
-  const time = all.filter((x) => x.gun_saat || x.donem);
-  box.innerHTML = `<div class="cv">
-    <section class="card card-pad"><div class="card-title">${icon("cap")}Programlar<span class="count">${list.length}</span><span class="spacer"></span><button class="btn sm ghost" type="button" data-cv-refresh>${icon("refresh")}Yeniden tara</button></div>
-      <p class="muted cv-lead">Tezli ve tezsiz yüksek lisans, doktora, uzaktan ve akşam programları. Bilgiler kurumun kendi sayfalarından alınmıştır; tarih, ücret ve kontenjanı başvurmadan önce kaynağından doğrulayın.</p>
-      <div class="pub-kinds cv-filters">${Object.entries(labels).map(([k, label]) => `<button type="button" data-cv-filter="${k}" class="${f[k] ? "on" : ""}" aria-pressed="${!!f[k]}">${label}</button>`).join("")}</div>
-      ${list.length ? `<div class="cv-grid">${list.map(careerProgramHtml).join("")}</div>` : all.length ? `<p class="muted cv-none">Bu süzgeçlere uyan program sayfası yok.</p>` : `<p class="muted cv-none">${c.searched === false ? "Arama servisi bağlı değil; program sayfaları aranamadı (Ayarlar → Veri kaynakları → arama anahtarı)." : "Bu bilgi sitede bulunamadı."}</p>`}
-      ${(c.links || []).length ? `<details class="student-links"><summary>Okunan ama program bilgisi çıkmayan sayfalar (${c.links.length})</summary><div class="cv-list">${c.links.map((l) => `<a class="source-link" href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener">${esc(l.title || l.url)}</a>`).join("")}</div></details>` : ""}</section>
-    <section class="card card-pad"><div class="card-title">${icon("user")}Bana uyar mı</div>
-      <p class="muted cv-lead">Mesleğini ve lisans bölümünü yaz; program sayfalarında bu terimlerin geçtiği programlar ve bilimsel hazırlık notu (sayfada yazıyorsa) listelenir. Yazdıkların saklanmaz.</p>
-      <form class="cv-form" data-cv-fit autocomplete="off"><div class="input"><input id="cvJob" maxlength="60" placeholder="Meslek · ör. mimar"></div><div class="input"><input id="cvDept" maxlength="80" placeholder="Lisans bölümü · ör. Mimarlık"></div><button class="btn sm primary" type="submit">Bak</button></form>
-      <div id="cvFit"></div></section>
-    <section class="card card-pad"><div class="card-title">${icon("users")}Danışman</div>
-      <p class="muted cv-lead">Yukarıya yazdığın mesleğe konu olarak yakın, bu üniversitedeki akademisyenler (danışman bulucu ile).</p><div id="cvAdvisors"><p class="muted cv-none">Önce mesleğini yazıp "Bak" de.</p></div></section>
-    <section class="card card-pad"><div class="card-title">${icon("calendar")}Zaman ve yük</div>
-      ${time.length ? `<div class="cv-list">${time.map((x) => `<div class="cv-item"><b>${esc(x.title)}</b>${x.gun_saat ? `<span>${esc(x.gun_saat)}</span>` : ""}${x.donem ? `<span>${esc(x.donem)}</span>` : ""}<footer>${careerSrc(x)}</footer></div>`).join("")}</div>` : careerNone}</section>
-    <section class="card card-pad"><div class="card-title">${icon("file")}Derece dışı</div>
-      <p class="muted cv-lead">Sertifika, sürekli eğitim ve özel öğrenci seçenekleri.</p>
-      ${(c.outside || []).length ? `<div class="cv-list">${c.outside.map((x) => `<div class="cv-item"><b>${esc(x.title)}</b><span>${esc(String(x.kanit_metni || "").slice(0, 260))}</span><footer>${careerSrc(x)}</footer></div>`).join("")}</div>` : careerNone}</section>
-    <p class="faint cv-foot">Bu sayfa yalnızca program, uzman ve kaynak gösterir; tıbbi ya da hukuki tavsiye vermez.</p></div>`;
-  hydrateIcons(box);
-  $("[data-cv-refresh]", box).onclick = () => renderCareerView(true);
-  $$("[data-cv-filter]", box).forEach((b) => { b.onclick = () => { f[b.dataset.cvFilter] = !f[b.dataset.cvFilter]; drawCareer(d, box); }; });
-  $("[data-cv-fit]", box).onsubmit = async (e) => {
-    e.preventDefault();
-    const job = $("#cvJob").value.trim(), dept = $("#cvDept").value.trim();
-    const fit = $("#cvFit"), adv = $("#cvAdvisors");
-    if (!job && !dept) { fit.innerHTML = `<p class="muted cv-none">Meslek ya da bölüm yaz.</p>`; return; }
-    fit.innerHTML = `<div class="loading-line" role="status"><span class="spinner"></span>Alan terimleri hazırlanıyor…</div>`;
-    // Meslek alan terimlerine çevrilir (tek model çağrısı, meslek başına saklanır); model yoksa yazılan kelimeyle sürer.
-    const tm = await api(`/api/career/terms?${new URLSearchParams({ job, dept })}`, { quiet: true }).catch(() => ({ tr: [job, dept].filter(Boolean), en: [] }));
-    const words = [...new Set([...(tm.tr || []), ...(tm.en || [])].map((t) => fold(t).trim()).filter((t) => t.length > 2))];
-    // Tam kelime ya da kök + çekim eki: "doktor" yalnız "doktor", "doktorlar", "doktorluk" ile eşleşir; "doktora" ile eşleşmez.
-    const SUFFIX = "(?:lar|ler|lik|luk|ligi|lugu|i|u|in|un|nin|nun|s)?";
-    const rx = words.map((t) => [t, new RegExp(`(?:^|[^a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}${SUFFIX}(?![a-z0-9])`)]);
-    const hits = all.map((x) => ({ x, by: rx.filter(([, r]) => r.test(`${fold(x.title)} ${x.text}`)).map(([t]) => t) })).filter((h) => h.by.length);
-    fit.innerHTML = `<p class="faint cv-terms">${tm.model ? "Alan terimleri" : "Aranan kelimeler (model bağlı değil)"}: ${words.map(esc).join(", ")}</p>` + (hits.length ? `<div class="cv-list">${hits.map(({ x, by }) => `<div class="cv-item"><b>${esc(x.title)}</b><span class="chips">${by.map((t) => `<span class="chip blue">eşleşen: ${esc(t)}</span>`).join("")}</span><span>${x.hazirlik ? `Bilimsel hazırlık: ${esc(x.hazirlik)}` : "Bilimsel hazırlık bilgisi sayfada bulunamadı."}</span><footer>${careerSrc(x)}</footer></div>`).join("")}</div>`
-      : `<p class="muted cv-none">Program sayfalarında bu terimler geçmiyor. Başvuru koşulu için enstitüye danışın.</p>`);
-    hydrateIcons(fit);
-    const topic = (tm.tr || []).slice(0, 3).join(" ") || job, english = (tm.en || []).slice(0, 4).join(" ");
-    if (topic.length < 3) return;
-    adv.innerHTML = `<div class="loading-line" role="status"><span class="spinner"></span>Yakın akademisyenler aranıyor…</div>`;
-    try {
-      const r = await api(`/api/tools/advisors?${new URLSearchParams({ q: topic, uni: d.id, mode: "tez", ...(english ? { english } : { translate: "true" }) })}`, { quiet: true });
-      adv.innerHTML = (r.items || []).length ? `<div class="t-advisors">${r.items.slice(0, 6).map((a, i) => `<article class="card t-adv"><div class="t-adv-rank">${i + 1}</div>${avatar(a.name, a.job_id ? `/api/jobs/${encodeURIComponent(a.job_id)}/photo?v=2` : "")}
-          <div class="t-adv-main"><div class="t-adv-head"><div><h3>${esc(a.name)}</h3><p class="t-adv-unit">${esc([a.institution, a.department].filter(Boolean).join(" · "))}</p></div><div class="t-match"><b>%${a.match}</b><span>uyum</span></div></div>
-            <div class="chips t-adv-chips"><span class="chip ${a.active ? "teal" : "gold"}">Son yayın ${esc(String(a.last_year || "—"))}</span><span class="chip">${fmtNum(a.works)} konu yayını</span><span class="chip">${fmtNum(a.citations)} atıf</span></div>
-            <div class="t-adv-actions"><a class="btn sm primary" href="${a.chat_id ? `#/profil/${encodeURIComponent(a.chat_id)}` : `#/akademisyenler?q=${encodeURIComponent(a.name)}`}">${icon("user")}${a.chat_id ? "Profili aç" : "Profili incele"}</a>
-              <a class="btn sm ghost" href="#/danisman?mode=tez&uni=${encodeURIComponent(d.id)}&q=${encodeURIComponent(topic)}">Danışman bulucuda aç</a></div></div></article>`).join("")}</div><p class="faint">Kaynak: OpenAlex yayın kayıtları · ${new Date().toLocaleDateString("tr-TR")}</p>`
-        : `<p class="muted cv-none">${esc(r.message || "Bu terimle yakın akademisyen bulunamadı.")}</p>`;
-      hydrateIcons(adv);
-    } catch (err) { adv.innerHTML = `<p class="muted cv-none">${esc(err.message || "Danışman araması yapılamadı.")}</p>`; }
-  };
-}
 
 // =================================================================== YAYINDAN TEZ ÖNERİSİ
 // Tezden üretilmemiş yayınlarda görünür. Ad/bölüm/düzey yalnız tarayıcıda kalır; mesajı arayüz doldurur, sistem göndermez.
@@ -2885,22 +2805,26 @@ async function viewUni(uid) {
         <div class="identity-info"><h1 id="uName">${esc(d.data?.name || "Üniversite")}</h1><div class="meta" id="uMeta"></div></div>
         <div class="kebab"><button class="icon-btn kebab-btn" type="button" aria-label="Ayarlar ve yenileme" title="Ayarlar ve yenileme">${icon("settings")}</button><div class="kebab-menu" id="uAct" hidden></div></div>
       </div></section>
-    <div class="audience-tabs" role="tablist" aria-label="Üniversite görünümü"><button data-audience="overview" type="button" role="tab" aria-controls="universityOverview">Genel bilgiler</button><button class="active" data-audience="academic" type="button" role="tab" aria-selected="true" aria-controls="academicUniversity">${icon("users")}Akademisyen bakışı</button><button data-audience="student" type="button" role="tab" aria-selected="false" aria-controls="studentView">${icon("cap")}Öğrenci bakışı</button><button data-audience="career" type="button" role="tab" aria-selected="false" aria-controls="careerView">${icon("briefcase")}Meslek bakışı</button><button data-audience="candidate" type="button" role="tab" aria-selected="false" aria-controls="candidateView">${icon("grid")}Aday bakışı</button><button data-audience="ai" type="button" role="tab" aria-selected="false" aria-controls="aiView">${icon("sparkle")}AI bakışı</button></div>
+    <div class="audience-tabs" role="tablist" aria-label="Üniversite görünümü"><button data-audience="overview" type="button" role="tab" aria-controls="universityOverview">Genel bilgiler</button><button class="active" data-audience="academic" type="button" role="tab" aria-selected="true" aria-controls="academicUniversity">${icon("users")}Akademisyen bakışı</button><button data-audience="candidate" type="button" role="tab" aria-selected="false" aria-controls="candidateView">${icon("grid")}Aday bakışı</button><button data-audience="student" type="button" role="tab" aria-selected="false" aria-controls="studentView">${icon("cap")}Öğrenci Danışmanı</button><button data-audience="career" type="button" role="tab" aria-selected="false" aria-controls="careerView">${icon("briefcase")}Meslek Danışmanı</button><button data-audience="ai" type="button" role="tab" aria-selected="false" aria-controls="aiView">${icon("sparkle")}AI asistan</button></div>
     <div id="academicUniversity" role="tabpanel"><div class="miller">${col("colFac", "layers", "Fakülteler", "Fakültelerde ara", skeleton(7))}
       ${col("colDep", "grid", "Bölümler", "Bölümlerde ara", `<div class="col-empty">Soldan bir fakülte seçin.</div>`)}
-      ${col("colStaff", "users", "Akademisyenler", "Akademisyenlerde ara", `<div class="col-empty">Bir bölüm seçin.</div>`)}</div></div><div id="studentView" role="tabpanel" hidden></div><div id="careerView" role="tabpanel" hidden></div><div id="candidateView" role="tabpanel" hidden></div><div id="universityOverview" role="tabpanel" hidden></div><div id="aiView" role="tabpanel" hidden></div><div id="uniPatents" hidden></div><div id="uniProjects" hidden></div>`);
+      ${col("colStaff", "users", "Akademisyenler", "Akademisyenlerde ara", `<div class="col-empty">Bir bölüm seçin.</div>`)}</div></div><div id="studentView" role="tabpanel" hidden></div><div id="careerView" role="tabpanel" hidden></div><div id="candidateView" role="tabpanel" hidden></div><div id="universityOverview" role="tabpanel" hidden></div><div id="aiView" role="tabpanel" hidden></div><div id="uniPatents" hidden></div><div id="uniProjects" hidden></div><div id="uniTeknofest" hidden></div>`);
   if (d.data?.name) { $("#uName").dataset.typed = d.data.name; typeText($("#uName"), d.data.name); }
   const facultyColumn = $("#colFac");
   if (!d.data) {
     try { d.data = await api(`/api/universities/${encodeURIComponent(uid)}`); }
-    catch (e) { if (facultyColumn.isConnected) $(".col-body", facultyColumn).innerHTML = `<div class="col-empty">${esc(e.message)}</div>`; return; }
+    catch (e) { d.failed = e.message; if (facultyColumn.isConnected) $(".col-body", facultyColumn).innerHTML = `<div class="col-empty">${esc(e.message)}</div>`; }
     if (S.uni !== d || !facultyColumn.isConnected) return;
   }
-  renderUni();
-  if (d.data.yok_error) $(".col-body", facultyColumn)?.insertAdjacentHTML("afterbegin", `<div class="notice warn"><div>${esc(d.data.yok_error)}</div></div>`);
+  if (d.data) { d.failed = ""; renderUni(); }
+  if (d.data?.yok_error) $(".col-body", facultyColumn)?.insertAdjacentHTML("afterbegin", `<div class="notice warn"><div>${esc(d.data.yok_error)}</div></div>`);
+  $(".audience-tabs").dataset.bound = "1";
   $$("[data-audience]").forEach((button) => { button.onclick = () => setUniversityAudience(button.dataset.audience); });
-  setUniversityAudience(d.audience || "overview");
-  if (d.facData) { renderYokDeps(); if (d.dep != null) renderYokStaff(); if (d.fac != null) loadYokRoles(d, d.data.items[d.fac].raw); }
+  // Sekme ve danışman adımı adresten okunur (yenileme ve paylaşılan bağlantı); adreste yoksa son açık sekme.
+  const st = uniHashState();
+  if (st?.id === uid && st.audience && st.answers.length) (d.advAnswers ||= {})[st.audience] = st.answers;
+  setUniversityAudience((st?.id === uid && st.audience) || d.audience || (d.data ? "overview" : "student"), { fromHash: true });
+  if (d.data && d.facData) { renderYokDeps(); if (d.dep != null) renderYokStaff(); if (d.fac != null) loadYokRoles(d, d.data.items[d.fac].raw); }
 }
 
 const STUDENT_SECTIONS = [
@@ -3174,7 +3098,7 @@ const hostPath = (u) => { try { const x = new URL(u); return (x.hostname.replace
 function studentFactCard(item, section) {
   const src = safeUrl(item.source_url);
   return `<article class="sv-card"><h4>${esc(item.title)}</h4>${item.period ? `<span class="chip">${esc(item.period)}</span>` : section === "fees" ? '<span class="chip warn">Dönem belirtilmemiş</span>' : ""}
-    ${item.detail ? `<p>${esc(item.detail)}</p>` : ""}${src ? `<a class="sv-src" href="${esc(src)}" target="_blank" rel="noopener">${icon("external")}${esc(hostPath(src))}</a>` : ""}</article>`;
+    ${item.detail ? `<p>${esc(item.detail)}</p>` : ""}${src ? `<a class="sv-src" href="${esc(src)}" target="_blank" rel="noopener">${icon("external")}Kaynağı aç</a>` : ""}${item.alinma_tarihi ? `<small class="faint">alındı: ${esc(item.alinma_tarihi)}</small>` : ""}</article>`;
 }
 // Hazır veri setindeki ders: amaç, içerik, haftalık konular ve öğrenme çıktıları kayıtla birlikte gelir (kaynak sayfası
 // ayrıca okunmaz). İçerik metnindeki "Haftalık konular: 1. hafta: …; 2. hafta: …" kısmı hafta listesine ayrılır.
@@ -3236,8 +3160,8 @@ function studentItems(group, section) {
   const ordered = [...pages].sort((a, b) => b[1].length - a[1].length);
   const groups = ordered.slice(0, 5).map(groupHtml).join("") + (ordered.length > 5
     ? `<details class="student-links sv-more"><summary>${ordered.length - 5} kaynak sayfası daha</summary>${ordered.slice(5).map(groupHtml).join("")}</details>` : "");
-  const table = rows.length ? `<div class="sv-group"><div class="sv-group-head"><b>${section === "erasmus" ? "Anlaşmalı kurumlar" : "Tablo kayıtları"}</b><span>${fmtNum(rows.length)} satır</span></div>
-    <div class="input slim sv-rows-q">${icon("search")}<input placeholder="${section === "erasmus" ? "Ülke veya üniversite ara" : "Tabloda ara"}" data-sv-rows-q></div>
+  const table = rows.length ? `<div class="sv-group"><div class="sv-group-head"><b>${section === "erasmus" ? "Anlaşmalı kurumlar" : section === "clubs" ? "Öğrenci toplulukları" : section === "fees" ? "Ücret tablosu" : "Tablo kayıtları"}</b><span>${fmtNum(rows.length)} ${section === "clubs" ? "topluluk" : "satır"}${rows[0].alinma_tarihi ? ` · alındı: ${esc(rows[0].alinma_tarihi)}` : ""}</span></div>
+    <div class="input slim sv-rows-q">${icon("search")}<input placeholder="${section === "erasmus" ? "Ülke veya üniversite ara" : section === "clubs" ? "Topluluk ara" : section === "fees" ? "Program ara" : "Tabloda ara"}" data-sv-rows-q></div>
     <ul class="sv-rows">${rows.map((x) => { let t = x.quote || x.title; if (x.context_quote && t.startsWith(x.context_quote)) t = t.slice(x.context_quote.length).trim(); return `<li data-q="${esc(fold(t))}"><span>${esc(t)}</span>${x.period ? `<small>${esc(x.period)}</small>` : ""}</li>`; }).join("")}</ul></div>` : "";
   return `${groups}${table}`;
 }
@@ -3252,7 +3176,7 @@ function studentSectionResult(data, section) {
   // Arama motoru sonuçları (kurumun kendi sayfaları önce) üstte; sayfalardan çıkarılan ayrıntılar katlanmış bölümde.
   const webHtml = web.length ? `<div class="sv-group"><div class="sv-group-head"><b>Öne çıkan sonuçlar</b><span>${web.length} sonuç</span></div><div class="sv-web">${web.map((x) => {
     const src = safeUrl(x.source_url);
-    return `<a class="sv-web-card ${x.official ? "official" : ""}" href="${esc(src)}" target="_blank" rel="noopener"><span class="sv-web-host">${icon(x.official ? "building" : "globe")}${esc(hostPath(src).split("/")[0])}${x.official ? '<i class="chip teal">resmî</i>' : ""}</span><b>${esc(x.title)}</b>${x.detail ? `<p>${esc(x.detail)}</p>` : ""}</a>`;
+    return `<a class="sv-web-card ${x.official ? "official" : ""}" href="${esc(src)}" target="_blank" rel="noopener"><span class="sv-web-host">${icon(x.official ? "building" : "globe")}${x.official ? '<i class="chip teal">resmî</i>' : "Kaynak"}</span><b>${esc(x.title)}</b>${x.detail ? `<p>${esc(x.detail)}</p>` : ""}</a>`;
   }).join("")}</div></div>` : "";
   // Model özeti: arama sonuçlarındaki sayfalar okunup öğrenci için kaynaklı maddelere çevrilir.
   const brief = null;  // yapay zekâ özeti kullanılmıyor: arama sonuçları ve (kampüste) harita yeterli
@@ -3639,7 +3563,7 @@ function scanAnim(kind, query, text) {
 }
 function linkPreviewCard(link) {
   const url = safeUrl(link.url);
-  return `<article class="lp" data-lp-url="${esc(url)}"><header><span class="lp-ic">${icon(/\.pdf(\?|$)/i.test(url) ? "file" : "globe")}</span><div><b>${esc(cleanPageTitle(link.title, "Resmî sayfa"))}</b><small>${esc(hostPath(url))}</small></div>
+  return `<article class="lp" data-lp-url="${esc(url)}"><header><span class="lp-ic">${icon(/\.pdf(\?|$)/i.test(url) ? "file" : "globe")}</span><div><b>${esc(cleanPageTitle(link.title, "Resmî sayfa"))}</b></div>
     <a class="icon-btn" href="${esc(url)}" target="_blank" rel="noopener" title="Sayfayı aç" aria-label="Sayfayı aç">${icon("external")}</a></header>
     <div class="lp-body"><span class="sk-line"></span><span class="sk-line short"></span></div></article>`;
 }
@@ -3690,9 +3614,20 @@ async function loadStudentSection(details, d, refresh = false) {
     if (alt && d.studentResults.has(alt)) d.studentResults.set(key, d.studentResults.get(alt));
     else if (alt && d.studentPending.has(alt)) { d.studentPending.set(key, d.studentPending.get(alt)); if (d.studentBackground?.has(alt)) d.studentBackground.add(key); }
   }
+  const opts = details._svOpts || {};
   const draw = (data) => {
     if (S.uni !== d || !details.isConnected) return;
-    updateStudentContent(details, () => { box.innerHTML = studentSectionResult(data, section); });
+    updateStudentContent(details, () => {
+      if (!opts.filter) { box.innerHTML = studentSectionResult(data, section); return; }
+      // Yaprak süzgeci: eşleşen bulgular gösterilir; eşleşmeyenler ATILMAZ, kapalı bir grupta durur.
+      const group = data.groups?.[section] || { items: [], links: [] }, items = group.items || [], web = data.web || [];
+      const part = (list, keep) => list.filter((x) => opts.filter(x) === keep);
+      box.innerHTML = studentSectionResult({ ...data, web: part(web, true), groups: { ...data.groups, [section]: { ...group, items: part(items, true) } } }, section);
+      const rest = part(items, false), restWeb = part(web, false);
+      if (!part(items, true).length && !part(web, true).length) box.insertAdjacentHTML("afterbegin", `<p class="muted cv-none">Bu konuya özgü bir bulgu ayrılamadı; başlığın tüm bilgileri aşağıdadır.</p>`);
+      if (rest.length || restWeb.length) box.insertAdjacentHTML("beforeend", `<details class="student-links sv-more sv-others"><summary>${esc(opts.otherLabel || "Bu başlıktaki diğer bilgiler")} (${fmtNum(rest.length + restWeb.length)})</summary>${
+        studentSectionResult({ ...data, unit: null, program_note: "", errors: [], map: null, web: restWeb, groups: { ...data.groups, [section]: { ...group, items: rest, links: [] } } }, section).replace(/<div class="student-section-meta">[\s\S]*?<\/div>/, "")}</details>`);
+    });
     $("[data-student-refresh]", box).onclick = () => loadStudentSection(details, d, true);
     mountLinkPreviews(box, d);
     bindCourseDetails(box, d);
@@ -3705,7 +3640,7 @@ async function loadStudentSection(details, d, refresh = false) {
   if (d.studentResults.has(key) && !refresh && !d.studentPending.has(key)) {
     // Hazır sonuç (önbellek, veri seti, arka plan) da her açılışta iskeletten uçarak yerleşir; sonra tam çizilir.
     const data = d.studentResults.get(key);
-    if (data.groups?.[section]?.items?.length) {
+    if (data.groups?.[section]?.items?.length && !opts.instant) {
       box.innerHTML = studentSkeleton(section);
       await fillStudentSkeleton(details, box, data, section, d);
     }
@@ -3735,7 +3670,7 @@ async function loadStudentSection(details, d, refresh = false) {
     if (department) query.set("department", department);
     if (section === "courses" && department) Object.entries(unitUrls(d, faculty, department)).forEach(([k, v]) => query.set(k, v));
     if (refresh) query.set("refresh", "1");
-    pending = api(`/api/universities/${encodeURIComponent(d.id)}/student?${query}`, { quiet: true });
+    pending = api(`/api/universities/${encodeURIComponent(d.id)}/student?${query}`, { quiet: true, signal: opts.signal });
     d.studentPending.set(key, pending);
   }
   // Beklerken sunucudaki süren toplamanın bulduğu maddeler iskeletteki yerlerine yerleşir (ağa yeni istek atılmaz).
@@ -3759,7 +3694,7 @@ async function loadStudentSection(details, d, refresh = false) {
   }
   catch (error) {
     live = false;
-    if (S.uni !== d || !details.isConnected) return;
+    if (S.uni !== d || !details.isConnected || error.name === "AbortError") return;
     if (d.studentResults.has(key)) draw(d.studentResults.get(key)); else box.innerHTML = "";
     box.insertAdjacentHTML("afterbegin", `<div class="notice warn"><div>${esc(error.message)} <button class="link" data-student-retry type="button">Tekrar dene</button></div></div>`);
     $("[data-student-retry]", box).onclick = () => loadStudentSection(details, d, true);
@@ -4034,23 +3969,58 @@ function renderStudentStaff(box, people, d) {
     return `<article class="student-person">${avatar(person.name, person.photo)}<div><b>${esc(person.name)}</b><span>${esc(person.title || "")}</span></div><div class="student-person-links">${saved ? `<a class="source-link" href="#/profil/${esc(saved.id)}">Kayıtlı profil ${icon("chevron")}</a>` : ""}${source ? `<a class="source-link" href="${esc(source)}" target="_blank" rel="noopener">Kaynak ${icon("external")}</a>` : ""}</div></article>`;
   }).join("") || '<p class="student-missing">Bu bölümde kadro kaydı bulunamadı.</p>'}</div>`;
 }
-function setUniversityAudience(audience) {
+const UNI_AUDIENCES = ["overview", "academic", "student", "career", "candidate", "ai"];
+// "#/universite/<id>?v=student&a=P1:…&a=K1:C" ↔ { id, audience, answers: [[düğüm, değer], …] }
+function uniHashState(hash = location.hash) {
+  const [path, qs] = (hash || "#/").slice(1).split("?"), parts = path.split("/").filter(Boolean);
+  if (parts[0] !== "universite" || !parts[1]) return null;
+  const p = new URLSearchParams(qs || ""), v = p.get("v");
+  const answers = p.getAll("a").map((x) => { const i = x.indexOf(":"); return i > 0 ? [x.slice(0, i), x.slice(i + 1)] : null; }).filter(Boolean);
+  return { id: parts[1], audience: UNI_AUDIENCES.includes(v) ? v : "", answers };
+}
+function uniHash(id, audience, answers = []) {
+  const p = new URLSearchParams();
+  if (audience) p.set("v", audience);
+  answers.forEach(([node, value]) => p.append("a", `${node}:${value}`));
+  const qs = p.toString();
+  return `#/universite/${id}${qs ? `?${qs}` : ""}`;
+}
+// Aynı üniversitede yalnız sorgu değişti (sekme ya da danışman adımı; Geri/İleri dahil): sayfa yeniden kurulmaz.
+function syncUniversityFromHash() {
+  const st = uniHashState(), d = S.uni;
+  if (!st || !d || d.id !== st.id || !$(".audience-tabs")?.dataset.bound) return false;
+  const audience = st.audience || d.audience || "overview";
+  if (audience === "student" || audience === "career") (d.advAnswers ||= {})[audience] = st.answers;
+  if (audience !== d.audience) setUniversityAudience(audience, { fromHash: true });
+  else if (audience === "student" || audience === "career") advisorSync(audience, st.answers);
+  return true;
+}
+function setUniversityAudience(audience, { fromHash = false } = {}) {
   if (!S.uni) return;
+  if (!UNI_AUDIENCES.includes(audience) || (!S.uni.data && !["student", "career", "academic"].includes(audience))) audience = S.uni.data ? "overview" : "academic";
   S.uni.audience = audience;
+  if (!fromHash) {  // sekmeye basıldı: adres güncellenir, geçmişe girdi eklenmez (Geri, sekmeler arasında dolaşmaz)
+    history.replaceState(null, "", uniHash(S.uni.id, audience, ["student", "career"].includes(audience) ? advisorAnswersFor(S.uni, audience) : []));
+    lastRouteHash = location.hash;
+  }
   $$("[data-audience]").forEach((button) => { const on = button.dataset.audience === audience; button.classList.toggle("active", on); button.setAttribute("aria-selected", String(on)); });
   $("#academicUniversity").hidden = audience !== "academic";
   $("#studentView").hidden = audience !== "student";
   if ($("#careerView")) $("#careerView").hidden = audience !== "career";
-  if (audience === "career") renderCareerView();
+  if (audience === "career") renderCareerAdvisor();
   $("#universityOverview").hidden = audience !== "overview";
   $("#candidateView").hidden = audience !== "candidate";
   $("#aiView").hidden = audience !== "ai";
   $("#uniPatents").hidden = audience !== "overview";
-  if ($("#uniProjects")) $("#uniProjects").hidden = audience !== "overview";
-  if (audience === "overview") { renderUniPatents(); renderUniProjects(); }
+  // Genel bilgiler: künye, altında patentler, onun altında AB projeleri ve Teknofest (ayrı sekme yok)
+  if ($("#uniProjects")) { $("#uniProjects").hidden = audience !== "overview"; $("#uniTeknofest").hidden = audience !== "overview"; }
+  if (audience === "overview") {
+    renderUniPatents(); renderUniProjects();
+    if (S.uni.data?.name) tfCard($("#uniTeknofest"), { uni: S.uni.data.name }, "Bu üniversitenin Teknofest'te finale kalan ve dereceye giren takımları. Satıra tıklayınca takım ayrıntısı açılır.");
+  }
   if (audience === "overview") renderUniversityOverview();
   if (audience === "ai") renderAiView();
-  if (audience === "student") renderStudentView();
+  if (audience === "student") renderStudentAdvisor();
   if (audience === "candidate") renderCandidateView();
 }
 
@@ -4232,10 +4202,10 @@ function renderUni() {
 }
 
 async function selectYokFaculty(i) {
-  const d = S.uni, fac = d.data.items[i], request = Symbol("faculty"), hash = location.hash;
+  const d = S.uni, fac = d.data.items[i], request = Symbol("faculty"), hash = routeInfo(location.hash).path;
   d.facRequest = request; d.fac = i; d.dep = null; d.facData = null;
   const body = $("#colDep .col-body");
-  const active = () => S.uni === d && d.facRequest === request && body.isConnected && location.hash === hash;
+  const active = () => S.uni === d && d.facRequest === request && body.isConnected && routeInfo(location.hash).path === hash;
   $$("#colFac .unit").forEach((x) => x.classList.toggle("active", +x.dataset.i === i));
   body.innerHTML = `<div class="loading-line"><span class="spinner"></span>Kadro YÖK'ten alınıyor…</div>${skeleton(6)}`;
   $("#colStaff .col-body").innerHTML = `<div class="col-empty">Bir bölüm seçin.</div>`;
@@ -4404,9 +4374,9 @@ function renderFaculties() {
 }
 
 async function selectFaculty(i) {
-  const d = S.dir, request = Symbol("faculty"), hash = location.hash;
+  const d = S.dir, request = Symbol("faculty"), hash = routeInfo(location.hash).path;
   d.facRequest = request; d.staffRequest = null; d.fac = i; d.dep = null; d.staff = null;
-  const body = $("#colDep .col-body"), active = () => S.dir === d && d.facRequest === request && body.isConnected && location.hash === hash;
+  const body = $("#colDep .col-body"), active = () => S.dir === d && d.facRequest === request && body.isConnected && routeInfo(location.hash).path === hash;
   $$("#colFac .unit").forEach((x) => x.classList.toggle("active", +x.dataset.i === i));
   body.innerHTML = `<div class="loading-line"><span class="spinner"></span>Fakülte sayfası okunuyor…</div>${skeleton(6)}`;
   $("#colStaff .col-body").innerHTML = `<div class="col-empty">Bir bölüm seçin.</div>`; $("#nStaff").textContent = "";
@@ -4428,7 +4398,7 @@ function renderDeps() {
 async function selectDept(i, unitUrl) {
   const d = S.dir, request = Symbol("staff"), hash = location.hash;
   d.staffRequest = request; d.dep = i;
-  const body = $("#colStaff .col-body"), active = () => S.dir === d && d.staffRequest === request && body.isConnected && location.hash === hash;
+  const body = $("#colStaff .col-body"), active = () => S.dir === d && d.staffRequest === request && body.isConnected && routeInfo(location.hash).path === hash;
   $$("#colDep .unit").forEach((x) => x.classList.toggle("active", +x.dataset.i === i));
   body.innerHTML = `<div class="loading-line"><span class="spinner"></span>Akademik kadro sayfası aranıyor…</div>${skeleton(6)}`;
   try {
@@ -4453,7 +4423,7 @@ function openUnitPapers(kind, i) {
 }
 
 async function unitPapersDrawer(name, sub, file, waiting, load) {
-  const request = Symbol("unit"), routeHash = location.hash;
+  const request = Symbol("unit"), routeHash = routeInfo(location.hash).path;
   S.unitRequest = request;
   openDrawer(`<div class="unit-drawer-heading"><h2>${esc(name)}</h2><button id="unitRescan" class="btn sm" type="button" disabled aria-busy="true"><span class="spinner" aria-hidden="true"></span>Tekrar tara</button></div><p>${esc(sub)}</p>`, `<div id="unitProgress" class="loading-line" role="status" aria-live="polite"><span class="spinner"></span>Kayıtlı yayınlar yükleniyor…</div>
     <div id="unitStats"></div><div id="unitErrors"></div>
@@ -4461,7 +4431,7 @@ async function unitPapersDrawer(name, sub, file, waiting, load) {
     <div id="unitTable"></div>`);
   $("#drawer").classList.add("publication-drawer");
   const body = $("#drawerBody"), rescan = $("#unitRescan");
-  const active = () => S.unitRequest === request && body.isConnected && rescan.isConnected && location.hash === routeHash && $("#drawer").classList.contains("open");
+  const active = () => S.unitRequest === request && body.isConnected && rescan.isConnected && routeInfo(location.hash).path === routeHash && $("#drawer").classList.contains("open");
   const listKey = `unit-${fold(file).replace(/ /g, "-")}`;
   S.listMeta[listKey] = { file };
   const table = mountPublicationTable($("#unitTable"), "dw", listKey, []);
@@ -5713,8 +5683,8 @@ async function viewSystem() {
     <div class="settings-stack">
       <div class="settings-label">Yapay zekâ</div>
       <div class="card card-pad ai-card" id="aiCard">${skeleton(3)}</div>
-      <div class="settings-label">Asistan</div>
       <div class="card card-pad ai-card" id="assistantCard">${skeleton(3)}</div>
+      <p class="faint" style="margin:-4px 2px 0">Sesli asistan Gemini'nin canlı ses modeliyle çalışır. Yukarıda başka bir sağlayıcı (Claude, OpenAI…) seçili olsa da sesli asistan kayıtlı Gemini anahtarını kullanır; Gemini anahtarı yoksa açılmaz.</p>
       <div class="settings-label">Veri kaynakları</div>
       <div class="settings-two"><div class="card card-pad" id="speedCard">${skeleton(2)}</div>
         <div class="card card-pad ai-card" id="searchCard">${skeleton(2)}</div></div>
@@ -6813,6 +6783,7 @@ const routeInfo = (hash) => {
 window.addEventListener("hashchange", () => {
   const a = routeInfo(lastRouteHash), b = routeInfo(location.hash), root = document.documentElement;
   lastRouteHash = location.hash;
+  if (a.path === b.path && b.key === "universite" && syncUniversityFromHash()) return;
   if (!document.startViewTransition || calmMotion() || root.classList.contains("page-vt") || a.path === b.path) { route(); return; }
   const kind = !a.detail && !b.detail ? "tx-box" : "tx-perspective";
   const back = kind === "tx-box" ? NAV_ORDER.indexOf(b.key) < NAV_ORDER.indexOf(a.key) : a.detail && !b.detail;
@@ -6973,7 +6944,7 @@ async function loadUniPatents(d, refresh = false) {
     hydrateIcons(el);
   } catch (e) { const el = slot(); if (el) el.innerHTML = `<div class="peek-h">Patentler</div><p class="uf-empty">${esc(e.message)}</p>`; }
 }
-// AI bakışı: üniversiteye sorulan sorular kaynaklı yanıtlanır (öğrenci asistanı, ayrı sekmede, geniş kutu).
+// AI asistan: üniversiteye sorulan sorular kaynaklı yanıtlanır (öğrenci asistanı, ayrı sekmede, geniş kutu).
 function renderAiView() {
   const host = $("#aiView"), d = S.uni;
   if (!host || !d || host.dataset.ready) return;

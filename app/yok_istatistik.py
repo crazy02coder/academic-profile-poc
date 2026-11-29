@@ -17,12 +17,12 @@ import time
 
 import httpx
 
-from .config import ROOT
+from .config import KEEP, ROOT
 from .text import clean, fold
 
 BASE = "https://istatistik.yok.gov.tr"
 DIR = ROOT / "data" / "extra"
-TTL = 180 * 24 * 3600
+TTL = KEEP  
 GAP = 1.0  # istekler arası bekleme (sn)
 UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"}
 LEVELS = ("associate", "undergrad", "graduate", "doctoral", "total")

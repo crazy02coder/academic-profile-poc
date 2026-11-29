@@ -6,11 +6,14 @@ Her üniversite bu klasörde bir modüldür ve üç işlev sunar (hepsi `base.Ht
     async def programs(http) -> list[dict]          # lisans programları: {"name", "faculty", "url", "aliases"?, …}
     async def courses(http, program) -> list[dict]  # programın dersleri: base.course(...) kayıtları
     async def detail(http, url) -> dict | None      # (isteğe bağlı) tek dersin içeriği: base.detail(...)
+    async def graduate(http) -> list[dict]          # (isteğe bağlı) lisansüstü programlar: {"name", "institute", "url"}
+                                                    #   "name" sitedeki tam addır; düzey/öğretim şekli adda yazıyorsa oradan okunur
 
 Sıra (student_view.get): hazır veri seti → bu modül → genel keşif. Program listesi 30 gün, ders içerikleri 30 gün
 diskte tutulur; ders planı geldikten sonra derslerin içerikleri arka planda önceden indirilir (tıklayınca anında açılır).
 """
 from __future__ import annotations
+from ..config import KEEP
 
 import asyncio
 import contextlib
@@ -51,8 +54,8 @@ MODULES = {
     "ankara.edu.tr": "ankara",
     "ankarabilim.edu.tr": "ankarabilim",
 }
-PROGRAM_TTL = 30 * 24 * 3600
-DETAIL_TTL = 30 * 24 * 3600
+PROGRAM_TTL = KEEP  
+DETAIL_TTL = KEEP  
 _LOADED: dict[str, object] = {}
 _LOCKS: dict[str, asyncio.Lock] = {}
 _WARMING: dict[str, asyncio.Task] = {}
@@ -108,6 +111,26 @@ def _write(path, data) -> None:
         tmp.replace(path)
     except OSError:
         pass
+
+
+GRADUATE_TTL = KEEP  
+
+
+async def graduate(home: str, refresh: bool = False) -> list[dict] | None:
+    """Lisansüstü program listesi (kurumun modülü sunuyorsa). None: modül ya da işlev yok / liste boş → çağıran genel yola geçer."""
+    mod = module(home)
+    if mod is None or not hasattr(mod, "graduate"):
+        return None
+    name = mod.__name__.rsplit(".", 1)[-1]
+    path = base.CACHE / f"{name}-graduate.json"
+    async with _LOCKS.setdefault(name + "-graduate", asyncio.Lock()):  # lisans listesinin kilidinden ayrı
+        rows = None if refresh else _read(path, GRADUATE_TTL)
+        if not rows:
+            async with _open(mod, fresh=refresh) as http:
+                rows = [row for row in await mod.graduate(http) if isinstance(row, dict) and row.get("name")]
+            if rows:
+                _write(path, rows)
+    return rows or None
 
 
 async def _programs(mod, http, force: bool = False) -> list[dict]:

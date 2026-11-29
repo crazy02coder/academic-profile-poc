@@ -377,27 +377,13 @@ def _grounded_reply(result: dict, evidence: list[dict], sources: dict[str, dict]
 
 async def answer(uid: str, university: dict, llm, *, question: str, messages: list[dict],
                  section: str | None = None, faculty: str = "", department: str = "") -> dict:
-    """Soru doğrudan modele gider. Tarama ya da arama başlatılmaz, beklenmez: yanıt eldeki veriyle (daha önce toplanmış
-    resmî sayfa alıntıları, künye ve sayılar, YÖK Atlas programları, kayıtlı arama sonuçları) ve modelin genel
-    bilgisiyle tek çağrıda üretilir. Sayısal/güncel bilgi yalnız veride varsa verilir (bkz. _GENERAL_SYSTEM)."""
-    section = section or _route(question, messages)
-    faculty, department = clean(faculty), clean(department)
+    """Her soru doğrudan Gemini'ye (Google aramasıyla) gider; kayıtlı veri gönderilmez (bkz. gemini_ask)."""
+    from . import gemini_ask
     try:
-        client = await asyncio.wait_for(llm(), 10) if callable(llm) else llm
+        got = await gemini_ask.ask(question, f"{university['name']} (Türkiye'de üniversite)", messages)
+    except RuntimeError as exc:
+        return unavailable(str(exc))
     except Exception:  # noqa: BLE001
-        client = None
-    if not client or not getattr(client, "available", False):
-        return unavailable()
-    try:
-        snapshots = _snapshots(uid, faculty, department)
-        evidence, sources = _evidence(uid, university, snapshots, question, section)
-    except Exception:  # noqa: BLE001 — kayıtlı veri okunamadı: yalnız künye ve genel bilgiyle yanıt
-        snapshots, evidence, sources = [], [], {}
-    try:
-        reply = await asyncio.wait_for(_general_reply(uid, university, client, question, messages, snapshots, section,
-                                                      evidence, sources), 75)
-    except (TimeoutError, asyncio.TimeoutError):
-        return unavailable("Model yanıtı zamanında dönmedi. Soruyu yeniden gönderebilirsin.")
-    except Exception:  # noqa: BLE001
-        return unavailable("Öğrenci asistanı şu anda yanıt hazırlayamıyor. Lütfen biraz sonra tekrar deneyin.")
-    return reply or unavailable("Model boş yanıt döndürdü. Soruyu yeniden gönderebilirsin.")
+        return unavailable("Gemini'ye şu anda ulaşılamıyor. Biraz sonra yeniden deneyebilirsin.")
+    return {"answer": got["answer"], "status": "answered", "general": True,
+            "sources": [{"id": f"G{i + 1}", "title": x["title"], "url": x["url"]} for i, x in enumerate(got["sources"])]}

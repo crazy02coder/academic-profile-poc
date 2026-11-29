@@ -17,7 +17,7 @@ from collections import Counter
 
 import httpx
 
-from .config import ROOT
+from .config import KEEP, ROOT
 from .discover import registrable, tr_title
 from .sources import YOK_TITLES
 from .text import clean, fold, name_score, name_tokens
@@ -26,7 +26,7 @@ from .yok_rate import URGENT, HOOKS as RATE_HOOKS, RATE_GAP, RATE_PER_MIN, throt
 BASE = "https://akademik.yok.gov.tr"
 API = f"{BASE}/api"
 DIR = ROOT / "data" / "yok"
-TTL = 7 * 24 * 3600
+TTL = KEEP  
 LIST_TTL = 24 * 3600  # üniversite listesi: şifreli kimlikler dönemsel
 PAGE = 100            # sayfa başına kişi (eskiden 500: kısa sürede çok büyük yanıt → IP engeli)
 MAX_PEOPLE = 12000
@@ -436,8 +436,16 @@ async def _home_of(client, uni: dict) -> str:
     return home
 
 
+def uni_type(uni: dict, uid: str = "") -> str:
+    """"devlet" | "vakıf" | "" — YÖK kaydındaki tür; yoksa kayıtlı üniversite künyesi (ağa çıkmaz). Bilinmiyorsa boş."""
+    kind = fold(uni.get("type") or "")
+    if not kind and uid:
+        kind = fold(((_stale(f"facts-{uid}") or {}).get("identity") or {}).get("type") or "")
+    return "vakıf" if "vakif" in kind else "devlet" if "devlet" in kind else ""
+
+
 async def university_detail(uid: str) -> dict | None:
-    """Üniversite: {"id", "name", "raw", "home", "items": fakülteler}. Sonuç 7 gün saklanır."""
+    """Üniversite: {"id", "name", "raw", "home", "type", "yok_error", "items": fakülteler}. Sonuç 7 gün saklanır."""
     uni = await _university(uid)
     if not uni:
         return None
@@ -463,9 +471,9 @@ async def _university_detail(uid: str, uni: dict) -> dict:
                 # YÖK'e ulaşılamıyor: sayfa yine açılır (öğrenci bakışı kurum sitesinden okur); fakülteler eski kayıttan.
                 items = _stale(f"fac2-{uid}") or []
                 error = ("YÖK Akademik'e şu an ulaşılamıyor; fakülteler son kayıttan gösteriliyor." if items else
-                         "YÖK Akademik'e şu an ulaşılamıyor; fakülte listesi alınamadı. Öğrenci bakışındaki genel başlıklar çalışır.")
+                         "YÖK Akademik'e şu an ulaşılamıyor; fakülte listesi alınamadı. Öğrenci Danışmanı'ndaki üniversite geneli konular çalışır.")
         home = await _home_of(client, uni) or _stale(f"home-{uid}") or ""
-    return {"id": uid, "name": uni["name"], "raw": uni["raw"], "home": home, "yok_error": error,
+    return {"id": uid, "name": uni["name"], "raw": uni["raw"], "home": home, "yok_error": error, "type": uni_type(uni, uid),
             "items": [{"name": display_uni(f), "raw": f} for f in items]}
 
 

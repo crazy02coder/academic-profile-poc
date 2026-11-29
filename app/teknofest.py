@@ -15,13 +15,13 @@ import time
 import httpx
 from lxml import html as html_tree
 
-from .config import ROOT, USER_AGENT
+from .config import KEEP, ROOT, USER_AGENT
 from .text import clean, fold
 
 BASE = "https://www.teknofest.org"
 INDEX = BASE + "/tr/competitions/competition_report/"
 CACHE = ROOT / "data" / "teknofest"
-INDEX_TTL = 7 * 24 * 3600
+INDEX_TTL = KEEP  
 BUDGET = 100  # sn: ilk okumada tüm takım sayfaları bu sürede bitmezse kalanı sonraki istekte okunur
 
 
@@ -179,6 +179,9 @@ async def search(uni: str = "", person: str = "") -> dict:
     items = []
     for team in teams:
         if want not in team["folded"]:
+            continue
+        school = fold(team.get("school") or "")
+        if uni and school and want not in school:
             continue
         about = team.get("about") or team.get("text") or ""
         item = {k: team.get(k, "") for k in ("id", "team", "competition", "year", "url", "school")}

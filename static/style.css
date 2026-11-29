@@ -3967,3 +3967,64 @@ a { color: var(--link); }
 .tf-filters .select { min-width: 120px; height: 38px; }
 .tf-table tbody tr { cursor: pointer; }
 .tf-table td { vertical-align: middle; }
+
+#uniTeknofest:not([hidden]) { margin-top: var(--sp-5); }
+#uniTeknofest > [data-tf] { margin-top: 0; }
+
+/* Genel bilgiler: patentler künyenin altındaki tam listede durur; künye içindeki kısa patent özeti gösterilmez (iki kez görünmesin) */
+#universityOverview [data-uf-patents] { display: none; }
+
+/* yan menünün altındaki model göstergesi gösterilmez */
+.side .env { display: none; }
+
+/* ================================================================================================================== */
+/* ---- sihirbaz (Öğrenci Danışmanı, Meslek Danışmanı): tek soru, seçim kartları, iz çubuğu */
+.wz { display: grid; gap: var(--sp-4); overflow: hidden; }
+.wz-trail ol { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wz-trail li + li::before { content: "›"; margin-right: 6px; color: var(--faint); }
+.wz-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text-2); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; max-width: 100%; text-align: left; transition: background-color var(--dur-1) ease, border-color var(--dur-1) ease; }
+.wz-chip:hover { background: var(--surface-3); }
+.wz-chip em { font-style: normal; font-weight: 500; font-size: 12px; color: var(--link); }
+.wz-chip.here { cursor: default; background: var(--primary-soft); border-color: transparent; color: var(--text); }
+.wz-q { margin: 0; font-size: var(--fs-xl); line-height: 1.2; outline: none; }
+.wz-q:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 4px; }
+.wz-hint, .wz-note { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; max-width: 70ch; }
+.wz-step { display: grid; gap: var(--sp-3); }
+.wz-group { margin: var(--sp-2) 0 0; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.wz-group.muted { color: var(--muted); }
+.wz-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+.wz-card { display: grid; gap: 4px; align-content: start; min-height: 64px; padding: 14px 16px; text-align: left; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+  transition: border-color var(--dur-1) ease, background-color var(--dur-1) ease, transform var(--dur-1) ease, box-shadow var(--dur-2) ease; }
+.wz-card b { font-size: 14.5px; font-weight: 600; line-height: 1.35; }
+.wz-card small { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+.wz-card .wz-ic { color: var(--brand); } :root[data-theme="dark"] .wz-card .wz-ic { color: var(--primary); }
+button.wz-card:hover { border-color: var(--brand); box-shadow: var(--shadow-sm); }
+button.wz-card:active { transform: scale(.98); }
+.wz-card.picked { border-color: var(--brand); background: var(--primary-soft); }
+.wz-card.off { cursor: default; background: var(--surface-2); border-style: dashed; }
+.wz-card.off b { color: var(--muted); font-weight: 550; }
+.wz-force { justify-self: start; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: underline; min-height: 28px; }
+.wz-skel { cursor: default; } .wz-skel .skel { display: block; height: 12px; } .wz-skel .skel + .skel { width: 55%; }
+.wz-links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 0; font-size: 13px; }
+.wz-links .link { min-height: 32px; }
+.wz-notice { margin: 0; }
+.wz-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 var(--sp-3); font-size: 12.5px; }
+.wz-scope { background: var(--gold-soft); color: var(--gold); font-weight: 600; }
+.wz-result .student-content { padding: 0; }
+.wz-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.wz-sibs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.wz-sibs .chip { cursor: pointer; min-height: 30px; }
+.wz-why { margin: 0 0 var(--sp-2); font-size: 15px; font-weight: 600; }
+.wz-progs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 10px; }
+.wz-prog { display: grid; gap: 8px; align-content: start; padding: 14px 16px; text-align: left; border: 1px solid var(--line); border-top: 2px solid var(--brand); border-radius: var(--r-lg); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; animation: dsRise var(--dur-3) var(--ease-out) backwards; transition: border-color var(--dur-1) ease, box-shadow var(--dur-2) ease; }
+.wz-prog:nth-child(2) { animation-delay: 30ms; } .wz-prog:nth-child(3) { animation-delay: 60ms; } .wz-prog:nth-child(4) { animation-delay: 90ms; } .wz-prog:nth-child(n+5) { animation-delay: 120ms; }
+.wz-prog:hover { box-shadow: var(--shadow); border-color: var(--line-2); }
+.wz-prog b { font-size: 14.5px; font-weight: 600; line-height: 1.35; } .wz-prog small { color: var(--muted); font-size: 12.5px; }
+.wz-block { margin-top: var(--sp-4); } .wz-block h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 15px; }
+.wz-rows { margin: 0; border: 1px solid var(--line); border-radius: var(--r); }
+.wz-rows > div { display: grid; grid-template-columns: 170px 1fr; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.wz-rows > div:last-child { border-bottom: 0; } .wz-rows dt { color: var(--muted); } .wz-rows dd { margin: 0; overflow-wrap: anywhere; }
+.wz-ev { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font-size: 12px; }
+.wz-staff { display: flex; flex-wrap: wrap; gap: 8px; margin-top: var(--sp-4); } .wz-staff > [data-car-staffbox] { flex-basis: 100%; }
+.wz-src { margin: var(--sp-3) 0 0; }
+@media (max-width: 720px) { .wz-cards, .wz-progs { grid-template-columns: minmax(0, 1fr); } .wz-rows > div { grid-template-columns: 1fr; gap: 2px; } .wz-q { font-size: 19px; } .wz-chip, .wz-card { min-height: 44px; } }

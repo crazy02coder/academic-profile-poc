@@ -12,13 +12,13 @@ import time
 
 import httpx
 
-from .config import ROOT, USER_AGENT
+from .config import KEEP, ROOT, USER_AGENT
 from .text import clean, fold
 from .yok_rate import HOOKS
 
 API = "https://yokatlas.yok.gov.tr/api"
 DIR = ROOT / "data" / "atlas"
-TTL = 30 * 24 * 3600
+TTL = KEEP  
 VERSION = 2  # program kaydının biçimi: değişince kayıtlı üniversiteler bir kez yeniden alınır
 EMPTY_FILTERS = {"puanTuru": None, "universiteId": [], "birimGrupId": [], "ilKodu": [], "birimTuruId": None,
                  "universiteTuru": None, "bursOraniId": None, "ogrenimTuruId": None, "kilavuzKodu": None,

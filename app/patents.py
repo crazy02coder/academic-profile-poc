@@ -23,7 +23,7 @@ from .config import ROOT
 from .text import fold, lower_tr, name_score, name_tokens, strip_titles
 
 OPS = "https://ops.epo.org/3.2"
-VERSION = 3  # sonuç biçimi: değişince kayıtlı profillerin patentleri yeniden alınır
+VERSION = 4  # sonuç biçimi: değişince kayıtlı profillerin patentleri yeniden alınır
 TEXT_DIR = ROOT / "data" / "patents"  # açıklama metinleri (yayımlanmış belge değişmez: süresiz önbellek)
 FULLTEXT = ("EP", "WO")  # OPS tam metni (açıklama) yalnız bu yayınlarda var; TR'de yalnız özet
 PAGES_DIR = TEXT_DIR / "pages"  # özgün belgenin taranmış sayfaları (PNG)
@@ -160,13 +160,17 @@ def _merge_same(rows: list[dict]) -> list[dict]:
     başvurusu EPO'da iki aile olabilir). Ölçüt: başlık (Türkçe ya da İngilizce) aynı VE en az bir buluş sahibi ortak.
     Kişi, firma ve üniversite listelerinin hepsi buradan geçer; aynı patent iki satır görünmez."""
     def people(f: dict) -> set[str]:
-        return {_norm(x).split()[0] for x in f["_inventors"] if _norm(x).split()}
+        return {t for x in f["_inventors"] for t in _norm(x).split() if len(t) > 2}
+
+    def same(a: dict, b: dict) -> bool:
+        # Ad parçalarından biri ortaksa aynı ekip; taraflardan birinde buluş sahibi yazılmamışsa başlık yeterlidir.
+        return bool(people(a) & people(b)) or not people(a) or not people(b)
 
     kept: list[dict] = []
     index: dict[str, dict] = {}
     for f in sorted(rows, key=lambda f: f["year"] or "9999"):
         keys = {fold(t) for t in (f["title"], f.get("title_en")) if t and fold(t) and fold(t) != "basliksiz"}
-        base = next((index[k] for k in keys if k in index and people(index[k]) & people(f)), None)
+        base = next((index[k] for k in keys if k in index and same(index[k], f)), None)
         if base is None:
             kept.append(f)
             for k in keys:

@@ -14,11 +14,11 @@ import time
 
 import httpx
 
-from .config import ROOT
+from .config import KEEP, ROOT
 from .text import clean, fold
 
 DIR = ROOT / "data" / "campus"
-TTL = 90 * 24 * 3600
+TTL = KEEP  
 RADIUS = 1200  # metre
 VERSION = 6  # kayıt biçimi (6: yerleşke merkezi yalnız adı birebir tutan harita kaydından)
 _V5 = 5  # kayıt biçimi (… 4: merkez OpenStreetMap kaydından; 5: eczane, kafe, AVM ayrı gruplar, konumlu tam liste)

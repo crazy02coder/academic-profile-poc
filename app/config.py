@@ -8,6 +8,8 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# Kayıtlı veriler kendiliğinden eskimez: kullanıcı "Yeniden tara / Yenile" diyene kadar saklanır.
+KEEP = 100 * 365 * 24 * 3600
 RUNS_DIR = ROOT / "runs"
 CACHE_DIR = ROOT / ".cache"
 

@@ -18,11 +18,11 @@ import httpx
 
 from . import history as history_store
 from . import industry, patents, trsources
-from .config import OPENALEX_PARAMS, ROOT, USER_AGENT
+from .config import KEEP, OPENALEX_PARAMS, ROOT, USER_AGENT
 from .text import clean, fold, name_tokens, word_match
 
 FIRMS_DIR = ROOT / "data" / "firms"
-TTL = 7 * 24 * 3600
+TTL = KEEP  
 CACHE_V = 2  # önbellek biçimi: değişince eski firma sonuçları yeniden toplanır
 OPENALEX = "https://api.openalex.org"
 UNIVERSITY = re.compile(r"[üu]niversit|university", re.I)

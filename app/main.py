@@ -2072,11 +2072,24 @@ async def firm_teydeb(fid: str, refresh: bool = False):
 
 @app.get("/api/universities/{uid}/career")
 async def university_career(uid: str, refresh: bool = False):
-    """Meslek bakışı: lisansüstü program sayfalarından şemalı çıkarım (kural önce, boş alan için sayfa başına tek model çağrısı)."""
+    """Meslek Danışmanı: lisansüstü program kataloğu (model çağrısı yok; 7 gün saklanır, süren taramaya eklenilir)."""
     from . import career
-    if not re.fullmatch(r"[a-z0-9-]{1,120}", uid) or not await yokdir._university(uid):
+    if not re.fullmatch(r"[a-z0-9-]{1,120}", uid):
         raise HTTPException(404, "Üniversite bulunamadı.")
-    return await career.programs(uid, _llm, refresh)
+    return await career.catalog(uid, refresh)
+
+
+@app.get("/api/universities/{uid}/career/program")
+async def university_career_program(uid: str, id: str = Query(..., pattern=r"^[a-f0-9]{8,40}$"), refresh: bool = False):
+    """Tek programın ayrıntısı: {"program": programa özgü, "enstitu_geneli": enstitü geneli}. Adres istemciden alınmaz;
+    yalnız katalogdaki kayıt okunur. Boş alan için en çok tek model çağrısı."""
+    from . import career
+    if not re.fullmatch(r"[a-z0-9-]{1,120}", uid):
+        raise HTTPException(404, "Üniversite bulunamadı.")
+    try:
+        return await career.program_detail(uid, id, _llm, refresh)
+    except LookupError:
+        raise HTTPException(404, "Program katalogda bulunamadı.") from None
 
 
 @app.get("/api/teknofest")
@@ -2089,13 +2102,6 @@ async def teknofest_search(uni: str = Query(default="", max_length=160), person:
         raise HTTPException(422, str(exc)) from None
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"teknofest.org'a ulaşılamadı ({type(exc).__name__}).") from None
-
-
-@app.get("/api/career/terms")
-async def career_terms(job: str = Query(default="", max_length=60), dept: str = Query(default="", max_length=80)):
-    """Meslek ve lisans bölümü için alan terimleri (program eşleştirmesi ve danışman araması bunlarla yapılır)."""
-    from . import career
-    return await career.terms(_llm, job, dept)
 
 
 class ThesisIdeaIn(BaseModel):

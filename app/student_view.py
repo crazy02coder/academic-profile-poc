@@ -16,8 +16,9 @@ import httpx
 from lxml import html as html_tree
 from scrapling import Selector
 
-from .config import ROOT, USER_AGENT
+from .config import KEEP, ROOT, USER_AGENT
 from .discover import registrable
+from . import known_sections
 from .org_assets import fetch_home_page, public_client, read_public, university_home
 from .text import clean, fold
 
@@ -72,6 +73,11 @@ GROUPS = {
     "erasmus": ("Erasmus ve anlaşmalı kurumlar", r"erasmus|ikili.anlasma|anlasmali|exchange|international|uluslararasi|mobility"),
     "work_travel": ("Work and Travel", r"work[\s&+_-]*(?:and[\s_-]*)?travel|\bwat\b"),
     "campus": ("Kampüs ve ulaşım", r"kampus|yerleske|ulasim|iletisim|campus|contact|location"),
+    # Öğrenci Danışmanı başlıkları. Kalıp bilerek hiç eşleşmez: bağlantı etiketleri (dolayısıyla mevcut ders taramaları)
+    # değişmesin diye asıl sözlük _DIRECT'tedir.
+    "double_major": ("Çift anadal ve yandal", r"(?!)"),
+    "calendar": ("Akademik takvim", r"(?!)"),
+    "clubs": ("Öğrenci toplulukları", r"(?!)"),
 }
 
 # Lisans programı dışındaki başlıklar için arama motoru sorguları (site: kurumun alan adı ile sınırlı).
@@ -81,6 +87,9 @@ SECTION_QUERIES = {
     "erasmus": ("Erasmus anlaşmalı üniversiteler", "Erasmus başvuru"),
     "work_travel": ("Work and Travel",),
     "campus": ("kampüs yerleşke ulaşım", "iletişim adres"),
+    "double_major": ("çift anadal yandal başvuru koşulları", "çift anadal yandal yönergesi kontenjan"),
+    "calendar": ("akademik takvim", "akademik takvim lisans güz bahar"),
+    "clubs": ("öğrenci toplulukları", "öğrenci kulüpleri topluluk listesi"),
 }
 
 # İnternet araması (site kısıtsız) yapılan başlıklar: üniversite adıyla birlikte aranır.
@@ -120,6 +129,9 @@ async def _section_web(uid: str, section: str, home: str) -> list[dict]:
 # fact about its programmes. A hostname is a route, not evidence for every page.
 _DIRECT = {**{key: pattern for key, (_, pattern) in GROUPS.items()},
     "erasmus": r"erasmus|exchange|mobility|hareketlilik|ikili.anlasma|bilateral|anlasmali|partner.(?:universit|institution)",
+    "double_major": r"cift.?ana.?dal|yan.?dal|\bcap\b|double.major|\bminor\b",
+    "calendar": r"akademik.takvim|academic.calend[ae]r|\btakvim\w*|\bcalend[ae]r\b",
+    "clubs": r"ogrenci.(?:toplulu|kulup|kulub)|toplulu[kg]|kulup|kulub|\bclubs?\b|student.(?:club|societ|organi[sz]ation)",
 }
 _BRIDGES = {
     "graduate": r"enstitu|graduate.school|institute|lisansustu",
@@ -127,6 +139,9 @@ _BRIDGES = {
     "erasmus": r"international.*(?:office|relation)|uluslararasi.*(?:ofis|iliski|koordinator)|uluslararasilasma",
     "work_travel": r"dil.ogret|dil.merkez|dilmer|language.*(?:cent|teach)|yurt.?disi|international.*(?:office|relation)|uluslararasi.*(?:ofis|iliski)|kariyer|career.cent",
     "campus": r"aday.ogrenci|prospective.student|ogrenci.isleri|student.affairs",
+    "double_major": r"ogrenci.isleri|student.affairs|registrar|\boidb\b",
+    "calendar": r"ogrenci.isleri|student.affairs|registrar|\boidb\b",
+    "clubs": r"saglik.kultur|kultur.(?:ve.)?spor|\bsks\b|ogrenci.dekanligi|dean.of.students|student.life|ogrenci.yasami",
 }
 _DETAILS = {
     "graduate": r"program|basvuru|application|kabul|admission|kosul|requirement",
@@ -134,6 +149,9 @@ _DETAILS = {
     "erasmus": r"ikili.anlasma|bilateral.agreement|partner|anlasmali|ogrenci.*(?:egitim|ogrenim|staj)|student.*(?:learn|study|trainee|intern)|hibe|grant|basvuru|application",
     "work_travel": _DIRECT["work_travel"],
     "campus": r"yerleske|kampus|campus|ulasim|transport|address|adres|contact",
+    "double_major": r"basvuru|application|kosul|requirement|kontenjan|quota|yonerge|yonetmelik|regulation|program|sonuc",
+    "calendar": r"takvim|calend[ae]r|lisans|on.?lisans|lisansustu|guz|bahar|yaz.okulu|20\d\d",
+    "clubs": r"toplulu[kg]|kulup|kulub|club|societ|liste|list|uyelik|membership|etkinlik|event",
 }
 _IGNORED = ("script", "style", "noscript", "svg", "nav", "header", "footer", "aside")
 
@@ -168,7 +186,11 @@ def _read_cache(path):
 
 
 def _load(uid: str, section: str, faculty: str = "", department: str = ""):
-    saved = _read_cache(CACHE / f"{_key(uid, section, faculty, department)}.json")
+    from .catalogs import pages
+    path = CACHE / f"{_key(uid, section, faculty, department)}.json"
+    saved = _read_cache(path)
+    if saved and pages.known(saved.get("home") or "").get(section) and path.stat().st_mtime < pages.SINCE:
+        return None  # bu başlığın sayfası artık biliniyor: aramayla toplanmış eski kayıt kullanılmaz
     if saved and saved.get("version") == CACHE_VERSION and isinstance(saved["groups"].get(section), dict):
         group = saved["groups"][section]
         rows = group.get("items") or []
@@ -600,7 +622,7 @@ def _under(url: str, root: str) -> str | None:
 # gezinti olmadan doğrudan o adresten okunur. Siteye özel kod yok: adlar _matches ile, adres biçimleri sayılar atılarak
 # karşılaştırılır (program.php?fac_prog=571 ile …=572 aynı biçimdir; adında bölüm geçmeyen adresler de böyle öğrenilir).
 INDEX_VERSION = 1
-INDEX_TTL = 45 * 24 * 3600
+INDEX_TTL = KEEP  
 INDEX_MAX_LINKS = 4000
 STRONG_TABLE = 8  # "dolu ders tablosu": doğrulanmış sayfada en az bu kadar ders varsa süren diğer okumalar beklenmez
 _INDEX: dict[str, dict] = {}
@@ -2484,10 +2506,15 @@ async def _collect(uid: str, llm, section: str, faculty: str, department: str, d
                     # yerine önce arama motoruyla (Serper / Google / Brave…) kurumun alan adında aranır; bulunan sayfalar
                     # ana sayfayla aynı anda okunur. Arama boş dönerse gezinti eskisi gibi sürer.
                     from .websearch import provider_order as _providers, site_results_race as _race
-                    if _providers() and _SEARCH["off"] <= time.time():
+                    from .catalogs import pages as _pages
+                    seeds = [{"url": u, "title": GROUPS[section][0]} for u in _pages.known(home).get(section, [])]
+                    if seeds or (_providers() and _SEARCH["off"] <= time.time()):
                         searched = True
 
                         async def section_search():
+                            if seeds:  # bu kurumun sayfası biliniyor: arama yapılmaz
+                                trace.append(f"bilinen sayfa: {len(seeds)}")
+                                return seeds
                             found = await asyncio.gather(*(_race(home, q, None, k=4) for q in SECTION_QUERIES.get(section, ())),
                                                          return_exceptions=True)
                             rows, keys = [], set()
@@ -3110,6 +3137,13 @@ async def get(uid: str, llm, refresh: bool = False, section: str | None = None, 
     # Kayıtlı bilgiler kullanıcı açıkça yenileyene kadar tekrar taranmaz.
     if saved and not refresh:
         return await _with_web(uid, section, faculty, department, {**saved, "cached": True, **extra}, background, llm)
+    if section in known_sections.SECTIONS and not faculty and not department:
+        # Sayfası bilinen kurum: genel tarama yok, bilgi doğrudan o sayfalardan (ve bağlı belgelerden) okunur.
+        direct = await known_sections.collect(uid, section, await university_home(uid) or "", refresh)
+        if direct:
+            CACHE.mkdir(parents=True, exist_ok=True)
+            (CACHE / f"{_key(uid, section)}.json").write_text(json.dumps(direct, ensure_ascii=False), encoding="utf-8")
+            return direct
     if section == "courses" and department:
         # Ders bilgi paketi yapısı bilinen kurum (app/catalogs): ders planı keşif yapılmadan, bilinen adreslerden okunur.
         # Modül bölümü bulamazsa ya da site yanıt vermezse aşağıdaki genel keşif sürer.
@@ -3269,6 +3303,9 @@ async def _with_web(uid: str, section: str, faculty: str, department: str, out: 
         return out
     changed = {}
     home = out.get("home") or ""
+    from .catalogs import pages
+    if pages.known(home).get(section):
+        out["web"] = []  # sayfası bilinen başlıkta arama kartı gösterilmez; bilgi doğrudan o sayfadan gelir
     if "web" not in out:
         try:
             home = home or await university_home(uid) or ""
@@ -3368,7 +3405,7 @@ async def _site_module(uid: str, faculty: str, department: str, refresh: bool) -
 
 
 # ------------------------------------------------------------------ bağlantı önizlemesi (bağlantının içeriği)
-PREVIEW_TTL = 14 * 24 * 3600
+PREVIEW_TTL = KEEP  
 _NOISE = r"cerez|cookie|tum haklari|all rights reserved|copyright|kvkk aydinlatma|javascript|tarayici"
 
 

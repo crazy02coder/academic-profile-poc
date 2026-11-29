@@ -20,7 +20,7 @@ import httpx
 import certifi
 
 from . import firms, industry, yokdir
-from .config import OPENALEX_PARAMS, ROOT, USER_AGENT
+from .config import KEEP, OPENALEX_PARAMS, ROOT, USER_AGENT
 from .net import augmented_bundle, repaired_bundle, soft_404
 from .discover import registrable
 from .text import fold
@@ -32,7 +32,7 @@ _INFLIGHT: dict[str, asyncio.Task] = {}
 MAX_BYTES = 2_000_000
 MAX_HTML_BYTES = 6_000_000
 LOGO_VERSION = 6
-POSITIVE_TTL = 30 * 86400
+POSITIVE_TTL = KEEP  
 NEGATIVE_TTL = 7 * 24 * 3600  # bulunamayan logo bir hafta yeniden aranmaz (her 10 dk yüzlerce web araması kuyruğu tıkıyordu)
 VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 _TLS_REPAIR = asyncio.Lock()

@@ -17,11 +17,11 @@ import httpx
 from scrapling import Selector
 
 from . import yokdir
-from .config import OPENALEX_PARAMS
+from .config import KEEP, OPENALEX_PARAMS
 from .text import clean, fold
 
-TTL = 14 * 24 * 3600
-ROLE_TTL = 30 * 24 * 3600
+TTL = KEEP  
+ROLE_TTL = KEEP  
 VERSION = 3
 WIKI_UA = "AkademikIz/2.0 (https://github.com/akademik-iz; academic research PoC) httpx"
 OPENALEX = "https://api.openalex.org"
