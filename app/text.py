@@ -243,7 +243,6 @@ TR_EN = {
     "atif": "citation", "yayin": "publication", "makale": "article", "dergi": "journal", "yil": "year",
     "bildiri": "proceedings", "ortak": "co", "yazar": "author", "model": "model", "buyuk": "large",
 }
-EN_TR = {v: k for k, v in TR_EN.items()}
 
 
 def content_tokens(text: str, stem: bool = True) -> list[str]:
@@ -266,13 +265,3 @@ def _tr_lookup(token: str) -> str | None:
     return best[1] if best else None
 
 
-def expand_bilingual(tokens: list[str]) -> list[str]:
-    """Türkçe sorgu tokenlarına İngilizce karşılıklarını (ve tersini) ekler."""
-    out = list(tokens)
-    for t in tokens:
-        en = _tr_lookup(t)
-        if en:
-            out.append(en)
-        elif t in EN_TR:
-            out.append(EN_TR[t])
-    return out

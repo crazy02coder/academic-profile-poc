@@ -24,6 +24,7 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import parse_qsl, quote_plus, urlencode, urlparse, urlunparse
 
+from . import shared_cache
 from .config import ROOT
 from .text import fold, name_in_text
 
@@ -42,7 +43,7 @@ def _path(domain: str) -> Path:
 
 def load(domain: str) -> dict:
     p = _path(domain)
-    if p.exists():
+    if shared_cache.local(p):
         try:
             return json.loads(p.read_text())
         except ValueError:
@@ -54,6 +55,7 @@ def save(store: dict):
     RECIPES_DIR.mkdir(parents=True, exist_ok=True)
     store["events"] = store["events"][-200:]
     _path(store["domain"]).write_text(json.dumps(store, ensure_ascii=False, indent=1))
+    shared_cache.wrote(_path(store["domain"]))
 
 
 def event(store: dict, kind: str, detail: str, **extra):
@@ -219,20 +221,6 @@ async def replay_static(recipe: dict, name: str, variables: dict | None = None, 
             kwargs["data"] = form
         return await AsyncFetcher.post(url, **kwargs)
     return await AsyncFetcher.get(url, **kwargs)
-
-
-def replay_in_browser(page, recipe: dict, name: str) -> dict:
-    """Stealth tarayıcı bağlamında (çerezler/oturum korunarak) page.request ile tekrar oynatır.
-
-    Playwright APIRequestContext kullanılır: sayfa gezintisi, render ve kaynak yükleme yok.
-    """
-    method, url, form, js = render_replay(recipe, name)
-    started = time.time()
-    if method == "POST":
-        resp = page.request.post(url, data=js) if js is not None else page.request.post(url, form=form or {})
-    else:
-        resp = page.request.get(url)
-    return {"status": resp.status, "url": resp.url, "text": resp.text(), "elapsed": round(time.time() - started, 2)}
 
 
 def learn_detail(capture, attrs: dict) -> tuple[dict | None, object]:

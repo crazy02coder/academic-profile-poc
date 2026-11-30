@@ -16,6 +16,7 @@ import httpx
 from lxml import html as html_tree
 from scrapling import Selector
 
+from . import shared_cache
 from .config import KEEP, ROOT, USER_AGENT
 from .discover import registrable
 from . import known_sections
@@ -169,6 +170,7 @@ def _key(uid: str, section: str, faculty: str = "", department: str = "") -> str
 
 
 def _read_cache(path):
+    shared_cache.local(path)
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
         return value if isinstance(value, dict) and isinstance(value.get("groups"), dict) else None
@@ -636,6 +638,7 @@ def _index(uid: str) -> dict:
     data = _INDEX.get(uid)
     if data is not None:
         return data
+    shared_cache.local(_index_file(uid))
     try:
         saved = json.loads(_index_file(uid).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -712,6 +715,7 @@ def _index_flush(uid: str) -> None:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         tmp.replace(path)
+        shared_cache.wrote(path)
     except (OSError, TypeError, ValueError):
         pass
 
@@ -3085,6 +3089,7 @@ async def _collect(uid: str, llm, section: str, faculty: str, department: str, d
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(result, ensure_ascii=False))
     tmp.replace(path)
+    shared_cache.wrote(path)
     return result
 
 
@@ -3127,6 +3132,8 @@ async def get(uid: str, llm, refresh: bool = False, section: str | None = None, 
         if not newer:
             return {**ready, "uid": uid, "section": section, "faculty": faculty, "department": department, **extra}
     # Kayıtlı bilgiler kullanıcı açıkça yenileyene kadar tekrar taranmaz.
+    if refresh and await asyncio.to_thread(shared_cache.recent, CACHE / f"{_key(uid, section, faculty, department)}.json"):
+        saved, refresh = _load(uid, section, faculty, department) or saved, False  # başka bilgisayar az önce tazelemiş
     if saved and not refresh:
         return await _with_web(uid, section, faculty, department, {**saved, "cached": True, **extra}, background, llm)
     if section == "courses" and department:
@@ -3310,6 +3317,7 @@ async def _with_web(uid: str, section: str, faculty: str, department: str, out: 
             saved = _read_cache(path)
             if saved:
                 path.write_text(json.dumps({**saved, **changed}, ensure_ascii=False))
+                shared_cache.wrote(path)
         except OSError:
             pass
     return out
@@ -3359,7 +3367,20 @@ async def _site_module(uid: str, faculty: str, department: str, refresh: bool) -
     if task is None:
         async def run():
             started = time.time()
-            found = await asyncio.wait_for(catalogs.lookup(home, faculty, department, refresh), MODULE_DEADLINE)
+            seen: list[dict] = []
+
+            def emit(item: dict) -> None:
+                # Dersler okundukça (dönem dönem) arayüzün beklerken baktığı ara duruma konur
+                seen.append(item)
+                PROGRESS[key] = {"groups": {"courses": {"title": "Dersler ve içerikleri", "format": "course_catalog",
+                                                        "source": "catalog", "links": [], "items": list(seen)}},
+                                 "pages_read": 0, "step": "Ders planı okunuyor…", "steps": [], "errors": [],
+                                 "checked_at": time.time(), "partial": True}
+            catalogs.base.EMIT.set(emit)
+            try:
+                found = await asyncio.wait_for(catalogs.lookup(home, faculty, department, refresh), MODULE_DEADLINE)
+            finally:
+                PROGRESS.pop(key, None)
             if not found:
                 return None
             result = {"version": CACHE_VERSION, "collection_version": COLLECTION_VERSION, "uid": uid, "section": "courses",
@@ -3371,6 +3392,7 @@ async def _site_module(uid: str, faculty: str, department: str, refresh: bool) -
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(result, ensure_ascii=False))
             tmp.replace(path)
+            shared_cache.wrote(path)
             catalogs.warm(home, found["group"]["items"])
             return result
         task = _MODULE_TASKS[key] = asyncio.create_task(run())
@@ -3493,6 +3515,7 @@ async def preview(uid: str, url: str) -> dict:
     except Exception:  # noqa: BLE001 — modül okuyamazsa genel önizleme sürer
         pass
     path = CACHE / f"preview4-{hashlib.sha256(target.encode()).hexdigest()[:24]}.json"
+    shared_cache.local(path)
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
         if time.time() - saved.get("ts", 0) < PREVIEW_TTL:
@@ -3521,6 +3544,7 @@ async def preview(uid: str, url: str) -> dict:
         raise ValueError("Bu bağlantı önizlenebilir bir sayfa değil.")
     CACHE.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"ts": time.time(), "data": data}, ensure_ascii=False), encoding="utf-8")
+    shared_cache.wrote(path)
     return data
 
 
@@ -3625,6 +3649,7 @@ async def program(uid: str, url: str, key: str = "") -> dict:
     base = f"{parts.scheme}://{parts.netloc}{parts.path.rsplit('/', 1)[0]}/"
     lang = query.get("lang", "tr")
     path = CACHE / f"program1-{hashlib.sha256((base + unit + lang).encode()).hexdigest()[:24]}.json"
+    shared_cache.local(path)
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
         if time.time() - saved.get("ts", 0) < PREVIEW_TTL:
@@ -3636,6 +3661,7 @@ async def program(uid: str, url: str, key: str = "") -> dict:
     if key:
         # Tek kart: arayüz beş kartı ayrı ayrı ister, her biri gelince yerine oturur.
         part = path.with_name(path.stem + f"-{key}.json")
+        shared_cache.local(part)
         try:
             saved = json.loads(part.read_text(encoding="utf-8"))
             if time.time() - saved.get("ts", 0) < PREVIEW_TTL:
@@ -3665,4 +3691,5 @@ async def program(uid: str, url: str, key: str = "") -> dict:
     if sections:
         CACHE.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"ts": time.time(), "data": data}, ensure_ascii=False), encoding="utf-8")
+        shared_cache.wrote(path)
     return data

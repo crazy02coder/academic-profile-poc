@@ -8,13 +8,11 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-import hashlib
 import html
 import re
 import time
 
 import httpx
-from scrapling import Selector
 
 from . import yokdir
 from .config import KEEP, OPENALEX_PARAMS

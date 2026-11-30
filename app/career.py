@@ -9,9 +9,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import re
 import time
 
+from . import shared_cache
 from .config import ROOT
 from .text import clean, fold
 
@@ -21,6 +21,7 @@ TASKS: dict[str, asyncio.Task] = {}
 
 def _load(key: str):
     try:
+        shared_cache.local(CACHE / f"{key}.json")
         return json.loads((CACHE / f"{key}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
@@ -29,6 +30,7 @@ def _load(key: str):
 def _save(key: str, value) -> None:
     CACHE.mkdir(parents=True, exist_ok=True)
     (CACHE / f"{key}.json").write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+    shared_cache.wrote(CACHE / f"{key}.json")
 
 
 # ------------------------------------------------------------------ sayfa okuma

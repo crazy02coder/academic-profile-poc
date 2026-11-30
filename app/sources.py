@@ -12,7 +12,7 @@ from urllib.parse import quote, urljoin, urlparse
 
 import httpx
 
-from . import rea, recipes
+from . import rea
 from .config import CONTACT_MAIL, OPENALEX_PARAMS, USER_AGENT
 from .discover import Profile, registrable, tr_title
 from .net import fetch_smart, parse, wall_reason

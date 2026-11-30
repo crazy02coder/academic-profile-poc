@@ -14,7 +14,7 @@ import time
 import httpx
 
 from . import firms, yokdir
-from .text import clean, fold
+from .text import fold
 from .uni_facts import WIKI_UA, _claims, _count, _infobox, _pick
 
 TTL = KEEP  

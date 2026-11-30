@@ -13,8 +13,8 @@ Dosyalar: bir kurumun sitesindeki aramalar ("site:ankara.edu.tr …") alan adın
 (site/ankara.edu.tr.json); site kısıtı olmayan aramalar on altı dosyaya dağılır (web/0 … web/f). Böylece bir
 üniversite açıldığında yalnız o üniversitenin küçük dosyası iner.
 
-Kullanıcı "Yenile" dediğinde (FRESH) yalnız son 24 saatin kaydı kullanılır: yayın o arada güncellendiyse sonuç oradan
-gelir, güncellenmediyse arama yeniden yapılır ve kayıt tazelenir.
+Kayıtların süresi dolmaz: sonuç kullanıcı "Yenile" diyene kadar kayıttan gelir. "Yenile" (FRESH) isteğinde arama canlı
+yapılır ve kayıt tazelenir; canlı arama sonuç vermezse eski kayıt kullanılır (ekran boş kalmaz).
 """
 from __future__ import annotations
 
@@ -31,8 +31,6 @@ from .config import ROOT
 
 DIR = ROOT / "data" / "search-cache"
 PUBLISHED = "search/"        # veri deposundaki klasör
-TTL = 60 * 24 * 3600         # kayıt bu süre boyunca canlı aramanın yerine geçer
-FRESH_TTL = 24 * 3600        # "Yenile" isteğinde yalnız bu kadar yeni kayıt kullanılır
 MAX_ROWS = 30                # sorgu başına saklanan satır
 MAX_ENTRIES = 600            # dosya başına sorgu (dolunca en eskiler atılır)
 SHARED_WAIT = 3.0            # yayımlanan dosya bu sürede gelmezse canlı aramaya geçilir (indirme arkada sürer)
@@ -109,25 +107,28 @@ def _read_shared(name: str, fresh: bool) -> dict:
     return data
 
 
-def _rows(entry, fresh: bool) -> list[dict]:
-    """Kaydın kullanılabilir satırları; süresi dolmuşsa ya da biçimi bozuksa boş."""
+def _rows(entry) -> list[dict]:
+    """Kaydın kullanılabilir satırları (süresi dolmaz); biçimi bozuksa boş."""
     if not isinstance(entry, dict) or not isinstance(entry.get("rows"), list):
         return []
     try:
         age = time.time() - float(entry.get("ts") or 0)
     except (TypeError, ValueError):
         return []
-    if age > (FRESH_TTL if fresh else TTL) or age < -86400:  # ileri tarihli kayıt: saati bozuk bir bilgisayardan
+    if age < -86400:  # ileri tarihli kayıt: saati bozuk bir bilgisayardan
         return []
     return [r for r in entry["rows"] if isinstance(r, dict) and str(r.get("url") or "").startswith(("http://", "https://"))]
 
 
-async def get(query: str) -> tuple[list[dict], str] | None:
-    """Sorgunun kayıtlı sonuçları: (satırlar, "yerel" ya da "ortak"). Kayıt yoksa ya da eskiyse None."""
-    k, name, fresh = key(query), shard(query), FRESH.get()
+async def get(query: str, *, fallback: bool = False) -> tuple[list[dict], str] | None:
+    """Sorgunun kayıtlı sonuçları: (satırlar, "yerel" ya da "ortak"); kayıt yoksa None. "Yenile" isteğinde None döner
+    (arama canlı yapılır); fallback=True canlı arama boş dönünce eski kaydı yine verir."""
+    if FRESH.get() and not fallback:
+        return None
+    k, name, fresh = key(query), shard(query), False
     local = _read_local(name).get(k)
-    local_rows = _rows(local, fresh)
-    if local_rows and not fresh:
+    local_rows = _rows(local)
+    if local_rows:
         return local_rows, "yerel"
     shared = None
     if time.monotonic() >= _SKIP["until"]:
@@ -139,12 +140,8 @@ async def get(query: str) -> tuple[list[dict], str] | None:
             _SKIP["until"] = time.monotonic() + 120
         except Exception:  # noqa: BLE001 — ortak kayıt yardımcıdır: okunamazsa canlı arama yapılır
             shared = None
-    shared_rows = _rows(shared, fresh)
-    if local_rows and shared_rows:  # ikisi de geçerli: yeni olan
-        return (shared_rows, "ortak") if float(shared.get("ts") or 0) > float(local.get("ts") or 0) else (local_rows, "yerel")
-    if shared_rows:
-        return shared_rows, "ortak"
-    return (local_rows, "yerel") if local_rows else None
+    shared_rows = _rows(shared)
+    return (shared_rows, "ortak") if shared_rows else None
 
 
 def put(query: str, provider: str, rows: list[dict]) -> None:

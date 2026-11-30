@@ -6,11 +6,9 @@ Her üniversite bu klasörde bir modüldür ve üç işlev sunar (hepsi `base.Ht
     async def programs(http) -> list[dict]          # lisans programları: {"name", "faculty", "url", "aliases"?, …}
     async def courses(http, program) -> list[dict]  # programın dersleri: base.course(...) kayıtları
     async def detail(http, url) -> dict | None      # (isteğe bağlı) tek dersin içeriği: base.detail(...)
-    async def graduate(http) -> list[dict]          # (isteğe bağlı) lisansüstü programlar: {"name", "institute", "url"}
-                                                    #   "name" sitedeki tam addır; düzey/öğretim şekli adda yazıyorsa oradan okunur
 
-Sıra (student_view.get): hazır veri seti → bu modül → genel keşif. Program listesi 30 gün, ders içerikleri 30 gün
-diskte tutulur; ders planı geldikten sonra derslerin içerikleri arka planda önceden indirilir (tıklayınca anında açılır).
+Sıra (student_view.get): hazır veri seti → bu modül → genel keşif. Program listesi ve ders içerikleri Yenile'ye kadar
+saklanır (yerel → git → site); ders planı geldikten sonra derslerin içerikleri arka planda önceden indirilir.
 """
 from __future__ import annotations
 from ..config import KEEP
@@ -27,6 +25,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from ..discover import registrable
+from .. import shared_cache
 from . import base
 
 log = logging.getLogger(__name__)
@@ -96,6 +95,7 @@ async def _open(mod, fresh: bool = False):
 
 
 def _read(path, ttl: float):
+    """Yerel kayıt (git'ten alma çağıranın işi: _ensure)."""
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
         return saved["data"] if time.time() - saved.get("ts", 0) < ttl else None
@@ -109,34 +109,22 @@ def _write(path, data) -> None:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"ts": time.time(), "data": data}, ensure_ascii=False), encoding="utf-8")
         tmp.replace(path)
+        shared_cache.wrote(path)
     except OSError:
         pass
 
 
-GRADUATE_TTL = KEEP  
-
-
-async def graduate(home: str, refresh: bool = False) -> list[dict] | None:
-    """Lisansüstü program listesi (kurumun modülü sunuyorsa). None: modül ya da işlev yok / liste boş → çağıran genel yola geçer."""
-    mod = module(home)
-    if mod is None or not hasattr(mod, "graduate"):
-        return None
-    name = mod.__name__.rsplit(".", 1)[-1]
-    path = base.CACHE / f"{name}-graduate.json"
-    async with _LOCKS.setdefault(name + "-graduate", asyncio.Lock()):  # lisans listesinin kilidinden ayrı
-        rows = None if refresh else _read(path, GRADUATE_TTL)
-        if not rows:
-            async with _open(mod, fresh=refresh) as http:
-                rows = [row for row in await mod.graduate(http) if isinstance(row, dict) and row.get("name")]
-            if rows:
-                _write(path, rows)
-    return rows or None
+async def _ensure(path) -> None:
+    """Kayıt yerelde yoksa ortak depodan (git) tek dosya olarak alınır; ağ beklemesi olay döngüsünü tutmaz."""
+    await asyncio.to_thread(shared_cache.local, path)
 
 
 async def _programs(mod, http, force: bool = False) -> list[dict]:
     name = mod.__name__.rsplit(".", 1)[-1]
     path = base.CACHE / f"{name}-programs.json"
     async with _LOCKS.setdefault(name, asyncio.Lock()):  # aynı anda açılan bölümler listeyi bir kez indirir
+        if not force:
+            await _ensure(path)
         rows = None if force else _read(path, PROGRAM_TTL)
         if not rows:
             rows = [row for row in await mod.programs(http) if isinstance(row, dict) and row.get("name")]
@@ -195,6 +183,7 @@ async def course_detail(home: str, url: str, http=None) -> dict | None:
     if mod is None or not hasattr(mod, "detail") or _domain(url) not in mod.DOMAINS:
         return None
     path = _detail_path(url)
+    await _ensure(path)
     saved = _read(path, DETAIL_TTL)
     if saved:
         return saved

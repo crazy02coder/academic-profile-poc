@@ -14,10 +14,7 @@ import re
 from functools import lru_cache
 
 from . import remote_data
-from .config import ROOT
 from .text import clean, fold
-
-CENTERS_PATH = ROOT / "data" / "arge_merkezleri.json"  # yerel kopya (geliştirme ortamı); asıl kaynak uzak veri
 
 
 def centers_path():

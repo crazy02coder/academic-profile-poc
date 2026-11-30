@@ -75,10 +75,11 @@ def _usage(provider: str, outcome: str, query: str, limited: bool = False) -> No
         pass
 
 
-async def _saved(q: str, log=None) -> list[dict]:
-    """Sorgunun kayıtlı sonuçları (yerel ya da yayımlanan ortak kayıt): arama motoruna gidilmez. Yoksa boş."""
+async def _saved(q: str, log=None, *, fallback: bool = False) -> list[dict]:
+    """Sorgunun kayıtlı sonuçları (yerel ya da yayımlanan ortak kayıt): arama motoruna gidilmez. Yoksa boş.
+    fallback=True: canlı arama sonuç vermedi, "Yenile" isteğinde de eski kayıt kullanılır."""
     try:
-        hit = await search_store.get(q)
+        hit = await search_store.get(q, fallback=fallback)
     except Exception:  # noqa: BLE001 — kayıt yardımcıdır: okunamazsa canlı arama yapılır
         hit = None
     if not hit:
@@ -388,7 +389,7 @@ async def site_results(domain_url: str, query: str, log=None, k: int = 6,
         if rows:
             search_store.put(q, provider, rows)
             return rank_results(rows, query)[:k]
-    return []
+    return rank_results(_site_rows(await _saved(q, log, fallback=True), root), query)[:k]
 
 
 async def site_results_race(domain_url: str, query: str, log=None, k: int = 6) -> list[dict]:
@@ -411,7 +412,7 @@ async def site_results_race(domain_url: str, query: str, log=None, k: int = 6) -
         if rows:
             search_store.put(q, provider, rows)
             return rank_results(rows, query)[:k]
-    return []
+    return rank_results(_site_rows(await _saved(q, log, fallback=True), root), query)[:k]
 
 
 async def web_results(query: str, log=None, k: int = 8) -> list[dict]:
@@ -433,7 +434,7 @@ async def web_results(query: str, log=None, k: int = 8) -> list[dict]:
             rows = [{**r, "url": r.get("url") or r.get("href")} for r in rows]
             search_store.put(q, provider, rows)
             return rows[:k]
-    return []
+    return (await _saved(q, log, fallback=True))[:k]
 
 
 async def site_search(domain_url: str, query: str, log=None, k: int = 6,

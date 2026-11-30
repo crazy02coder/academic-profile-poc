@@ -20,11 +20,11 @@ from urllib.parse import unquote, urldefrag, urljoin, urlparse
 import httpx
 
 from . import yokdir
+from . import shared_cache
 from .config import KEEP, OPENALEX_PARAMS, ROOT, USER_AGENT
 from .discover import registrable, tr_title
 from .net import fetch_smart, parse
-from . import quartiles
-from .text import clean, detect_title, fold, name_in_text, name_score, name_tokens, strip_titles
+from .text import clean, detect_title, fold, name_in_text, name_tokens, strip_titles
 
 DIR = ROOT / "data" / "directory"
 TTL = KEEP  
@@ -58,7 +58,7 @@ def _store_path(domain: str):
 
 def load(domain: str) -> dict:
     p = _store_path(domain)
-    if p.exists():
+    if shared_cache.local(p):
         try:
             return json.loads(p.read_text())
         except ValueError:
@@ -69,6 +69,7 @@ def load(domain: str) -> dict:
 def save(store: dict):
     DIR.mkdir(parents=True, exist_ok=True)
     _store_path(store["domain"]).write_text(json.dumps(store, ensure_ascii=False, indent=1))
+    shared_cache.wrote(_store_path(store["domain"]))
 
 
 def all_stores() -> list[dict]:
@@ -529,102 +530,6 @@ async def _institution(client, domain: str, name: str) -> dict | None:
     if not pool:
         return None
     return max(pool.values(), key=lambda i: (i.get("type") == "education", i.get("works_count") or 0))
-
-
-async def unit_papers(people: list[dict], domain: str, institution: str = "", per_author: int = 60) -> dict:
-    """Birimdeki akademisyenlerin OpenAlex yayınları (hızlı liste). Kişi eşleşmesi ad + kurum ile yapılır."""
-    sem = asyncio.Semaphore(6)
-    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": USER_AGENT}) as client:
-        inst = await _institution(client, domain, institution)
-        inst_id = inst["id"].rsplit("/", 1)[-1] if inst else ""
-
-        loose: set[str] = set()
-
-        async def search(name, flt=""):
-            params = {"search": name, "per-page": 10, **OPENALEX_PARAMS} | ({"filter": flt} if flt else {})
-            async with sem:
-                r = await client.get(f"{OPENALEX}/authors", params=params)
-            results = r.json().get("results", []) if r.status_code == 200 else []
-            return sorted(((name_score(name, a.get("display_name", "")), a.get("works_count", 0), a) for a in results),
-                          key=lambda s: (s[0], s[1]), reverse=True)
-
-        async def author(person):
-            if person.get("orcid"):  # YÖK'ten gelen ORCID: ad benzerliğinden kesin
-                async with sem:
-                    r = await client.get(f"{OPENALEX}/authors", params={"filter": f"orcid:{person['orcid']}", **OPENALEX_PARAMS})
-                hits = r.json().get("results", []) if r.status_code == 200 else []
-                if hits:
-                    return max(hits, key=lambda a: a.get("works_count") or 0)
-            scored = await search(person["name"], f"affiliations.institution.id:{inst_id}" if inst_id else "")
-            if scored and scored[0][0] >= 0.75:
-                return scored[0][2]
-            if not inst_id:
-                return None
-            # Evlilik soyadı: "Sanem Sarıel Uzer" yayınlarda "Sanem Sarıel". Yalnızca aynı kurumda, son soyad atılarak.
-            words = person["name"].split()
-            if len(words) >= 3:
-                scored = await search(" ".join(words[:-1]), f"affiliations.institution.id:{inst_id}")
-                if scored and scored[0][0] >= 0.75:
-                    return scored[0][2]
-            # Kurumda hiç yayını yoksa (önceki kurumlarında yayın yapmış): OpenAlex'te o adla tek yazar varsa kabul,
-            # ama "yalnızca adla" işaretlenir. Aynı adlı birden çok yazar varsa (yaygın ad) eşleştirilmez.
-            scored = [x for x in await search(person["name"]) if x[0] >= 0.9]
-            if len(scored) == 1:
-                loose.add(person["name"])
-                return scored[0][2]
-            return None
-
-        authors = await asyncio.gather(*(author(p) for p in people), return_exceptions=True)
-        matched = {}
-        for person, a in zip(people, authors):
-            if isinstance(a, dict):
-                matched[a["id"].rsplit("/", 1)[-1]] = person
-        papers: dict[str, dict] = {}
-        ids = list(matched)
-        select = "id,doi,display_name,publication_year,primary_location,authorships,cited_by_count,type,language"
-
-        async def works(chunk):
-            # Bir sayfa en fazla 200 kayıt; sonraki sayfalar page= ile alınır (cursor= anahtarsız 401 döner).
-            rows = []
-            for page in range(1, 6):
-                async with sem:
-                    r = await client.get(f"{OPENALEX}/works", params={
-                        "filter": f"author.id:{'|'.join(chunk)}", "per-page": 200, "page": page,
-                        "sort": "publication_year:desc", "select": select, **OPENALEX_PARAMS})
-                batch = (r.json().get("results") or []) if r.status_code == 200 else []
-                rows.extend(batch)
-                if len(batch) < 200:
-                    break
-            return rows
-
-        chunks = [ids[i:i + 20] for i in range(0, len(ids), 20)]
-        for rows in await asyncio.gather(*(works(c) for c in chunks), return_exceptions=True):
-            if isinstance(rows, Exception):
-                continue
-            for w in rows:
-                # OpenAlex bazı yazarlarda kimliği/adı boş (null) döndürür
-                aids = [((a.get("author") or {}).get("id") or "").rsplit("/", 1)[-1] for a in w.get("authorships") or []]
-                mine = [matched[aid]["name"] for aid in aids if aid in matched]
-                if not mine:
-                    continue
-                key = w["id"]
-                loc = w.get("primary_location") or {}
-                p = papers.setdefault(key, {
-                    "key": key, "title": clean(w.get("display_name")), "year": w.get("publication_year"),
-                    "doi": (w.get("doi") or "").replace("https://doi.org/", ""),
-                    "venue": clean((loc.get("source") or {}).get("display_name") or ""),
-                    "url": w.get("doi") or loc.get("landing_page_url") or w["id"], "type": w.get("type") or "",
-                    "citations": w.get("cited_by_count"), "language": w.get("language") or "",
-                    "authors": [n for a in w.get("authorships") or [] if (n := (a.get("author") or {}).get("display_name"))][:20],
-                    "unit_authors": [], "source": "openalex"})
-                p["unit_authors"] = sorted(set(p["unit_authors"]) | set(mine))
-    found = {p["name"] for p in matched.values()}
-    quartiles.annotate(list(papers.values()))
-    return {"papers": sorted((p for p in papers.values() if p["title"]),
-                             key=lambda p: (-(p["year"] or 0), p["title"])),
-            "matched": len(found), "missing": [p["name"] for p in people if p["name"] not in found],
-            "loose": sorted(loose & found),
-            "institution": inst.get("display_name") if inst else ""}
 
 
 async def faculty_people(unit_url: str, llm=None) -> list[dict]:

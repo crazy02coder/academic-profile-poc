@@ -14,6 +14,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from . import career
 from .catalogs import pages
+from . import shared_cache
 from .config import ROOT
 from .text import clean, fold
 
@@ -122,6 +123,7 @@ async def collect(uid: str, section: str, home: str, refresh: bool = False) -> d
     path = CACHE / f"{uid}.json"
     if section == "clubs" and not refresh:
         try:
+            shared_cache.local(path)
             saved = json.loads(path.read_text(encoding="utf-8"))
             if saved.get("urls") == urls:
                 return saved["data"]
@@ -139,4 +141,5 @@ async def collect(uid: str, section: str, home: str, refresh: bool = False) -> d
     if section == "clubs" and items:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"urls": urls, "data": data}, ensure_ascii=False), encoding="utf-8")
+        shared_cache.wrote(path)
     return data

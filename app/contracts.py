@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import time
 
+from . import shared_cache
 from .config import ROOT
 from .text import clean, fold
 
@@ -59,6 +60,7 @@ def load(cid: str) -> dict:
     if hit and hit[0] == stamp:
         return hit[1]
     try:
+        shared_cache.local(path)
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
@@ -71,6 +73,7 @@ def _save(cid: str, data: dict) -> None:
     try:
         DIR.mkdir(parents=True, exist_ok=True)
         _path(cid).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        shared_cache.wrote(_path(cid))
     except OSError:
         pass
     _CACHE.pop(cid, None)

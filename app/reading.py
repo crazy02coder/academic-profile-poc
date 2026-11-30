@@ -20,7 +20,6 @@ from .org_assets import public_client, read_public
 from .text import clean
 from .library_common import clean_title
 
-cleanTitle = clean_title
 
 OPENALEX = "https://api.openalex.org"
 UA = "AkademikIz/2.0 (https://github.com/akademik-iz; academic research PoC) httpx"
@@ -289,17 +288,3 @@ async def authorships(doi: str) -> list[dict]:
     return out
 
 
-async def abstract_of(doi: str) -> str:
-    """Makalenin özeti (OpenAlex); kütüphanede kitabın arka kapağı ve okuma sayfası için."""
-    doi = doi.replace("https://doi.org/", "").strip()
-    if not doi:
-        return ""
-    key = "abs-" + hashlib.sha1(doi.encode()).hexdigest()[:16]
-    cached = _load(key, 30 * DAY)
-    if cached is not None:
-        return cached
-    async with _client() as client:
-        r = await client.get(f"{OPENALEX}/works/doi:{doi}", params={"select": "abstract_inverted_index"})
-    text = _abstract(r.json().get("abstract_inverted_index")) if r.status_code == 200 else ""
-    _save(key, text)
-    return text

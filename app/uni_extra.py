@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from . import shared_cache
 from .config import KEEP, ROOT
 from .discover import registrable
 from .text import clean, fold
@@ -26,6 +27,7 @@ UA = {"User-Agent": "academic-profile-poc/1.0", "Accept": "application/json"}
 async def _hei_list() -> list[dict]:
     path = DIR / "hei-tr.json"
     try:
+        shared_cache.local(path)
         saved = json.loads(path.read_text(encoding="utf-8"))
         if time.time() - saved.get("ts", 0) < TTL:
             return saved["rows"]
@@ -50,6 +52,7 @@ async def _hei_list() -> list[dict]:
     try:
         DIR.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"ts": time.time(), "rows": rows}, ensure_ascii=False), encoding="utf-8")
+        shared_cache.wrote(path)
     except OSError:
         pass
     return rows

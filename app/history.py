@@ -1,16 +1,19 @@
 """Kalıcı sohbet geçmişi ve profil sonuçları (data/chats, runs/)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
 import uuid
 from urllib.parse import parse_qsl, urlparse
 
+from . import shared_cache
 from .config import ROOT, RUNS_DIR
 from .text import fold
 
 CHATS_DIR = ROOT / "data" / "chats"
+PROFILES_DIR = ROOT / "data" / "profiles"  # ortak depoya giden profil kopyaları (yök-kimliği / adres özeti adıyla)
 ORCID_RE = re.compile(r"\d{4}-\d{4}-\d{4}-\d{3}[\dXx]")
 YOK_ID_RE = re.compile(r"author(?:Guid)?Id=([0-9A-Fa-f]+)")
 
@@ -180,9 +183,95 @@ def list_all() -> list[dict]:
     return sorted(out, key=lambda c: c["updated"], reverse=True)
 
 
-def save_result(job_id: str, result: dict):
+def save_result(job_id: str, result: dict, share: bool = True):
     RUNS_DIR.mkdir(exist_ok=True)
     (RUNS_DIR / f"{_safe(job_id)}.json").write_text(json.dumps(result, ensure_ascii=False, indent=1, default=str))
+    if share:  # git'ten alınan kayıt geri gönderilmez
+        share_result(result)
+
+
+def profile_key(url: str) -> str:
+    """Profil adresinin ortak depodaki adı: YÖK bağlantısında 16 haneli kimlik, değilse adresin özeti."""
+    url = str(url or "").strip().rstrip("/")
+    if not url:
+        return ""
+    if m := re.search(r"author(?:Guid)?Id=([0-9A-Fa-f]{16})", url):
+        return "yok-" + m.group(1).upper()
+    return "url-" + hashlib.sha1(url.lower().encode()).hexdigest()[:16]
+
+
+def _result_urls(result: dict) -> list[str]:
+    prof, inp = result.get("profile") or {}, result.get("input") or {}
+    return [u for u in ((prof.get("links") or {}).get("yok"), inp.get("yok_url"), inp.get("url"), prof.get("source_url")) if u]
+
+
+def share_result(result: dict) -> None:
+    """Tam profili ortak depoya koyar: ilk adresin adıyla tam kayıt, diğer adresler için ona yönlendiren kısa kayıt.
+    Sohbet bilgisi gitmez. Yalnız yayınları taranmış (light) kayıt, aynı kişinin tam kaydının üstüne yazılmaz."""
+    keys = list(dict.fromkeys(k for k in map(profile_key, _result_urls(result)) if k))
+    if not keys:
+        return
+    try:
+        PROFILES_DIR.mkdir(parents=True, exist_ok=True)
+        body = {k: v for k, v in result.items() if k not in ("job_id", "chat_id")}
+        main = PROFILES_DIR / f"{keys[0]}.json"
+        if result.get("light") and main.is_file():
+            try:
+                if not (json.loads(main.read_text(encoding="utf-8")).get("result") or {}).get("light"):
+                    return
+            except (OSError, ValueError):
+                pass
+        main.write_text(json.dumps({"ts": time.time(), "result": body}, ensure_ascii=False, default=str))
+        shared_cache.wrote(main)
+        for other in keys[1:]:
+            alias = PROFILES_DIR / f"{other}.json"
+            alias.write_text(json.dumps({"ts": time.time(), "alias": keys[0]}))
+            shared_cache.wrote(alias)
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+def recent_profile(result: dict) -> dict | None:
+    """Profilde Yenile: git'teki kopya yereldekinden yeni ve en çok 7 gün önce çıkarılmışsa (başka bilgisayar az önce
+    tazelemiş) o döner; değilse None → kaynaklardan yeniden toplanır."""
+    for key in dict.fromkeys(k for k in map(profile_key, _result_urls(result)) if k):
+        path = PROFILES_DIR / f"{key}.json"
+        if not shared_cache.recent(path):
+            continue
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            if saved.get("alias"):
+                path = PROFILES_DIR / f"{saved['alias']}.json"
+                if not shared_cache.recent(path):
+                    continue
+                saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        body = saved.get("result")
+        if isinstance(body, dict) and (result.get("light") or not body.get("light")):
+            return body
+    return None
+
+
+def shared_profile(urls, light_ok: bool = False) -> dict | None:
+    """Yerelde olmayan profilin ortak depodaki kaydı (yerel kopya → git); yoksa None. Tam profil istenirken yalnız
+    yayınları taranmış kayıt kabul edilmez."""
+    for key in dict.fromkeys(k for k in map(profile_key, urls) if k):
+        for _ in range(2):  # kısa kayıt bir kez yönlendirir
+            path = PROFILES_DIR / f"{key}.json"
+            if not shared_cache.local(path):
+                break
+            try:
+                saved = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                break
+            if saved.get("alias"):
+                key = saved["alias"]
+                continue
+            if isinstance(saved.get("result"), dict) and (light_ok or not saved["result"].get("light")):
+                return saved["result"]
+            break
+    return None
 
 
 def load_result(job_id: str) -> dict | None:

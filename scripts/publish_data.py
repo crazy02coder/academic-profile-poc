@@ -113,6 +113,57 @@ def publish_search(source: Path, target: Path) -> list[str]:
     return published
 
 
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def _stamp(raw: str) -> float:
+    try:
+        data = json.loads(raw)
+        return float(data.get("ts") or data.get("checked_at") or 0) if isinstance(data, dict) else 0.0
+    except (ValueError, TypeError):
+        return 0.0
+
+
+def main_shared(source: Path, target: Path) -> int:
+    """Ortak kayıt deposunu tohumlar: data/ altındaki paylaşılabilir her kayıt → yayın/shared/<klasör>/<dosya>, tek tek
+    (uygulama: app/shared_cache.py). Yayındaki kayıt daha yeniyse dokunulmaz.
+    Eski paketler (shared/*.json.gz) ve dosya listesindeki kayıtları kaldırılır."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from app import shared_cache
+    shared_cache.DATA = source
+    copied = kept = 0
+    for path in sorted(source.rglob("*.json")):
+        rel = shared_cache.key(path)
+        if not rel:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        out = target / "shared" / rel
+        if out.is_file():
+            old = out.read_text(encoding="utf-8")
+            if old == text or _stamp(old) > _stamp(text):
+                kept += 1
+                continue
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        copied += 1
+    for old in (target / "shared").glob("*.json.gz"):
+        old.unlink()
+    listing = target / "manifest.json"
+    try:
+        manifest = json.loads(listing.read_text(encoding="utf-8"))
+        files = {k: v for k, v in manifest["files"].items() if not k.startswith("shared/")}
+        if files != manifest["files"]:
+            manifest.update(generated_at=time.strftime("%Y-%m-%d %H:%M:%S"), files=files)
+            listing.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    print(f"ortak kayıt: {copied} yeni/güncel, {kept} aynı")
+    return 0
+
+
 def main(source: Path, target: Path) -> int:
     target.mkdir(parents=True, exist_ok=True)
     published: list[str] = []
@@ -193,6 +244,8 @@ if __name__ == "__main__":
         (dst / "manifest.json").write_text(json.dumps(listing, ensure_ascii=False, indent=1), encoding="utf-8")
         print("career_outlook.json yayın klasörüne yazıldı.")
         sys.exit(0)
+    if len(sys.argv) == 4 and sys.argv[1] == "--shared":
+        sys.exit(main_shared(Path(sys.argv[2]), Path(sys.argv[3])))
     if len(sys.argv) == 4 and sys.argv[1] == "--search":
         sys.exit(main_search(Path(sys.argv[2]), Path(sys.argv[3])))
     if len(sys.argv) != 3:

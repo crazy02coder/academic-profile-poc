@@ -2,7 +2,7 @@
 puan türü, öğretim dili ve burs. Aday bakışı bunu kullanır.
 
 Atlas'ın kendi arayüzünün kullandığı iki açık uç: üniversite listesi (ad → kimlik) ve arama (üniversite kimliğiyle
-süzülür). Üniversite başına tek istek; sonuçlar 30 gün saklanır. yok.gov.tr hız sınırından geçer.
+süzülür). Üniversite başına tek istek; sonuçlar Yenile'ye basılana kadar saklanır. yok.gov.tr hız sınırından geçer.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import time
 
 import httpx
 
+from . import shared_cache
 from .config import KEEP, ROOT, USER_AGENT
 from .text import clean, fold
 from .yok_rate import HOOKS
@@ -31,8 +32,12 @@ def _client() -> httpx.AsyncClient:
 
 
 def _load(name: str, ttl: float = TTL, stale: bool = False):
+    """Kayıt: yerel dosya, yoksa ortak depodaki (akademik-iz-data) tek dosya; ikisi de yoksa None → canlı kaynak."""
     try:
-        saved = json.loads((DIR / f"{name}.json").read_text(encoding="utf-8"))
+        path = DIR / f"{name}.json"
+        if not shared_cache.local(path):
+            return None
+        saved = json.loads(path.read_text(encoding="utf-8"))
         if stale or time.time() - saved["ts"] < ttl:
             return saved["data"]
     except (OSError, ValueError, KeyError):
@@ -44,6 +49,7 @@ def _save(name: str, data) -> None:
     try:
         DIR.mkdir(parents=True, exist_ok=True)
         (DIR / f"{name}.json").write_text(json.dumps({"ts": time.time(), "data": data}, ensure_ascii=False), encoding="utf-8")
+        shared_cache.wrote(DIR / f"{name}.json")
     except OSError:
         pass
 
@@ -113,7 +119,7 @@ async def programs(university: str, refresh: bool = False) -> dict | None:
     key = re.sub(r"[^a-z0-9]+", "-", _name_key(university)).strip("-")
     if not key:
         return None
-    cached = None if refresh else _load(f"programs-{key}")
+    cached = _load(f"programs-{key}") if not refresh or shared_cache.recent(DIR / f"programs-{key}.json") else None
     if cached is not None and cached.get("v") == VERSION:
         return cached
     try:

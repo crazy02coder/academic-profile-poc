@@ -19,6 +19,7 @@ import uuid
 from collections import Counter
 from urllib.parse import parse_qs, urlparse
 
+from . import shared_cache
 from .config import ROOT
 from .text import doi_key, fold, title_key
 
@@ -250,6 +251,7 @@ def _persist(job: dict) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, CACHE_DIR / f"{_unit_key(job['unit'])}.json")
+        shared_cache.wrote(CACHE_DIR / f"{_unit_key(job['unit'])}.json")
     except (OSError, TypeError, ValueError) as exc:
         # Cache failure must not discard already collected publications or expose
         # filesystem paths/source response bodies in the API error message.
@@ -319,6 +321,7 @@ def cached_unit(unit: str) -> dict | None:
         return snapshot(jid)
     path = CACHE_DIR / f'{key}.json'
     try:
+        shared_cache.local(path)
         data = json.loads(path.read_text(encoding='utf-8'))
     except FileNotFoundError:
         return None

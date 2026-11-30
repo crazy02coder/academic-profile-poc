@@ -18,7 +18,6 @@ log = logging.getLogger(__name__)
 MAX_NUMBERS, MAX_GROUPS = 5, 3
 _DEFAULT = {"only_changes": True, "daily": False, "last_daily": 0.0, "to_self": True, "numbers": [], "groups": [], "app_url": ""}
 TITLES = ("Prof. Dr.", "Doç. Dr.", "Dr. Öğr. Üyesi", "Dr.", "Öğr. Gör.", "Arş. Gör.", "Arş. Gör. Dr.")
-_STATUS = {"ok": "sorunsuz", "changed": "biçim değişti", "broken": "boş alan var", "unknown": "henüz kontrol edilmedi"}
 
 
 def normalize_phone(raw: str) -> str:

@@ -19,6 +19,7 @@ import time
 import httpx
 
 from . import yokdir
+from . import shared_cache
 from .config import ROOT
 from .text import fold, lower_tr, name_score, name_tokens, strip_titles
 
@@ -320,7 +321,7 @@ async def description(numbers: list[str]) -> dict:
         if not m:
             continue
         path = TEXT_DIR / f"{pub}.json"
-        if path.exists():
+        if shared_cache.local(path):
             return json.loads(path.read_text())
         async with _client() as client:
             r = await client.get(f"{OPS}/rest-services/published-data/publication/docdb/{'.'.join(m.groups())}/description",
@@ -336,6 +337,7 @@ async def description(numbers: list[str]) -> dict:
                "source": pub}
         TEXT_DIR.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(out, ensure_ascii=False))
+        shared_cache.wrote(path)
         return out
     return {"text": "", "lang": "", "source": ""}
 
@@ -360,7 +362,7 @@ async def document(numbers: list[str]) -> dict:
             if not parts:
                 continue
             path = TEXT_DIR / f"{pub}.doc.json"
-            if path.exists():
+            if shared_cache.local(path):
                 info = json.loads(path.read_text())
             else:
                 r = await client.get(f"{OPS}/rest-services/published-data/publication/docdb/{'.'.join(parts)}/images",
@@ -378,6 +380,7 @@ async def document(numbers: list[str]) -> dict:
                 info = {"source": pub, "pages": pages}
                 TEXT_DIR.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps(info))
+                shared_cache.wrote(path)
             if info["pages"]:
                 return info
     return {"source": "", "pages": 0}

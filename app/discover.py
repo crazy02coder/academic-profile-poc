@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urldefrag, urljoin, urlparse
 
 from . import navigator, rea, recipes
-from .config import CRAWL_CONCURRENCY, CRAWL_MAX_DEPTH, CRAWL_MAX_PAGES
+from .config import CRAWL_MAX_DEPTH, CRAWL_MAX_PAGES
 from .net import Page, fetch_smart, fetch_static, parse, wall_reason
 from .text import clean, detect_title, fold, lower_tr, name_in_text, name_tokens, strip_titles
 

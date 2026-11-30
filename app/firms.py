@@ -17,7 +17,7 @@ from collections import Counter
 import httpx
 
 from . import history as history_store
-from . import industry, patents, trsources
+from . import industry, patents, shared_cache, trsources
 from .config import KEEP, OPENALEX_PARAMS, ROOT, USER_AGENT
 from .text import clean, fold, name_tokens, word_match
 
@@ -411,6 +411,7 @@ _FILE_CACHE: dict[str, tuple[int, dict]] = {}
 
 def _cached(fid: str, kind: str = "") -> dict | None:
     path = _path(fid, kind)
+    shared_cache.local(path)
     try:
         stamp = path.stat().st_mtime_ns
         key = str(path)
@@ -462,7 +463,7 @@ async def _build_firm_detail(fid: str, refresh: bool = False) -> dict | None:
     if not g:
         return None
     local = (await asyncio.to_thread(_profile_links)).get(g["name"], [])
-    cached = None if refresh else _cached(fid)
+    cached = _cached(fid) if not refresh or shared_cache.recent(_path(fid)) else None
     if cached:
         rows, errors, ts = cached["rows"], cached["errors"], cached["ts"]
         ardeb = cached["ardeb"]
@@ -492,6 +493,7 @@ async def _build_firm_detail(fid: str, refresh: bool = False) -> dict | None:
             temporary.write_text(json.dumps({"v": CACHE_V, "ts": ts, "rows": rows, "errors": errors, "ardeb": ardeb,
                                              "academic_count": count}, ensure_ascii=False))
             temporary.replace(target)
+            shared_cache.wrote(target)
     academics = await asyncio.to_thread(_merge, rows, local)
     by_source: dict[str, int] = {}
     for p in academics:
@@ -507,13 +509,14 @@ async def firm_teydeb(fid: str, refresh: bool = False) -> dict | None:
     g = _groups().get(fid)
     if not g:
         return None
-    cached = None if refresh else _cached(fid, "teydeb")
+    cached = _cached(fid, "teydeb") if not refresh or shared_cache.recent(_path(fid, "teydeb")) else None
     if cached:
         return {"projects": cached["projects"], "error": ""}
     projects, error = await _teydeb(g)
     if not error:
         FIRMS_DIR.mkdir(parents=True, exist_ok=True)
         _path(fid, "teydeb").write_text(json.dumps({"v": CACHE_V, "ts": time.time(), "projects": projects}, ensure_ascii=False))
+        shared_cache.wrote(_path(fid, "teydeb"))
     return {"projects": projects, "error": error}
 
 
@@ -571,13 +574,14 @@ async def firm_cordis(fid: str, refresh: bool = False) -> dict | None:
     g = _groups().get(fid)
     if not g:
         return None
-    cached = None if refresh else _cached(fid, "cordis")
+    cached = _cached(fid, "cordis") if not refresh or shared_cache.recent(_path(fid, "cordis")) else None
     if cached:
         return {"projects": cached["projects"], "error": ""}
     projects, error = await _cordis(g)
     if not error:
         FIRMS_DIR.mkdir(parents=True, exist_ok=True)
         _path(fid, "cordis").write_text(json.dumps({"v": CACHE_V, "ts": time.time(), "projects": projects}, ensure_ascii=False))
+        shared_cache.wrote(_path(fid, "cordis"))
     return {"projects": projects, "error": error}
 
 
@@ -587,7 +591,7 @@ async def firm_web_projects(fid: str, refresh: bool = False) -> dict | None:
     g = _groups().get(fid)
     if not g:
         return None
-    cached = None if refresh else _cached(fid, "web")
+    cached = _cached(fid, "web") if not refresh or shared_cache.recent(_path(fid, "web")) else None
     if cached:
         return {"items": cached["items"], "error": ""}
     found = await asyncio.gather(web_results(f"{g['name']} projeleri", None, 8), web_results(f"{g['name']} Ar-Ge projesi geliştirdi", None, 6),
@@ -603,6 +607,7 @@ async def firm_web_projects(fid: str, refresh: bool = False) -> dict | None:
     if items:
         FIRMS_DIR.mkdir(parents=True, exist_ok=True)
         _path(fid, "web").write_text(json.dumps({"v": CACHE_V, "ts": time.time(), "items": items[:12]}, ensure_ascii=False))
+        shared_cache.wrote(_path(fid, "web"))
     return {"items": items[:12], "error": ""}
 
 
@@ -613,7 +618,7 @@ async def firm_patents(fid: str, refresh: bool = False) -> dict | None:
         return None
     if not patents.enabled():
         return {"enabled": False, "items": [], "total": 0, "error": ""}
-    cached = None if refresh else _cached(fid, "patents")
+    cached = _cached(fid, "patents") if not refresh or shared_cache.recent(_path(fid, "patents")) else None
     if cached and cached.get("pv") == patents.VERSION:
         return {"enabled": True, "items": cached["items"], "total": cached["total"], "error": ""}
     detail = _cached(fid) or {}
@@ -626,62 +631,20 @@ async def firm_patents(fid: str, refresh: bool = False) -> dict | None:
         return {"enabled": True, "items": [], "total": 0, "error": f"EPO'ya ulaşılamadı ({type(exc).__name__})"}
     FIRMS_DIR.mkdir(parents=True, exist_ok=True)
     _path(fid, "patents").write_text(json.dumps({"v": CACHE_V, "pv": patents.VERSION, "ts": time.time(), **d}, ensure_ascii=False))
+    shared_cache.wrote(_path(fid, "patents"))
     return {"enabled": True, **d, "error": ""}
-
-
-# ------------------------------------------------------------------ TÜBİTAK proje araması (Firmalar → TÜBİTAK)
-def _firm_ref(g: dict | None) -> dict | None:
-    return {"id": _fid(g["key"]), "name": g["name"]} if g else None
-
-
-async def tubitak_ardeb(q: str) -> dict:
-    """Konu/anahtar kelimeyle ARDEB projeleri: ekip (akademisyenler) ve özette iş birliğiyle geçen resmi Ar-Ge firmaları."""
-    async with trsources._client() as client:
-        hits = await trsources.trdizin_search(client, q, 60, doc_type="PROJECT")
-    out = []
-    for s in hits:
-        abstracts = s.get("abstracts") or []
-        text = " ".join(f"{x.get('title') or ''}. {x.get('abstract') or ''}" for x in abstracts)
-        out.append({
-            "title": clean(next((x.get("title") for x in abstracts if x.get("title")), "")),
-            "year": s.get("publicationYear"), "group": s.get("projectGroup") or "", "number": s.get("projectnumber") or "",
-            "url": f"{trsources.TRDIZIN_PAGE}{s.get('id')}",
-            "team": [{"name": clean(a.get("name") or ""), "role": trsources.PROJECT_ROLES[a.get("duty")]}
-                     for a in sorted(s.get("authors") or [], key=lambda a: a.get("order") or 0)
-                     if a.get("duty") in trsources.PROJECT_ROLES and a.get("name")],
-            "firms": [_firm_ref(g) | {"quote": sent} for g, sent in industry.mentions(text)]})
-    out.sort(key=lambda x: (not x["firms"], -(x["year"] or 0)))
-    return {"projects": out}
-
-
-async def tubitak_teydeb(q: str) -> dict:
-    """Konu/anahtar kelimeyle TEYDEB (sanayi) projeleri; yürüten kuruluş resmi listede ise firma sayfasına bağlanır."""
-    try:
-        by_kw, by_title = await asyncio.gather(trsources.teydeb_projects(pages=2, anahtarKelimeler=q),
-                                               trsources.teydeb_projects(pages=2, projeAdi=q))
-    except httpx.HTTPError as exc:
-        return {"projects": [], "error": f"TÜBİTAK TEYDEB: {type(exc).__name__}"}
-    seen, out = set(), []
-    for r in by_kw + by_title:
-        key = (r.get("title"), r.get("firm"))
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(r | {"official": _firm_ref(industry.match(r.get("firm") or ""))})
-    return {"projects": sorted(out, key=lambda r: -(r["year"] or 0)), "error": ""}
 
 
 # ------------------------------------------------------------------ üniversitenin AB projeleri (CORDIS)
 async def university_cordis(uid: str, name: str, refresh: bool = False) -> dict:
     """Üniversitenin katılımcı ya da koordinatör olduğu AB projeleri (Horizon, FP7…). Kayıt yalnız katılımcı kuruluşlardan
-    birinin adı üniversitenin adıyla eşleşiyorsa alınır. 30 gün saklanır."""
+    birinin adı üniversitenin adıyla eşleşiyorsa alınır. Yenile'ye kadar saklanır."""
     path = ROOT / "data" / "cordis-uni" / f"{uid}.json"
-    if not refresh:
+    if (not refresh or await asyncio.to_thread(shared_cache.recent, path)) and await asyncio.to_thread(shared_cache.local, path):  # yerel, yoksa ortak depo; tazelemek için Yenile
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
-            if time.time() - saved.get("ts", 0) < 30 * 86400:
-                return saved["data"]
-        except (OSError, ValueError, KeyError):
+            return {**saved["data"], "checked_at": saved.get("ts")}
+        except (OSError, ValueError, KeyError, TypeError):
             pass
     want = fold(name)
     hits: dict[str, dict] = {}
@@ -715,5 +678,7 @@ async def university_cordis(uid: str, name: str, refresh: bool = False) -> dict:
                     "url": f"https://cordis.europa.eu/project/id/{pid}"})
     data = {"projects": sorted(out, key=lambda x: x["start"], reverse=True), "error": "", "fetched": time.strftime("%Y-%m-%d")}
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"ts": time.time(), "data": data}, ensure_ascii=False), encoding="utf-8")
-    return data
+    stamp = time.time()
+    path.write_text(json.dumps({"ts": stamp, "data": data}, ensure_ascii=False), encoding="utf-8")
+    shared_cache.wrote(path)
+    return {**data, "checked_at": stamp}

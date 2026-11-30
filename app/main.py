@@ -28,7 +28,7 @@ from .paper import detail as paper_detail
 import os
 from urllib.parse import unquote, urlparse, urlsplit
 
-from .config import ROOT, chromium_executable, redact
+from .config import ROOT, RUNS_DIR, chromium_executable, redact
 from .text import detect_title, fold, word_match
 from .dedup import resolve
 from .discover import Profile, llm_enrich, locate, registrable
@@ -228,51 +228,6 @@ async def _site_photo_later(job_id: str) -> None:
         pass
     finally:
         _PHOTO_TASKS.pop(job_id, None)
-
-
-_TEZ_TASKS: dict[str, asyncio.Task] = {}
-
-
-def _spawn_tez_details(job_id: str) -> None:
-    """Tez özetleri profil sonucundan sonra, öncelik almadan (arka plan hızında) çekilir; kayıt sonra güncellenir."""
-    if job_id in _TEZ_TASKS and not _TEZ_TASKS[job_id].done():
-        return
-    _TEZ_TASKS[job_id] = asyncio.create_task(_tez_details_later(job_id))
-
-
-async def _tez_details_later(job_id: str) -> None:
-    from .yok_rate import URGENT
-    token = URGENT.set(False)
-    try:
-        result = history_store.load_result(job_id) or {}
-        tez = ((result.get("profile") or {}).get("yok") or {}).get("tez_merkezi") or {}
-        if not tez.get("details_pending"):
-            return
-        name = (result.get("profile") or {}).get("name") or ""
-        cards = await trsources.tez_details((tez.get("own") or []) + (tez.get("advised") or []), name)
-        # Bu arada kayıt yenilenmiş olabilir: en güncelini okuyup yalnız tez kısmını yaz
-        result = history_store.load_result(job_id) or result
-        yok = (result.get("profile") or {}).get("yok") or {}
-        if not (yok.get("tez_merkezi") or {}).get("details_pending"):
-            return
-        own = [c for c in cards if c.get("own")]
-        yok["tez_merkezi"] = {"own": own, "advised": [c for c in cards if not c.get("own")]}
-        abstracts = {c.get("no"): c.get("abstract_tr") or c.get("abstract_en") or "" for c in own}
-        for pub in result.get("publications") or []:
-            for src in pub.get("sources") or [pub]:
-                if isinstance(src, dict) and src.get("source") == "tez" and not src.get("abstract"):
-                    src["abstract"] = abstracts.get(src.get("source_id"), "")
-            if not pub.get("abstract") and pub.get("source") == "tez":
-                pub["abstract"] = abstracts.get(pub.get("source_id"), "")
-        history_store.save_result(job_id, result)
-        if job_id in JOBS:
-            JOBS[job_id]["result"] = result
-        KB_CACHE.pop(job_id, None)
-    except Exception:  # noqa: BLE001 — arka plan işi; profil zaten hazır
-        pass
-    finally:
-        URGENT.reset(token)
-        _TEZ_TASKS.pop(job_id, None)
 
 
 async def pipeline(job: dict, data: JobIn):
@@ -731,7 +686,42 @@ async def create_job(data: JobIn):
         raise HTTPException(422, "Geçersiz YÖK bağlantısı.")
     if not data.url and not data.yok_url:
         raise HTTPException(422, "Önce akademisyeni arayıp seçin ya da kurum sitesi bağlantısı girin.")
+    if saved := await asyncio.to_thread(_saved_profile, data):
+        return _ready(data, saved)  # kayıtlı kişi: ağa çıkmadan kayıt açılır; tazelemek için profildeki Yenile
     return _start(data)
+
+
+def _saved_profile(data: JobIn) -> dict | None:
+    """Aynı YÖK profilinin (yoksa aynı kurum sayfasının) tam kaydı; tam profil istenirken yalnız yayınları taranmış (light) kayıt sayılmaz."""
+    keys = {k.rstrip("/") for k in (data.yok_url, data.url) if k}
+    for chat in history_store.list_all():
+        result = history_store.load_result(chat["job_id"])
+        if not result or (result.get("light") and not data.light):
+            continue
+        prof, inp = result.get("profile") or {}, result.get("input") or {}
+        mine = {str(k).rstrip("/") for k in ((prof.get("links") or {}).get("yok"), inp.get("yok_url"), inp.get("url"), prof.get("source_url")) if k}
+        if keys & mine:
+            return result
+    # Bu bilgisayarda yok: ortak depoda (başka bilgisayarda çıkarılmış) varsa yerel kayıt olarak alınır
+    result = history_store.shared_profile([data.yok_url, data.url], light_ok=data.light)
+    if not result:
+        return None
+    jid = uuid.uuid4().hex[:12]
+    result["job_id"] = jid
+    result["chat_id"] = history_store.create(jid, result)["id"]
+    history_store.save_result(jid, result, share=False)
+    return result
+
+
+def _ready(data: JobIn, result: dict) -> dict:
+    """Kayıttan hemen biten iş: arayüz normal akıştaki gibi sonucu alır."""
+    jid = uuid.uuid4().hex[:12]
+    job = {"id": jid, "events": [], "done": True, "started": time.time(), "result": result, "refresh": None,
+           "input": data.model_dump(), "wos": False, "expects_wos": False}
+    JOBS[jid] = job
+    _emit(job, {"type": "log", "step": "verify", "status": "done", "message": "Bu akademisyenin kaydı var; kayıttan açıldı. Tazelemek için profildeki Yenile."})
+    _emit(job, {"type": "result", "data": result})
+    return {"id": jid, "steps": STEPS}
 
 
 @app.post("/api/jobs/{jid}/refresh", status_code=202)
@@ -762,6 +752,15 @@ async def refresh_job(jid: str, body: RefreshIn | None = None, *, wos: bool = Tr
         raise HTTPException(422, "Bu kayıtta başlangıç bağlantısı yok; akademisyeni yeniden arayın.")
     data = JobIn(url=url, name=inp.get("name") or prof.get("name") or prof.get("query_name") or "", yok_url=yok_url,
                  university=inp.get("university") or "", department=inp.get("department") or "", email=inp.get("email") or "")
+    if newer := await asyncio.to_thread(history_store.recent_profile, old):
+        # Başka bilgisayar bu profili son 7 günde tazelemiş ve git'teki daha yeni: kaynaklara gitmeden o alınır
+        newer["job_id"] = jid
+        newer["chat_id"] = history_store.refresh(old.get("chat_id") or "", jid, newer)["id"]
+        history_store.save_result(jid, newer, share=False)
+        if jid in JOBS:
+            JOBS[jid]["result"] = newer
+        KB_CACHE.pop(jid, None)
+        return _ready(data, newer)
     return _start(data, {"job_id": jid, "chat_id": old.get("chat_id")}, options, wos=wos)
 
 
@@ -1288,30 +1287,10 @@ async def follows_add(body: FollowIn):
     return {"ok": True, "key": entry["key"], "known": len(entry["known"]), "follows": pubwatch.public()}
 
 
-@app.post("/api/follows/test")
-async def follows_add_test():
-    """Canlı test akademisyenini (Bahadır Arslan · Hogwarts) takibe ekler."""
-    from . import pubwatch, test_source
-    p = test_source.TEST_PERSON
-    try:
-        entry = await pubwatch.follow(p["name"], p["author_id"], p["orcid"], "test", "", p["institution"])
-    except RuntimeError as exc:
-        raise HTTPException(422, str(exc)) from None
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(502, f"Test API'sine ulaşılamadı ({type(exc).__name__}). Render uykudaysa bir dakika sonra yeniden deneyin.") from None
-    return {"ok": True, "key": entry["key"], "known": len(entry["known"]), "follows": pubwatch.public()}
-
-
 @app.delete("/api/follows/{key:path}")
 async def follows_remove(key: str):
     from . import pubwatch
     return {"ok": pubwatch.unfollow(key), "follows": pubwatch.public()}
-
-
-@app.post("/api/follows/check")
-async def follows_check():
-    from . import pubwatch
-    return {"report": await pubwatch.check(), "follows": pubwatch.public()}
 
 
 @app.get("/api/whatsapp/status")
@@ -1384,6 +1363,8 @@ async def _remote_data():
     """Hazır veri (GitHub Pages) arka planda indirilir; arayüz istekleri beklemez."""
     from . import remote_data
     remote_data.prefetch()
+    from . import shared_cache
+    shared_cache._tree(wait=0)  # yalnız git'teki dosya adları (veri indirilmez): yerelde olmayan kayıt beklemeden ayırt edilir
 
 
 @app.on_event("startup")
@@ -1420,6 +1401,8 @@ async def _daily_notify():
     from . import notify, pubwatch, whatsapp
     asyncio.create_task(notify.daily_loop())
     asyncio.create_task(pubwatch.loop())  # yayın takibi: test kaynağı dakikada bir, OpenAlex günde bir
+    from . import wa_bot
+    whatsapp.HANDLER = wa_bot.handle  # kendi sohbete yazılan komutlara cevap (yalnız bağlı hesabın kendi sohbeti)
     if whatsapp.paired() and whatsapp.available():
         asyncio.create_task(whatsapp.connect())  # daha önce QR okutulduysa kendiliğinden bağlan
 
@@ -1751,28 +1734,51 @@ def _directory_matches(person: dict, institution: str, profile: dict) -> bool:
     return True
 
 
+_METRIC_CACHE: dict[str, tuple[float, dict]] = {}  # kayıt no → (dosya zamanı, profil özeti)
+
+
+def _metric_summary(jid: str) -> dict | None:
+    """Profilin dizin kartı için özeti (kimlik alanları + yayın sayıları). Sonuç dosyası değişmedikçe yeniden okunmaz:
+    akademisyen listesi her açılışta 165 profil dosyasını baştan okumasın."""
+    job = JOBS.get(jid)
+    if job and job.get("result"):
+        stamp = job["started"]
+    else:
+        try:
+            stamp = (RUNS_DIR / f"{history_store._safe(jid)}.json").stat().st_mtime
+        except (OSError, ValueError):
+            return None
+    held = _METRIC_CACHE.get(jid)
+    if held and held[0] == stamp:
+        return held[1]
+    result = _result_for(jid)
+    if not result:
+        return None
+    papers = result.get("publications") or []
+    citations = [p["citations"] for p in papers if isinstance(p.get("citations"), int)]
+    prof = result.get("profile") or {}
+    summary = {"profile": {k: prof.get(k) for k in ("name", "institution", "department", "links", "orcid", "source_url", "yok")
+                           if k != "yok"} | {"yok": {k: v for k, v in (prof.get("yok") or {}).items() if k != "photo"}},
+               "job_id": result.get("job_id") or jid,
+               "counts": {"publication_count": len(papers),
+                          "article_count": sum(publication_status.kind(p) in {"Makale", "Derleme"} for p in papers),
+                          "citations": sum(citations) if citations or not papers else None,
+                          "sources": sorted({s for p in papers for s in p.get("sources") or [p.get("source")] if s})}}
+    _METRIC_CACHE[jid] = (stamp, summary)
+    return summary
+
+
 def _staff_metrics(people: list[dict], institution: str = "") -> list[dict]:
-    """Use saved profile counts; an uncollected profile has null counts, not zero."""
-    known = []
-    for chat in history_store.list_all():
-        result = _result_for(chat["job_id"])
-        if result:
-            known.append((chat, result))
+    """Kayıtlı profil sayıları; profili çıkarılmamış kişide sayılar boş (sıfır değil)."""
+    known = [(chat, s) for chat in history_store.list_all() if (s := _metric_summary(chat["job_id"]))]
     rows = []
     for person in people:
         row = {**person, "publication_count": None, "article_count": None, "citations": None,
                "sources": [], "state": "pending"}
-        matches = [(c, r) for c, r in known if _directory_matches(person, institution, r["profile"])]
-        match = matches[0] if len(matches) == 1 else None
-        if match:
-            chat, result = match
-            papers = result.get("publications") or []
-            citations = [p["citations"] for p in papers if isinstance(p.get("citations"), int)]
-            row.update(publication_count=len(papers),
-                       article_count=sum(publication_status.kind(p) in {"Makale", "Derleme"} for p in papers),
-                       citations=sum(citations) if citations or not papers else None,
-                       sources=sorted({s for p in papers for s in p.get("sources") or [p.get("source")] if s}),
-                       chat_id=chat["id"], job_id=result["job_id"], state="done")
+        matches = [(c, s) for c, s in known if _directory_matches(person, institution, s["profile"])]
+        if len(matches) == 1:
+            chat, summary = matches[0]
+            row.update(summary["counts"], chat_id=chat["id"], job_id=summary["job_id"], state="done")
         rows.append(row)
     return rows
 
@@ -2012,6 +2018,19 @@ async def firm_patents(fid: str, refresh: bool = False):
     return d
 
 
+@app.get("/api/firms/{fid}/jobs")
+async def firm_jobs_route(fid: str, refresh: bool = False):
+    """Firmanın açık ilanları (staj, tam zamanlı, burs…): Savunma Kariyer ve firmanın ilan sistemi."""
+    if not re.fullmatch(r"[a-z0-9-]{1,80}", fid):
+        raise HTTPException(422, "Geçersiz firma kimliği.")
+    from . import firm_jobs
+    info = await firm_facts.facts(fid)
+    if not info:
+        raise HTTPException(404, "Firma resmi listede bulunamadı.")
+    website = (info.get("identity") or {}).get("website", "")
+    return await firm_jobs.firm_jobs(fid, info["local"]["name"], website, refresh)
+
+
 @app.get("/api/patents/description")
 async def patent_description(n: list[str] = Query(default=[])):
     """Bir patent ailesinin açıklama metni (EP/WO tam metni); yayın numaraları: "WO2017030512 A1"."""
@@ -2157,20 +2176,6 @@ async def tez_detail(kayitno: str = Query(max_length=80), tezno: str = Query(max
 _TEZ_DETAIL: dict = {}
 
 
-@app.get("/api/tubitak/ardeb")
-async def tubitak_ardeb(q: str = ""):
-    if len(q.strip()) < 3:
-        raise HTTPException(422, "En az 3 karakter yazın.")
-    return await firms.tubitak_ardeb(q.strip()[:120])
-
-
-@app.get("/api/tubitak/teydeb")
-async def tubitak_teydeb(q: str = ""):
-    if len(q.strip()) < 3:
-        raise HTTPException(422, "En az 3 karakter yazın.")
-    return await firms.tubitak_teydeb(q.strip()[:120])
-
-
 @app.get("/api/topics/trending")
 async def topics_trending(cat: str = ""):
     """Türkiye gündemi: son 12 ayda en hızlı büyüyen konular (OpenAlex). cat verilirse o alanın gündemi."""
@@ -2213,18 +2218,6 @@ async def reading_shelf(cat: str):
     if not d:
         raise HTTPException(404, "Raf bulunamadı.")
     return d
-
-
-@app.get("/api/paper/brief")
-async def paper_brief(doi: str = ""):
-    """Kütüphane okuma sayfası: özet ve yazar–kurum listesi (Türk üniversiteleri eşlenmiş)."""
-    if not doi or len(doi) > 300:
-        raise HTTPException(422, "DOI gerekli.")
-    try:
-        abstract, items = await asyncio.gather(reading.abstract_of(doi), reading.authorships(doi))
-    except httpx.HTTPError as exc:
-        raise HTTPException(502, f"OpenAlex'e ulaşılamadı ({type(exc).__name__}).") from None
-    return {"abstract": abstract, "items": items}
 
 
 @app.get("/api/paper/authors")
@@ -2281,12 +2274,12 @@ _FEATURED = {name: order for order, names in enumerate([
 
 
 @app.get("/api/universities/{uid}")
-async def university(uid: str):
+async def university(uid: str, refresh: bool = False):
     """Üniversitenin fakülteleri (YÖK kurum dizini; kurum sitesi bağlantısı gerekmez)."""
     if not re.fullmatch(r"[a-z0-9-]{1,120}", uid):
         raise HTTPException(422, "Geçersiz üniversite.")
     try:
-        d = await yokdir.university_detail(uid)
+        d = await yokdir.university_detail(uid, refresh)
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"YÖK'e ulaşılamadı ({type(exc).__name__}).") from None
     if not d:
@@ -2539,7 +2532,7 @@ async def university_extra(uid: str, refresh: bool = False):
 
 @app.get("/api/universities/{uid}/projects")
 async def university_projects(uid: str, refresh: bool = False):
-    """Üniversitenin AB projeleri (CORDIS): katılımcı ya da koordinatör olduğu kayıtlar; 30 gün saklanır."""
+    """Üniversitenin AB projeleri (CORDIS): katılımcı ya da koordinatör olduğu kayıtlar; Yenile'ye kadar saklanır."""
     uni = await yokdir._university(uid) if re.fullmatch(r"[a-z0-9-]{1,120}", uid) else None
     if not uni:
         raise HTTPException(404, "Üniversite bulunamadı.")
@@ -2548,18 +2541,19 @@ async def university_projects(uid: str, refresh: bool = False):
 
 @app.get("/api/universities/{uid}/patents")
 async def university_patents(uid: str, refresh: bool = False):
-    """Üniversitenin başvuru sahibi olduğu patentler (EPO Open Patent Services); 30 gün saklanır."""
+    """Üniversitenin başvuru sahibi olduğu patentler (EPO Open Patent Services); Yenile'ye kadar saklanır."""
     from . import patents
     if not re.fullmatch(r"[a-z0-9-]{1,120}", uid):
         raise HTTPException(422, "Geçersiz istek.")
     if not patents.enabled():
         return {"enabled": False, "items": [], "total": 0, "error": ""}
     path = ROOT / "data" / "patents" / f"uni-{uid}.json"
-    if not refresh:
+    from . import shared_cache
+    if (not refresh or await asyncio.to_thread(shared_cache.recent, path)) and await asyncio.to_thread(shared_cache.local, path):  # yerel, yoksa ortak depo; tazelemek için Yenile
         try:
             saved = json.loads(path.read_text())
-            if time.time() - saved.get("ts", 0) < 30 * 24 * 3600 and saved.get("pv") == patents.VERSION:
-                return {"enabled": True, "items": saved["items"], "total": saved["total"], "error": ""}
+            if saved.get("pv") == patents.VERSION and "items" in saved:
+                return {"enabled": True, "items": saved["items"], "total": saved["total"], "error": "", "checked_at": saved.get("ts")}
         except (OSError, ValueError):
             pass
     uni = await yokdir._university(uid)
@@ -2572,17 +2566,19 @@ async def university_patents(uid: str, refresh: bool = False):
     except httpx.HTTPError as exc:
         return {"enabled": True, "items": [], "total": 0, "error": f"EPO'ya ulaşılamadı ({type(exc).__name__})"}
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"ts": time.time(), "pv": patents.VERSION, **d}, ensure_ascii=False))
-    return {"enabled": True, **d, "error": ""}
+    stamp = time.time()
+    path.write_text(json.dumps({"ts": stamp, "pv": patents.VERSION, **d}, ensure_ascii=False))
+    shared_cache.wrote(path)
+    return {"enabled": True, **d, "error": "", "checked_at": stamp}
 
 
 @app.get("/api/universities/{uid}/faculty")
-async def university_faculty(uid: str, name: str = "", metrics: bool = True):
+async def university_faculty(uid: str, name: str = "", metrics: bool = True, refresh: bool = False):
     """Fakülte kadrosu ve bölümleri (kişilerin YÖK kurum yolundan). İlk açılış birkaç saniye, sonra önbellekten."""
     if not re.fullmatch(r"[a-z0-9-]{1,120}", uid) or not name:
         raise HTTPException(422, "Geçersiz istek.")
     try:
-        d = await _directory_call(yokdir.faculty_detail(uid, name[:200]))
+        d = await _directory_call(yokdir.faculty_detail(uid, name[:200], refresh=refresh))
     except HTTPException:
         d = None
     if not d or not d["people"]:
@@ -2599,7 +2595,7 @@ async def university_faculty(uid: str, name: str = "", metrics: bool = True):
 @app.get("/api/universities/{uid}/atlas")
 async def university_atlas(uid: str, refresh: bool = False):
     """Aday bakışı: üniversitenin programları YÖK Atlas'tan (taban puan, başarı sırası, kontenjan, puan türü, dil,
-    burs). Üniversite başına tek istek, 30 gün saklanır. Atlas'ta yoksa ya da ulaşılamazsa boş liste (hata değil)."""
+    burs). Üniversite başına tek istek, Yenile'ye kadar saklanır. Atlas'ta yoksa ya da ulaşılamazsa boş liste (hata değil)."""
     if not re.fullmatch(r"[a-z0-9-]{1,120}", uid):
         raise HTTPException(422, "Geçersiz istek.")
     uni = await yokdir._university(uid)

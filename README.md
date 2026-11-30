@@ -344,7 +344,7 @@ Firma listesi, Sanayi ve Teknoloji Bakanlığı'nın Ar-Ge ve Tasarım Merkezi l
 | **Firma → akademisyen** | OpenAlex ve TR Dizin ortak yayınları, özetinde firma geçen TÜBİTAK ARDEB projelerinin ekipleri, çıkarılmış profillerdeki iş birlikleri |
 | **Firma → proje** | TÜBİTAK ARDEB ve tamamlanmış TEYDEB projeleri (PRODİS, Açık Bilim) |
 
-Firma sonuçları 7 gün saklanır; OpenAlex kotası dolduğunda eksik sonuç saklanmaz. Konuya göre TÜBİTAK araması şimdilik yalnız API'de (`/api/tubitak/ardeb?q=`, `/api/tubitak/teydeb?q=`), arayüzde düğmesi yok.
+Firma sonuçları Yenile'ye kadar saklanır (yerel → git → kaynak); OpenAlex kotası dolduğunda eksik sonuç saklanmaz.
 
 **Sınır:** Sonuç eksik olabilir ama her satır kanıta dayanır. Gizli sözleşmeler ve yayına dönüşmeyen işler görünmez.
 

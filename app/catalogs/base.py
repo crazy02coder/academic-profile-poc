@@ -5,6 +5,8 @@ Buradaki yardımcılar: istek katmanı (Http), ders kaydı ve ders içeriği bi�
 """
 from __future__ import annotations
 
+import contextvars
+
 import asyncio
 import hashlib
 import json
@@ -186,6 +188,10 @@ def period(semester=None, *, year=None, term=None, elective: bool = False) -> st
     return f"{int(n)}. dönem" if n and 1 <= n <= 14 else ""
 
 
+# Okuma sürerken oluşan ders kayıtlarını dinleyen işlev (öğrenci görünümü: dersler geldikçe ekrana konur).
+EMIT: contextvars.ContextVar = contextvars.ContextVar("catalog_emit", default=None)
+
+
 def course(code: str, name: str, period: str = "", *, ects=None, credit=None, kind: str = "", url: str = "",
            source: str = "", **content) -> dict:
     """Ders kaydı (öğrenci görünümünün "course_catalog" satırı).
@@ -204,6 +210,11 @@ def course(code: str, name: str, period: str = "", *, ects=None, credit=None, ki
     if number(ects) is not None:
         item["ects"] = number(ects)
     item.update({key: value for key, value in content.items() if value})
+    if (emit := EMIT.get()) is not None and item["title"]:
+        try:
+            emit(item)
+        except Exception:  # noqa: BLE001 — ara gösterim yardımcıdır, okumayı durdurmaz
+            pass
     return item
 
 

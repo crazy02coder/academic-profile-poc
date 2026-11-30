@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 from collections import Counter
 from typing import AsyncIterator
 
@@ -142,7 +141,6 @@ class Knowledge:
         return "\n".join(lines)
 
 
-
 async def answer(kb: Knowledge, question: str, history: list[dict], llm, meta: dict, on_stage=None) -> AsyncIterator[str]:
     """Her soru doğrudan Gemini'ye (Google aramasıyla) gider; profilin kayıtlı verisi gönderilmez (bkz. gemini_ask)."""
     from . import gemini_ask
@@ -162,22 +160,3 @@ async def answer(kb: Knowledge, question: str, history: list[dict], llm, meta: d
         yield "\n\n**Kaynaklar:** " + " · ".join(f"[{x['title']}]({x['url']})" for x in got["sources"])
 
 
-def _mock_answer(kb: Knowledge, question: str) -> list[str]:
-    prof, papers = kb.prof, kb.papers
-    q = fold(question)
-    if re.search(r"h ?ind(ex|eks)", q):
-        return ["h-index: " + kb._h_index_line().split(": ", 1)[1] + "."]
-    if re.search(r"kac|sayi|how many|toplam", q):
-        years = Counter(p["year"] for p in papers if p["year"])
-        return [f"{prof['name']} için {len(papers)} benzersiz yayın bulundu. Yıllara göre: "
-                + ", ".join(f"{y}: {c}" for y, c in sorted(years.items())) + "."]
-    if re.search(r"atif|cited|citation|etkili", q):
-        top = sorted([p for p in papers if p.get("citations")], key=lambda p: -p["citations"])[:5]
-        return ["En çok atıf alan yayınlar:\n" + "\n".join(f"- {p['title']} — {p['citations']} atıf [{p['id']}]" for p in top)]
-    if re.search(r"son|guncel|latest|recent|yeni", q):
-        return ["En güncel yayınlar:\n" + "\n".join(f"- ({p['year']}) {p['title']} [{p['id']}]" for p in papers[:5])]
-    # Yapay zekâ kapalıyken soru anlaşılamaz: başlığında sorudaki kelimeler geçen yayınlar, yoksa en yeniler.
-    words = {w for w in q.split() if len(w) > 3}
-    hits = [p for p in papers if words & set(fold(p["title"]).split())][:5] or papers[:5]
-    return ["Yapay zekâ kapalı; soruyla ilgili olabilecek yayınlar:\n"
-            + "\n".join(f"- ({p['year'] or '?'}) {p['title']} [{p['id']}]" for p in hits)]

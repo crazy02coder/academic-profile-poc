@@ -17,12 +17,18 @@ log = logging.getLogger(__name__)
 DB = ROOT / ".whatsapp.db"
 
 # state: off (bağlı değil) | connecting | qr (okutulmayı bekliyor) | ready | error
-_state: dict = {"state": "off", "qr": "", "qr_at": 0.0, "phone": "", "error": ""}
+_state: dict = {"state": "off", "qr": "", "qr_at": 0.0, "phone": "", "lid": "", "error": ""}
 _client = None
 _lock = asyncio.Lock()
 
 
 _WHY = {"text": ""}
+# Kendi sohbetine ("Kendine mesaj") yazılan komutlara cevap veren işlev: async (metin) -> None (main.py bağlar).
+# Yalnız bağlı hesabın kendi sohbeti dinlenir; başka kişilerden ya da gruplardan gelen mesajlar okunmaz.
+HANDLER = None
+BOT_MARK = "🎓 "          # botun cevapları bununla başlar; kendi cevabına cevap verilmez
+_SENT: list[str] = []      # botun gönderdiği mesaj kimlikleri (döngü önleme)
+_STARTED = {"at": 0.0}
 
 
 def available() -> bool:
@@ -72,7 +78,7 @@ async def connect() -> dict:
             return status()
         import segno
         from neonize.aioze.client import NewAClient
-        from neonize.events import ConnectedEv, DisconnectedEv, LoggedOutEv, PairStatusEv, TemporaryBanEv
+        from neonize.events import ConnectedEv, DisconnectedEv, LoggedOutEv, MessageEv, PairStatusEv, TemporaryBanEv
         from neonize.proto.waCompanionReg.WAWebProtobufsCompanionReg_pb2 import DeviceProps
 
         client = NewAClient(str(DB), props=DeviceProps(os="Akademik İz", platformType=DeviceProps.DESKTOP))
@@ -87,7 +93,13 @@ async def connect() -> dict:
                 phone = me.JID.User
             except Exception:  # noqa: BLE001
                 log.exception("WhatsApp: kendi numara okunamadı")
-            _set(state="ready", qr="", phone=phone, error="")
+            lid = ""
+            try:
+                lid = me.LID.User  # yeni WhatsApp sürümlerinde kendi sohbet LID ile gelir
+            except Exception:  # noqa: BLE001
+                pass
+            _STARTED["at"] = _STARTED["at"] or time.time()
+            _set(state="ready", qr="", phone=phone, lid=lid, error="")
             log.info("WhatsApp bağlandı")
 
         async def on_pair(_c, ev):
@@ -106,6 +118,24 @@ async def connect() -> dict:
         async def on_ban(_c, ev):
             _set(state="error", error=f"WhatsApp geçici olarak engelledi ({getattr(ev, 'Code', '')}).")
 
+        async def on_message(_c, ev):
+            try:
+                info, src = ev.Info, ev.Info.MessageSource
+                me = {x for x in (_state.get("phone"), _state.get("lid")) if x}
+                if not src.IsFromMe or src.IsGroup or src.Chat.User not in me or info.ID in _SENT:
+                    return
+                ts = info.Timestamp / 1000 if info.Timestamp > 1e11 else info.Timestamp
+                if ts and ts < _STARTED["at"] - 30:  # bağlanırken gelen eski mesajlar cevaplanmaz
+                    return
+                m = ev.Message
+                text = (m.conversation or m.extendedTextMessage.text or "").strip()
+                if not text or text.startswith(BOT_MARK.strip()) or HANDLER is None:
+                    return
+                asyncio.create_task(HANDLER(text))
+            except Exception:  # noqa: BLE001 — tek mesajın hatası bağlantıyı düşürmez
+                log.exception("WhatsApp: mesaj işlenemedi")
+
+        client.event(MessageEv)(on_message)
         client.qr(on_qr)
         client.event(ConnectedEv)(on_connected)
         client.event(PairStatusEv)(on_pair)
@@ -150,11 +180,21 @@ async def send(target: str, text: str) -> None:
         if len(digits) < 10:
             raise RuntimeError("Numara geçersiz.")
         jid = build_jid(digits)
-    await asyncio.wait_for(_client.send_message(jid, text), 30)
+    resp = await asyncio.wait_for(_client.send_message(jid, text), 30)
+    if text.startswith(BOT_MARK):
+        _SENT.append(getattr(resp, "ID", ""))
+        del _SENT[:-200]
 
 
-async def send_self(text: str) -> None:
-    await send("self", text)
+async def reply(text: str) -> None:
+    """Botun kendi sohbete cevabı (uzun metin WhatsApp sınırına göre parçalanır)."""
+    text = text.strip()
+    while text:
+        part, text = text[:3500], text[3500:]
+        if text and "\n" in part:
+            cut = part.rfind("\n")
+            part, text = part[:cut], part[cut + 1:] + text
+        await send("self", BOT_MARK + part)
 
 
 async def groups() -> list[dict]:

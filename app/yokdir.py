@@ -17,17 +17,18 @@ from collections import Counter
 
 import httpx
 
+from . import shared_cache
 from .config import KEEP, ROOT
 from .discover import registrable, tr_title
 from .sources import YOK_TITLES
 from .text import clean, fold, name_score, name_tokens
-from .yok_rate import URGENT, HOOKS as RATE_HOOKS, RATE_GAP, RATE_PER_MIN, throttle, throttle_sync  # noqa: F401  tüm yok.gov.tr istekleri
+from .yok_rate import URGENT, HOOKS as RATE_HOOKS
 
 BASE = "https://akademik.yok.gov.tr"
 API = f"{BASE}/api"
 DIR = ROOT / "data" / "yok"
 TTL = KEEP  
-LIST_TTL = 24 * 3600  # üniversite listesi: şifreli kimlikler dönemsel
+LIST_TTL = KEEP  # üniversite listesi de yalnız Yenile ile tazelenir (kendiliğinden YÖK'e gidilmez)
 PAGE = 100            # sayfa başına kişi (eskiden 500: kısa sürede çok büyük yanıt → IP engeli)
 MAX_PEOPLE = 12000
 STAFF_TTL = 182 * 24 * 3600  # akademisyenler 6 ay saklanır (yenile ile erken tazelenir)
@@ -67,13 +68,31 @@ def _cache(name: str):
     return DIR / f"{name}.json"
 
 
+HOLD = 7 * 24 * 3600  # bundan uzun süreli kayıtlar süresiz tutulur: veri "Yenile"ye basılana kadar durur
+
+
 def _load(name: str, ttl: int = TTL):
+    """Önbellekteki kayıt. Kalıcı veri (fakülte, bölüm, kadro, künye…) süre dolunca silinmez, yalnız Yenile tazeler;
+    kısa süreler (boş yanıt ve yavaşlatma işaretleri) olduğu gibi işler. Yerelde yoksa kayıt ortak depodan
+    (akademik-iz-data) tek dosya olarak gelir: başka bilgisayarda çekilmiş kayıt YÖK'e gitmeden açılır."""
     p = _cache(name)
-    if p.exists():
-        d = json.loads(p.read_text())
-        if time.time() - d.get("ts", 0) < ttl:
-            return d["data"]
+    if ttl >= HOLD:
+        shared_cache.local(p)
+    if not p.exists():
+        return None
+    d = json.loads(p.read_text())
+    if "data" in d and (ttl >= HOLD or time.time() - d.get("ts", 0) < ttl):
+        return d["data"]
     return None
+
+
+def stamp(name: str) -> float | None:
+    """Kaydın alındığı zaman; ekrandaki "Son kontrol" tarihi için."""
+    try:
+        p = _cache(name)
+        return json.loads(p.read_text()).get("ts") if p.exists() else None
+    except (OSError, ValueError):
+        return None
 
 
 def _stale(name: str):
@@ -87,6 +106,7 @@ def _stale(name: str):
 def _save(name: str, data):
     DIR.mkdir(parents=True, exist_ok=True)
     _cache(name).write_text(json.dumps({"ts": time.time(), "data": data}, ensure_ascii=False))
+    shared_cache.wrote(_cache(name))
 
 
 def people_key(university_label: str, faculty_name: str) -> str:
@@ -132,7 +152,7 @@ def _with_demo(unis: list[dict]) -> list[dict]:
 
 
 async def universities(client, refresh: bool = False) -> list[dict]:
-    cached = None if refresh else _load("universities2", LIST_TTL)
+    cached = _load("universities2", LIST_TTL) if not refresh or shared_cache.recent(_cache("universities2")) else None
     if cached:
         return _with_demo(cached)
     try:
@@ -149,6 +169,16 @@ async def universities(client, refresh: bool = False) -> list[dict]:
     if out:
         _save("universities2", out)
     return _with_demo(out)
+
+
+async def _relist(client, uni: dict) -> dict:
+    """Üniversitede Yenile: YÖK listesi yeniden alınır, şifreli kimlik değiştiyse yenisi kullanılır."""
+    try:
+        fresh = await universities(client, refresh=True)
+    except httpx.HTTPError:
+        return uni
+    new = next((u for u in fresh if u.get("name") in (uni.get("name"), uni.get("raw"))), None)
+    return {**uni, "birim_id": new["birim_id"]} if new else uni
 
 
 def match_university(unis: list[dict], names: list[str]) -> dict | None:
@@ -269,8 +299,9 @@ async def faculty_rows(client, uni: dict, faculty_name: str) -> list[dict] | Non
     return _unique(rows)
 
 
-async def faculty_staff(uni_names: list[str], faculty_name: str) -> dict | None:
-    """Fakültenin YÖK kadrosu: {"university", "faculty", "people"} ya da None (YÖK'e ulaşılamadı / eşleşme yok)."""
+async def faculty_staff(uni_names: list[str], faculty_name: str, refresh: bool = False) -> dict | None:
+    """Fakültenin YÖK kadrosu: {"university", "faculty", "people"} ya da None (YÖK'e ulaşılamadı / eşleşme yok).
+    Kayıt Yenile'ye kadar durur; refresh=True YÖK'ten yeniden alır (alınamazsa eski kayıt gösterilir)."""
     want = _unit_tokens(faculty_name)
     if not want:
         return None
@@ -280,7 +311,7 @@ async def faculty_staff(uni_names: list[str], faculty_name: str) -> dict | None:
             if not uni:
                 return None
             pkey = people_key(uni["name"], faculty_name)
-            people = _load(pkey, STAFF_TTL)
+            people = _load(pkey, STAFF_TTL) if not refresh or shared_cache.recent(_cache(pkey)) else None
             if people and not any(p.get("faculty") or p.get("department") for p in people):
                 people = None  # YÖK alan adlarını değiştirdiği dönemde bölümsüz kaydedilmiş kadro: yeniden alınır
             if people is None:
@@ -444,7 +475,7 @@ def uni_type(uni: dict, uid: str = "") -> str:
     return "vakıf" if "vakif" in kind else "devlet" if "devlet" in kind else ""
 
 
-async def university_detail(uid: str) -> dict | None:
+async def university_detail(uid: str, refresh: bool = False) -> dict | None:
     """Üniversite: {"id", "name", "raw", "home", "type", "yok_error", "items": fakülteler}. Sonuç 7 gün saklanır."""
     uni = await _university(uid)
     if not uni:
@@ -452,15 +483,17 @@ async def university_detail(uid: str) -> dict | None:
     error = ""
     token = URGENT.set(True)  # sayfa açılışı: kadro sayıları gibi arka plan isteklerinin önüne geçer
     try:
-        return await _university_detail(uid, uni)
+        return await _university_detail(uid, uni, refresh)
     finally:
         URGENT.reset(token)
 
 
-async def _university_detail(uid: str, uni: dict) -> dict:
+async def _university_detail(uid: str, uni: dict, refresh: bool = False) -> dict:
     error = ""
     async with _client(12) as client:
-        items = _load(f"fac2-{uid}", UNIT_TTL)
+        if refresh:  # üniversitede Yenile: liste ve şifreli kimlik de tazelenir
+            uni = await _relist(client, uni)
+        items = _load(f"fac2-{uid}", UNIT_TTL) if not refresh or shared_cache.recent(_cache(f"fac2-{uid}")) else None
         if items is None:
             try:
                 units = await api(client, "/genel/birim-list", listVal=2, q=uni["birim_id"]) or []
@@ -474,14 +507,14 @@ async def _university_detail(uid: str, uni: dict) -> dict:
                          "YÖK Akademik'e şu an ulaşılamıyor; fakülte listesi alınamadı. Öğrenci Danışmanı'ndaki üniversite geneli konular çalışır.")
         home = await _home_of(client, uni) or _stale(f"home-{uid}") or ""
     return {"id": uid, "name": uni["name"], "raw": uni["raw"], "home": home, "yok_error": error, "type": uni_type(uni, uid),
-            "items": [{"name": display_uni(f), "raw": f} for f in items]}
+            "items": [{"name": display_uni(f), "raw": f} for f in items], "checked_at": stamp(f"fac2-{uid}")}
 
 
 async def _faculty_units(uid: str, faculty_raw: str, refresh: bool = False, urgent: bool = True) -> dict[str, str] | None:
     """Fakültenin bölümleri {okunur ad: YÖK birim kimliği}; kadro çekmeden en çok iki küçük istek. Kimlikler
     1 yıl saklanır; kimlik eskirse department_staff tazeler. None: fakülte bulunamadı ya da YÖK'e ulaşılamadı."""
     key = "deps4-" + hashlib.sha1(f"{uid}|{_key(faculty_raw)}".encode()).hexdigest()[:14]
-    cached = None if refresh else _load(key, UNIT_TTL)
+    cached = _load(key, UNIT_TTL) if not refresh or shared_cache.recent(_cache(key)) else None
     if cached is not None:
         return cached
     uni = await _university(uid)
@@ -490,7 +523,7 @@ async def _faculty_units(uid: str, faculty_raw: str, refresh: bool = False, urge
     token = URGENT.set(urgent)  # tıklanan fakülte arka plan isteklerinin önüne geçer; iş bitince eski haline döner
     try:
         async with _client(12) as client:
-            units = None if refresh else _load(f"units3-{uid}", UNIT_TTL)
+            units = _load(f"units3-{uid}", UNIT_TTL) if not refresh or shared_cache.recent(_cache(f"units3-{uid}")) else None
             if units is None:
                 rows = await api(client, "/genel/birim-list", listVal=2, q=uni["birim_id"]) or []
                 units = {clean(u["label"]): u.get("value") for u in rows if u.get("label") and u.get("value")}
@@ -557,7 +590,7 @@ async def department_staff(uid: str, faculty_raw: str, department: str, urgent: 
     30 gün saklanır. Süzgecin gerçekten bölümle sınırladığı ilk yanıtta denetlenir; sınırlamıyorsa bir daha
     denenmez ve None döner (çağıran fakülte kadrosuna düşer). None: YÖK'e ulaşılamadı / bölüm yok."""
     key = "depstaff-" + hashlib.sha1(f"{uid}|{_key(faculty_raw)}|{_key(department)}".encode()).hexdigest()[:14]
-    cached = None if refresh else _load(key, STAFF_TTL)
+    cached = _load(key, STAFF_TTL) if not refresh or shared_cache.recent(_cache(key)) else None
     if cached:
         return cached
     if cached == [] and _load(key, EMPTY_TTL) is not None:
@@ -616,7 +649,7 @@ async def academic_stats(guid: str, refresh: bool = False) -> dict | None:
     if not re.fullmatch(r"[0-9A-F]{16}", guid or ""):
         return None
     key = f"stats2-{guid}"
-    cached = None if refresh else _load(key, 30 * 24 * 3600)
+    cached = _load(key, 30 * 24 * 3600) if not refresh or shared_cache.recent(_cache(key)) else None
     if cached is not None:
         return cached
     token = URGENT.set(True)
@@ -742,14 +775,14 @@ async def _staff_by_departments(uid: str, faculty_raw: str) -> list[dict]:
     return list(seen.values())
 
 
-async def faculty_detail(uid: str, faculty_raw: str, by_departments: bool = True) -> dict | None:
+async def faculty_detail(uid: str, faculty_raw: str, by_departments: bool = True, refresh: bool = False) -> dict | None:
     """Fakülte kadrosu ve kurum yolundan çıkan bölümler; (None: üniversite/fakülte yok ya da YÖK'e ulaşılamadı).
     Fakülte kadrosu tek istekle alınamazsa bölüm bölüm toplanır (by_departments)."""
     uni = await _university(uid)
     if not uni:
         return None
     try:
-        fac = await faculty_staff([uni["raw"]], faculty_raw)
+        fac = await faculty_staff([uni["raw"]], faculty_raw, refresh)
     except httpx.HTTPError:
         fac = None
     if (not fac or not fac.get("people")) and by_departments:
@@ -763,7 +796,7 @@ async def faculty_detail(uid: str, faculty_raw: str, by_departments: bool = True
     deps = [{"name": name or "Bölümü belirtilmemiş", "key": name, "count": n} for name, n in sorted(counts.items(), key=lambda kv: (not kv[0], fold(kv[0])))]
     domain = registrable(re.sub(r"^https?://", "", _load(f"home-{uid}", 30 * 24 * 3600) or "").split("/")[0])
     return {"university": uni["name"], "faculty": display_uni(faculty_raw), "people": people, "departments": deps,
-            "domain": domain or site_domain(fac["people"])}
+            "domain": domain or site_domain(fac["people"]), "checked_at": stamp(people_key(uni["name"], faculty_raw)) or time.time()}
 
 
 def _upper_tr(text: str) -> str:
@@ -774,7 +807,7 @@ async def search_people(q: str, limit: int = 60, timeout: float = 45) -> list[di
     """YÖK'te ad araması (API, tarayıcısız). Aynı adlı kişiler seçim için listelenir."""
     query = clean(q)
     key = "search2-" + hashlib.sha1(fold(query).encode()).hexdigest()[:12]
-    people = _load(key, 24 * 3600)
+    people = _load(key)
     if people is None:
         async with _client(timeout) as client:
             d = await api(client, "/akademisyen/list", page=1, length=max(limit, 60),

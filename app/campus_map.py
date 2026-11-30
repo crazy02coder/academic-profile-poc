@@ -14,6 +14,7 @@ import time
 
 import httpx
 
+from . import shared_cache
 from .config import KEEP, ROOT
 from .text import clean, fold
 
@@ -21,7 +22,6 @@ DIR = ROOT / "data" / "campus"
 TTL = KEEP  
 RADIUS = 1200  # metre
 VERSION = 6  # kayıt biçimi (6: yerleşke merkezi yalnız adı birebir tutan harita kaydından)
-_V5 = 5  # kayıt biçimi (… 4: merkez OpenStreetMap kaydından; 5: eczane, kafe, AVM ayrı gruplar, konumlu tam liste)
 LINE_RADIUS = 700  # hatlar için: kampüse bu kadar yakından geçen güzergâhlar
 MODES = {"subway": "Metro", "light_rail": "Hafif raylı", "tram": "Tramvay", "train": "Tren", "monorail": "Monoray", "funicular": "Füniküler",
          "ferry": "Vapur", "trolleybus": "Troleybüs", "bus": "Otobüs", "share_taxi": "Dolmuş / minibüs"}
@@ -105,8 +105,9 @@ async def _center(uid: str) -> tuple[float, float, str] | None:
 async def around(uid: str, refresh: bool = False) -> dict | None:
     """Ana yerleşkenin çevresi: gruplar (sayı + en yakın adlı noktalar) ve harita için merkez."""
     path = DIR / f"{uid}.json"
-    if not refresh:
+    if not refresh or shared_cache.recent(path):
         try:
+            shared_cache.local(path)
             saved = json.loads(path.read_text(encoding="utf-8"))
             if time.time() - saved.get("ts", 0) < TTL and saved.get("v") == VERSION:
                 return saved["data"]
@@ -195,6 +196,7 @@ async def around(uid: str, refresh: bool = False) -> dict | None:
     try:
         DIR.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"ts": time.time(), "v": VERSION, "data": data}, ensure_ascii=False), encoding="utf-8")
+        shared_cache.wrote(path)
     except OSError:
         pass
     return data
@@ -276,11 +278,12 @@ async def _overpass(query: str, timeout: float = 14) -> list[dict] | None:
 
 async def line_detail(relation_id: int) -> dict | None:
     """Bir toplu taşıma hattının ayrıntısı: sıralı duraklar, işletmeci, sefer aralığı ve çalışma saatleri (kayıtta
-    varsa). Hat tıklanınca istenir; 30 gün saklanır."""
+    varsa). Hat tıklanınca istenir; Yenile'ye kadar saklanır."""
     path = DIR / f"line-{int(relation_id)}.json"
     try:
+        shared_cache.local(path)
         saved = json.loads(path.read_text(encoding="utf-8"))
-        if time.time() - saved.get("ts", 0) < 30 * 24 * 3600:
+        if time.time() - saved.get("ts", 0) < TTL:
             return saved["data"]
     except (OSError, ValueError, KeyError):
         pass
@@ -315,6 +318,7 @@ async def line_detail(relation_id: int) -> dict | None:
     try:
         DIR.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"ts": time.time(), "data": data}, ensure_ascii=False), encoding="utf-8")
+        shared_cache.wrote(path)
     except OSError:
         pass
     return data
@@ -325,6 +329,7 @@ async def scene(uid: str) -> dict | None:
     Yükseklik: "height" etiketi, yoksa kat sayısı × 3,2 m, o da yoksa 9 m. Üniversite başına bir kez, 90 gün saklanır."""
     path = DIR / f"{uid}.3d.json"
     try:
+        shared_cache.local(path)
         saved = json.loads(path.read_text(encoding="utf-8"))
         if time.time() - saved.get("ts", 0) < TTL and saved.get("v") == VERSION and saved["data"].get("radius") == RADIUS:
             return saved["data"]
@@ -378,6 +383,7 @@ async def scene(uid: str) -> dict | None:
         try:
             DIR.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps({"ts": time.time(), "v": VERSION, "data": data}, ensure_ascii=False), encoding="utf-8")
+            shared_cache.wrote(path)
         except OSError:
             pass
     return data

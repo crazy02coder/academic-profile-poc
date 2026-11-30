@@ -8,11 +8,12 @@ import time
 
 import httpx
 
-from .config import ROOT, USER_AGENT
+from . import shared_cache
+from .config import KEEP, ROOT, USER_AGENT
 from .text import clean, fold
 
 DIR = ROOT / "data" / "wiki"
-TTL = 365 * 24 * 3600
+TTL = KEEP
 API = "https://tr.wikipedia.org/w/api.php"
 UNIT_RX = re.compile(r"(?:Fakültesi|Yüksekokulu|Meslek Yüksekokulu|Enstitüsü|Konservatuvarı|Konservatuarı)\b")
 DEPT_RX = re.compile(r"\bB[öo]l[üu]m[üu]\b")
@@ -57,6 +58,7 @@ async def units(university: str) -> dict[str, list[str]]:
     key = re.sub(r"[^a-z0-9]+", "-", fold(university)).strip("-")
     path = DIR / f"{key}.json"
     try:
+        shared_cache.local(path)
         saved = json.loads(path.read_text())
         if time.time() - saved["ts"] < TTL:
             return saved["data"]
@@ -80,6 +82,7 @@ async def units(university: str) -> dict[str, list[str]]:
     try:
         DIR.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"ts": time.time(), "data": data}, ensure_ascii=False))
+        shared_cache.wrote(path)
     except OSError:
         pass
     return data
