@@ -2075,7 +2075,7 @@ _OUTLOOK: dict = {}
 
 @app.get("/api/career-outlook")
 async def career_outlook():
-    """Meslek Danışmanı verisi: bölüm → TÜİK istihdam göstergeleri + İŞKUR meslekleri (scripts/build_outlook.py üretir;
+    """Meslek Danışmanı verisi: bölüm → TÜİK istihdam göstergeleri + üniversite → YÖK ilk iş bulma süresi + İŞKUR üniversite×bölüm grubu dağılımı (scripts/build_outlook.py üretir;
     akademik-iz-data'dan ya da yerel data/ kopyasından okunur)."""
     from . import remote_data
     path = await asyncio.to_thread(remote_data.path, "career_outlook.json")
