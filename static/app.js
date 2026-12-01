@@ -2450,7 +2450,8 @@ function uniFactsHtml(d, people, compact = false) {
   const studentParts = [["associate", "Önlisans"], ["undergrad", "Lisans"], ["graduate", "Yüksek lisans"], ["doctoral", "Doktora"]]
     .filter(([k]) => sc[k]).map(([k, label]) => ({ label, value: sc[k].value, year: sc[k].year }));
   const titleParts = (ac.titles || []).map((t) => ({ label: t.title, value: t.count }));
-  const site = (id.website || "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+  const website = id.website || l.website || "";
+  const site = website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
   const overview = `${row("user", "Rektör", esc(id.rector || ""))}
     ${row("map", "Şehir", esc(id.city || ""))}
     ${row("building", "Adres", esc(id.address || ""))}
@@ -6004,7 +6005,7 @@ function firmFactsHtml(f, { compact = false } = {}) {
   const line = [id.founded && `Kuruluş ${id.founded}`, id.hq || l.cities?.join(", "), l.sectors?.[0]].filter(Boolean);
   return `${line.length ? `<p class="uf-line ff-line">${line.map(esc).join(" · ")}</p>` : ""}
     <div class="uf-stats">${stat(id.employees?.value, "çalışan", id.employees?.year ? ` · ${esc(id.employees.year)}` : "")}${stat(id.founded || null, "kuruluş")}
-      ${stat(l.academics, "akademisyen")}${stat(l.papers, "ortak yayın")}${stat(l.universities, "üniversite")}${stat(l.centers, "Ar-Ge / tasarım merkezi")}</div>
+      ${stat(l.academics || null, "akademisyen")}${stat(l.papers || null, "ortak yayın")}${stat(l.universities || null, "üniversite")}${stat(l.centers || null, "Ar-Ge / tasarım merkezi")}</div>
     ${id.revenue ? `<div class="ff-revenue"><small>Ciro / gelir</small><b>${esc(firmMoney(id.revenue))}</b></div>` : ""}
     <div class="ff-rows">
       ${row("briefcase", "Sektör", esc([id.industry, ...(l.sectors || [])].filter(Boolean).filter((v, i, a) => a.findIndex((x) => fold(x) === fold(v)) === i).join(" · ")))}
@@ -6015,10 +6016,10 @@ function firmFactsHtml(f, { compact = false } = {}) {
       ${compact ? "" : row("user", "Kurucu", esc(id.founder || ""))}
       ${compact ? "" : row("bookmark", "Sahibi / ortaklık", esc(id.owner || ""))}
       ${compact ? "" : row("grid", "Ürünler", esc(id.products || ""))}
-      ${row("external", "Bağlantılar", [link(id.website, site), link(id.wikipedia, "Vikipedi")].filter(Boolean).join(" · "))}
+      ${row("external", "Bağlantılar", [link(website, site), link(id.wikipedia, "Vikipedi")].filter(Boolean).join(" · "))}
     </div>
-    ${!Object.keys(id).length ? `<p class="uf-empty">Bu firmanın Vikipedi/Wikidata kaydı bulunamadı; bilgiler resmî Ar-Ge merkezi listesinden ve ortak yayınlardan.</p>` : ""}
-    <p class="uf-src">Kaynak: ${esc([...(f.sources || []), "Sanayi ve Teknoloji Bakanlığı Ar-Ge listesi", "OpenAlex / TR Dizin"].join(" · "))}</p>`;
+    ${!Object.keys(id).length ? `<p class="uf-empty">Bu firma için Vikipedi/Wikidata künyesi bulunamadı; katalog ve yayın/iş birliği kayıtları yine görüntülenebilir.</p>` : ""}
+    <p class="uf-src">Kaynak: ${esc([...new Set([...(f.sources || []), ...(l.sources || []), ...(l.centers ? ["Sanayi ve Teknoloji Bakanlığı Ar-Ge listesi"] : []), "OpenAlex / TR Dizin"])].join(" · "))}</p>`;
 }
 function openFirmPeek(card, id, name) {
   const html = `<div class="peek-cover uni">${organizationLogo("firms", id, name, "peek-logo xl")}</div>
@@ -6109,7 +6110,7 @@ async function renderFirmOverview(fid, name, refresh = false) {
 
 async function viewFirms(q = "", sector = "", city = "", area = "") {
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Firmalar" }]);
-  setView(`<div class="section-head"><div><h1>Firmalar</h1><p>Resmi Ar-Ge ve Tasarım Merkezi olan firmalar. Bir firma seçin, onunla çalışan akademisyenleri görün.</p></div></div>
+  setView(`<div class="section-head"><div><h1>Firmalar</h1><p>SSB 2026 kataloğundaki firmalar, seçilmiş AB savunma şirketleri ve bilinen Türkiye şirketleri. Bir firma seçerek yayınlarını ve akademik iş birliklerini inceleyin.</p></div></div>
     <div class="toolbar"><div class="input">${icon("search")}<input id="firmQ" placeholder="Firma adı (ör. Aselsan, Arçelik)" value="${esc(q)}"></div>
       <select class="select" id="firmSector"><option value="">Tüm sektörler</option></select>
       <select class="select" id="firmCity"><option value="">Tüm iller</option></select>
@@ -6122,8 +6123,8 @@ async function viewFirms(q = "", sector = "", city = "", area = "") {
     let d;
     try { d = await api(`/api/firms?${qs}`); } catch (e) { $("#fBody").textContent = e.message; return; }
     if (!d.available) {
-      $("#fBody").innerHTML = `<div class="card">${emptyState("briefcase", "Ar-Ge merkezi listesi yüklenmemiş",
-        "Bakanlığın Excel listelerini indirip scripts/import_arge.py ile data/arge_merkezleri.json dosyasını oluşturun.")}</div>`;
+      $("#fBody").innerHTML = `<div class="card">${emptyState("briefcase", "Firma kataloğu yüklenemedi",
+        "data/firm_catalog.json dosyasının projede bulunduğunu kontrol edin.")}</div>`;
       return;
     }
     const fill = (sel, values, cur) => { if (sel.options.length > 1) return; sel.insertAdjacentHTML("beforeend", values.map((v) => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("")); };
@@ -6132,9 +6133,10 @@ async function viewFirms(q = "", sector = "", city = "", area = "") {
       $("#firmArea").insertAdjacentHTML("beforeend", d.areas.map((x) => `<option value="${esc(x.name)}" ${x.name === area ? "selected" : ""}>${esc(x.name)} (${x.count})</option>`).join(""));
       $("#firmArea").hidden = false;
     }
-    $("#fBody").innerHTML = `<p class="faint" style="margin:0 0 12px">${fmtNum(d.count)} firma${d.count > d.items.length ? `, ilk ${d.items.length} gösteriliyor` : ""} · toplam ${fmtNum(d.total)} firma, ${fmtNum(d.info.count)} merkez · liste ${esc(d.info.imported || "")}</p>
-      ${d.items.length ? `<div class="watch-body firm-watch"><div class="watch-grid">${d.items.map((x) => `<a class="bubble firm-bubble" href="#/firma/${esc(x.id)}" draggable="false" title="${esc(`${x.name} · ${x.sectors.join(", ")} · ${x.centers.length} merkez${x.academics ? ` · ${x.academics} akademisyen` : ""}`)}">
-        ${organizationLogo("firms", x.id, x.name, "bubble-logo")}<span class="bubble-name">${esc(x.name)}</span></a>`).join("")}</div></div>`
+    const categoryLabel = (x) => x.catalog_types.includes("ssb") ? "SSB" : x.catalog_types.includes("eu") ? "AB" : x.catalog_types.includes("global") ? "Küresel" : "Türkiye";
+    $("#fBody").innerHTML = `<p class="faint" style="margin:0 0 12px">${fmtNum(d.count)} seçili firma${d.count > d.items.length ? `, ilk ${d.items.length} gösteriliyor` : ""} · SSB 2026 kataloğu: ${fmtNum(d.info.counts?.ssb || 156)} firma · AB ${fmtNum(d.info.counts?.eu || 16)} · Türkiye ${fmtNum(d.info.counts?.turkiye || 25)}</p>
+      ${d.items.length ? `<div class="watch-body firm-watch"><div class="watch-grid">${d.items.map((x) => `<a class="bubble firm-bubble" href="#/firma/${esc(x.id)}" draggable="false" title="${esc(`${x.name} · ${x.countries.join(", ")} · ${x.sectors.join(", ")}${x.academics ? ` · ${x.academics} akademisyen` : ""}`)}">
+        ${organizationLogo("firms", x.id, x.name, "bubble-logo")}<span class="bubble-name">${esc(x.name)}</span><span class="firm-country-tag">${categoryLabel(x)}</span></a>`).join("")}</div></div>`
         : `<div class="card">${emptyState("search", "Firma bulunamadı", "Aramayı ya da filtreleri değiştirin.")}</div>`}`;
     hydrateIcons($("#fBody"));
     if ($(".firm-watch")) mountWatch($(".firm-watch"));
@@ -6185,7 +6187,7 @@ async function viewFirm(fid, refresh = false, supplied = null) {
     <div class="panel active" data-panel="overview" id="firmOverview"></div>
     <div class="panel" data-panel="patents"><div class="card card-pad" id="firmPatentsBox"></div></div>
     <div class="panel" data-panel="jobs"><div class="card card-pad" id="firmJobsBox"><div class="card-title">${icon("briefcase")}Açık ilanlar</div>
-      <div class="loading-line"><span class="spinner"></span>Savunma Kariyer ve firmanın ilan sayfası kontrol ediliyor…</div></div></div>
+      <div class="loading-line"><span class="spinner"></span>LinkedIn'deki açık ilanlar ve açıklamalar alınıyor…</div></div></div>
     <div class="panel" data-panel="firmai" id="firmAi"></div>
     <div class="panel" data-panel="tubitak"><div class="stack">
       <div class="card card-pad" id="firmWebBox"><div class="card-title">${icon("search")}İnternette öne çıkan projeler</div>
@@ -6261,7 +6263,7 @@ async function loadFirmWeb(fid, refresh) {
       : `<p class="faint" style="margin:0">${esc(t.error || "Arama sonucu yok (arama servisi anahtarı Ayarlar'da tanımlı olmalı).")}</p>`}`;
   hydrateIcons(box);
 }
-// Firmanın açık ilanları (staj, tam zamanlı, burs…): Savunma Kariyer + firmanın ilan sistemi; yoksa kariyer sayfası.
+// Firmanın LinkedIn üzerinde yayımlanan açık iş ilanları ve tam açıklamaları.
 async function loadFirmJobs(fid, refresh = false) {
   let t;
   try { t = await api(`/api/firms/${encodeURIComponent(fid)}/jobs${refresh ? "?refresh=1" : ""}`, { quiet: true }); } catch (e) { if (refresh) throw e; t = { items: [], error: e.message }; }
@@ -6276,13 +6278,15 @@ async function loadFirmJobs(fid, refresh = false) {
     <div style="margin:0 0 10px">${freshChip(t.checked_at, "firmJobs")}</div>
     ${t.error ? `<div class="notice warn">${icon("info")}<div>${esc(t.error)}. Yenile ile tekrar deneyin.</div></div>` : ""}
     ${kinds.length > 1 ? `<div class="chips job-filter" style="margin-bottom:10px"><button type="button" class="chip blue" data-jobkind="">Tümü<sup>${t.items.length}</sup></button>${kinds.map((k) => `<button type="button" class="chip" data-jobkind="${esc(k)}">${esc(k)}<sup>${t.items.filter((x) => x.kind === k).length}</sup></button>`).join("")}</div>` : ""}
-    <div class="job-list">${t.items.map((x) => `<a class="thesis clickable" data-kind="${esc(x.kind)}" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener" style="display:block;text-decoration:none;color:inherit"><b>${esc(x.title)}</b>
+    <div class="job-list">${t.items.map((x) => `<article class="thesis clickable firm-job-card" data-kind="${esc(x.kind)}"><b>${safeUrl(x.url) ? `<a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">${esc(x.title)} ${icon("external")}</a>` : esc(x.title)}</b>
       <div class="chips"><span class="chip ${x.kind === "Staj" ? "teal" : x.kind === "Burs" ? "gold" : "blue"}">${esc(x.kind)}</span>${x.location ? `<span class="chip">${icon("map")}${esc(x.location)}</span>` : ""}
-      ${x.company ? `<span class="chip">${esc(x.company)}</span>` : ""}${x.posted ? `<span class="chip">Yayın ${esc(date(x.posted))}</span>` : ""}${x.deadline ? `<span class="chip">Son başvuru ${esc(date(x.deadline))}</span>` : ""}
-      <span class="chip">${esc(x.source)} ${icon("external")}</span></div></a>`).join("")}</div>
-    ${t.items.length ? "" : `<p class="faint" style="margin:0">Açık kaynaklarda bu firmanın şu an açık ilanı bulunamadı.</p>`}
-    ${career ? `<p style="margin:10px 0 0"><a class="btn" href="${esc(career)}" target="_blank" rel="noopener">${icon("external")}Firmanın kariyer sayfası</a></p>` : ""}
-    <p class="faint" style="margin:8px 0 0;font-size:12.5px">Kaynak: Savunma Kariyer ve firmanın kullandığı ilan sistemi (Greenhouse, Lever, SmartRecruiters, Workable, Workday, Oracle). Kariyer.net, LinkedIn gibi sitelerdeki ilanlar burada görünmez.</p>`;
+      ${x.company ? `<span class="chip">${esc(x.company)}</span>` : ""}${x.posted ? `<span class="chip">Yayın ${esc(date(x.posted))}</span>` : ""}
+      <span class="chip">${esc(x.source)}</span></div>
+      ${Object.keys(x.criteria || {}).length ? `<div class="chips firm-job-criteria">${Object.entries(x.criteria).map(([k, v]) => `<span class="chip">${esc(k)}: ${esc(v)}</span>`).join("")}</div>` : ""}
+      ${x.description ? `<details class="firm-job-description"><summary>İlan açıklamasının tamamı</summary><div>${esc(x.description)}</div></details>` : ""}</article>`).join("")}</div>
+    ${t.items.length ? "" : `<p class="faint" style="margin:0">LinkedIn'de şu anda açık ilan bulunamadı.</p>`}
+    ${career ? `<p style="margin:10px 0 0"><a class="btn" href="${esc(career)}" target="_blank" rel="noopener">${icon("external")}LinkedIn'de tüm ilanlar</a></p>` : ""}
+    <p class="faint" style="margin:8px 0 0;font-size:12.5px">İlan kaynağı LinkedIn. İlan açıklaması ve varsa kıdem, istihdam türü, sektör gibi kriterler tam metin olarak gösterilir.</p>`;
   box.querySelectorAll("[data-jobkind]").forEach((b) => b.onclick = () => {
     box.querySelectorAll("[data-jobkind]").forEach((c) => c.classList.toggle("blue", c === b));
     box.querySelectorAll(".job-list [data-kind]").forEach((r) => { r.hidden = !!b.dataset.jobkind && r.dataset.kind !== b.dataset.jobkind; });

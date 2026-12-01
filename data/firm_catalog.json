@@ -1,0 +1,582 @@
+{
+  "schema": 2,
+  "updated": "2026-12-01",
+  "limit": 50,
+  "sources": [
+    {
+      "name": "SSB 2026 Türk Savunma Sanayii Ürün Kataloğu",
+      "url": "https://www.ssb.gov.tr/storage/img/turk-savunma-sanayii-urun-katalogu.pdf"
+    },
+    {
+      "name": "STG Mühendislik",
+      "url": "https://www.stgm.com.tr/"
+    },
+    {
+      "name": "Kullanıcının seçtiği şirketler",
+      "url": "https://www.linkedin.com/jobs/"
+    }
+  ],
+  "firms": [
+    {
+      "name": "ASELSAN",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma sanayii",
+      "source": "Curated employer directory",
+      "website": "https://www.aselsan.com/",
+      "aliases": [
+        "Aselsan"
+      ]
+    },
+    {
+      "name": "ASELSANNET",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma sanayii",
+      "source": "Curated employer directory",
+      "website": "https://www.aselsannet.com.tr/",
+      "aliases": [
+        "AselsanNet"
+      ]
+    },
+    {
+      "name": "HAVELSAN",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma sanayii",
+      "source": "Curated employer directory",
+      "website": "https://www.havelsan.com/",
+      "aliases": [
+        "Havelsan"
+      ]
+    },
+    {
+      "name": "HTR",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma sanayii",
+      "source": "Curated employer directory",
+      "website": "https://www.htr.com.tr/",
+      "aliases": [
+        "Havelsan Teknoloji Radar"
+      ]
+    },
+    {
+      "name": "BİTES",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma sanayii",
+      "source": "Curated employer directory",
+      "website": "https://www.bites.com.tr/",
+      "aliases": [
+        "BITES",
+        "BİTES Savunma"
+      ]
+    },
+    {
+      "name": "STM",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma sanayii",
+      "source": "Curated employer directory",
+      "website": "https://www.stm.com.tr/",
+      "aliases": [
+        "STM Savunma Teknolojileri"
+      ]
+    },
+    {
+      "name": "STG Mühendislik",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma sanayii",
+      "source": "Curated employer directory",
+      "website": "https://www.stgm.com.tr/",
+      "aliases": [
+        "STG"
+      ]
+    },
+    {
+      "name": "SSB",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma sanayii kurumu",
+      "source": "Curated employer directory",
+      "website": "https://www.ssb.gov.tr/",
+      "aliases": [
+        "Savunma Sanayii Başkanlığı"
+      ]
+    },
+    {
+      "name": "ROKETSAN",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma sanayii",
+      "source": "Curated employer directory",
+      "website": "https://www.roketsan.com.tr/",
+      "aliases": [
+        "Roketsan"
+      ]
+    },
+    {
+      "name": "TUSAŞ",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Havacılık ve savunma",
+      "source": "Curated employer directory",
+      "website": "https://www.tusas.com/",
+      "aliases": [
+        "TAI",
+        "Turkish Aerospace Industries",
+        "Türk Havacılık ve Uzay Sanayii"
+      ]
+    },
+    {
+      "name": "TEI",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Havacılık ve savunma",
+      "source": "Curated employer directory",
+      "website": "https://www.tei.com.tr/",
+      "aliases": [
+        "TUSAŞ Motor Sanayii",
+        "TEI TUSAŞ Motor"
+      ]
+    },
+    {
+      "name": "Baykar",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Havacılık ve savunma",
+      "source": "Curated employer directory",
+      "website": "https://baykartech.com/",
+      "aliases": [
+        "Baykar Teknoloji"
+      ]
+    },
+    {
+      "name": "FNSS",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma sanayii",
+      "source": "Curated employer directory",
+      "website": "https://www.fnss.com.tr/",
+      "aliases": [
+        "FNSS Savunma Sistemleri"
+      ]
+    },
+    {
+      "name": "MKE",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma sanayii",
+      "source": "Curated employer directory",
+      "website": "https://www.mke.gov.tr/",
+      "aliases": [
+        "Makina ve Kimya Endüstrisi",
+        "Makina Kimya Endüstrisi"
+      ]
+    },
+    {
+      "name": "BMC",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma ve otomotiv",
+      "source": "Curated employer directory",
+      "website": "https://www.bmc.com.tr/",
+      "aliases": [
+        "BMC Otomotiv"
+      ]
+    },
+    {
+      "name": "MilSOFT",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma yazılımları",
+      "source": "Curated employer directory",
+      "website": "https://www.milsoft.com.tr/",
+      "aliases": [
+        "Milsoft"
+      ]
+    },
+    {
+      "name": "Otokar",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma ve otomotiv",
+      "source": "Curated employer directory",
+      "website": "https://www.otokar.com.tr/",
+      "aliases": [
+        "Otokar Savunma"
+      ]
+    },
+    {
+      "name": "TUALCOM",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma elektroniği",
+      "source": "Curated employer directory",
+      "website": "https://www.tualcom.com/",
+      "aliases": [
+        "TUALCOM Elektronik"
+      ]
+    },
+    {
+      "name": "Meteksan Savunma",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma sanayii",
+      "source": "Curated employer directory",
+      "website": "https://www.meteksan.com/",
+      "aliases": [
+        "Meteksan"
+      ]
+    },
+    {
+      "name": "TRTEST",
+      "category": "ssb",
+      "country": "Türkiye",
+      "sector": "Savunma sanayii",
+      "source": "Curated employer directory",
+      "website": "https://www.trtest.com.tr/",
+      "aliases": [
+        "TR TEST"
+      ]
+    },
+    {
+      "name": "Microsoft",
+      "category": "global",
+      "country": "ABD",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://www.microsoft.com/",
+      "aliases": [
+        "Microsoft Corporation"
+      ]
+    },
+    {
+      "name": "Apple",
+      "category": "global",
+      "country": "ABD",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://www.apple.com/",
+      "aliases": [
+        "Apple Inc."
+      ]
+    },
+    {
+      "name": "Tesla",
+      "category": "global",
+      "country": "ABD",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://www.tesla.com/",
+      "aliases": [
+        "Tesla, Inc."
+      ]
+    },
+    {
+      "name": "SpaceX",
+      "category": "global",
+      "country": "ABD",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://www.spacex.com/",
+      "aliases": [
+        "Space Exploration Technologies"
+      ]
+    },
+    {
+      "name": "NVIDIA",
+      "category": "global",
+      "country": "ABD",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://www.nvidia.com/",
+      "aliases": [
+        "Nvidia"
+      ]
+    },
+    {
+      "name": "OpenAI",
+      "category": "global",
+      "country": "ABD",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://openai.com/",
+      "aliases": [
+        "Open AI"
+      ]
+    },
+    {
+      "name": "Anthropic",
+      "category": "global",
+      "country": "ABD",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://www.anthropic.com/",
+      "aliases": [
+        "Anthropic PBC"
+      ]
+    },
+    {
+      "name": "Bosch",
+      "category": "global",
+      "country": "Almanya",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://www.bosch.com/",
+      "aliases": [
+        "Robert Bosch"
+      ]
+    },
+    {
+      "name": "Mercedes-Benz",
+      "category": "global",
+      "country": "Almanya",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://group.mercedes-benz.com/",
+      "aliases": [
+        "Mercedes Benz"
+      ]
+    },
+    {
+      "name": "Volkswagen",
+      "category": "global",
+      "country": "Almanya",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://www.volkswagen-group.com/",
+      "aliases": [
+        "Volkswagen Group",
+        "VW"
+      ]
+    },
+    {
+      "name": "Huawei",
+      "category": "global",
+      "country": "Çin",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://www.huawei.com/",
+      "aliases": [
+        "Huawei Technologies"
+      ]
+    },
+    {
+      "name": "ASML",
+      "category": "global",
+      "country": "Hollanda",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://www.asml.com/",
+      "aliases": [
+        "ASML Holding"
+      ]
+    },
+    {
+      "name": "Google",
+      "category": "global",
+      "country": "ABD",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://about.google/",
+      "aliases": [
+        "Alphabet"
+      ]
+    },
+    {
+      "name": "Amazon",
+      "category": "global",
+      "country": "ABD",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://www.aboutamazon.com/",
+      "aliases": [
+        "Amazon.com"
+      ]
+    },
+    {
+      "name": "Meta",
+      "category": "global",
+      "country": "ABD",
+      "sector": "Teknoloji ve sanayi",
+      "source": "Seçilmiş küresel şirketler",
+      "website": "https://about.meta.com/",
+      "aliases": [
+        "Meta Platforms",
+        "Facebook"
+      ]
+    },
+    {
+      "name": "Türk Kızılay",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Sivil toplum ve sağlık",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.kizilay.org.tr/",
+      "aliases": [
+        "Kızılay",
+        "Turkish Red Crescent"
+      ]
+    },
+    {
+      "name": "Turkcell",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Telekomünikasyon",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.turkcell.com.tr/",
+      "aliases": [
+        "Turkcell İletişim"
+      ]
+    },
+    {
+      "name": "Vodafone Türkiye",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Telekomünikasyon",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.vodafone.com.tr/",
+      "aliases": [
+        "Vodafone"
+      ]
+    },
+    {
+      "name": "Togg",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Otomotiv",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.togg.com.tr/",
+      "aliases": [
+        "Türkiye’nin Otomobili",
+        "TOGG"
+      ]
+    },
+    {
+      "name": "ETi",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Gıda",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.etietieti.com/",
+      "aliases": [
+        "Eti Gıda"
+      ]
+    },
+    {
+      "name": "Ülker",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Gıda",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.ulker.com.tr/",
+      "aliases": [
+        "Ülker Bisküvi"
+      ]
+    },
+    {
+      "name": "Sabancı Holding",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Holding",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.sabanci.com/",
+      "aliases": [
+        "Hacı Ömer Sabancı Holding"
+      ]
+    },
+    {
+      "name": "Koç Holding",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Holding",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.koc.com.tr/",
+      "aliases": [
+        "Koc Holding"
+      ]
+    },
+    {
+      "name": "Garanti BBVA",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Finans",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.garantibbva.com.tr/",
+      "aliases": [
+        "Garanti Bankası"
+      ]
+    },
+    {
+      "name": "Türk Telekom",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Telekomünikasyon",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.turktelekom.com.tr/",
+      "aliases": [
+        "Turk Telekom"
+      ]
+    },
+    {
+      "name": "Arçelik",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Üretim ve teknoloji",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.arcelikglobal.com/",
+      "aliases": [
+        "Arcelik",
+        "Beko"
+      ]
+    },
+    {
+      "name": "Ford Otosan",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Otomotiv",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.fordotosan.com.tr/",
+      "aliases": [
+        "Ford Otomotiv Sanayi"
+      ]
+    },
+    {
+      "name": "Trendyol",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "E-ticaret ve teknoloji",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.trendyol.com/",
+      "aliases": [
+        "Trendyol Group"
+      ]
+    },
+    {
+      "name": "Şişecam",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Üretim ve malzeme",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.sisecam.com/",
+      "aliases": [
+        "Sisecam"
+      ]
+    },
+    {
+      "name": "Türk Hava Yolları",
+      "category": "turkiye",
+      "country": "Türkiye",
+      "sector": "Havacılık",
+      "source": "Seçilmiş Türkiye şirketleri",
+      "website": "https://www.turkishairlines.com/",
+      "aliases": [
+        "THY",
+        "Turkish Airlines"
+      ]
+    }
+  ]
+}

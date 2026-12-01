@@ -51,6 +51,24 @@ class Page:
     notes: list[str] = field(default_factory=list)
 
 
+def _response_html(resp) -> str:
+    """Scrapling ağacı oluşmamış yanıtlar için ham HTTP gövdesini güvenle kullan."""
+    try:
+        html = resp.html_content
+        if html:
+            return str(html)
+    except (TypeError, ValueError, AttributeError):
+        # Scrapling can receive a valid HTTP body while lxml has no root to serialize.
+        pass
+    body = getattr(resp, "body", b"") or b""
+    if isinstance(body, str):
+        return body
+    try:
+        return bytes(body).decode(getattr(resp, "encoding", None) or "utf-8", errors="replace")
+    except (TypeError, ValueError):
+        return ""
+
+
 def wall_reason(status: int, html: str) -> str | None:
     """Sayfanın bir bot duvarı / engel olup olmadığını sezgisel olarak belirler."""
     if status in WALL_STATUSES:
@@ -243,7 +261,7 @@ async def fetch_static(url: str, log=None, timeout: int = 20) -> Page:
             await log("TLS zinciri eksik (sunucu ara sertifikayı göndermiyor) → AIA ile tamamlanıyor, doğrulama açık kalıyor.")
         kwargs["verify"] = curl_path(await asyncio.to_thread(repaired_bundle, url))
         resp = await AsyncFetcher.get(url, **kwargs)
-    return Page(url=str(resp.url), status=resp.status, html=resp.html_content or "", via="scrapling.fetcher", selector=resp)
+    return Page(url=str(resp.url), status=resp.status, html=_response_html(resp), via="scrapling.fetcher", selector=resp)
 
 
 def _stealth_sync(url: str, wait_selector: str | None = None, solve_cf: bool = False) -> Page:
@@ -254,7 +272,7 @@ def _stealth_sync(url: str, wait_selector: str | None = None, solve_cf: bool = F
     if wait_selector:
         kwargs["wait_selector"] = wait_selector
     resp = StealthyFetcher.fetch(url, **stealth_browser(), **kwargs)
-    return Page(url=str(resp.url), status=resp.status, html=resp.html_content or "",
+    return Page(url=str(resp.url), status=resp.status, html=_response_html(resp),
                 via="scrapling.stealthy+cloudflare" if solve_cf else "scrapling.stealthy", selector=resp)
 
 
@@ -294,7 +312,7 @@ async def fetch_stealth(url: str, wait_selector: str | None = None, solve_cf: bo
         if wait_selector:
             kw["wait_selector"] = wait_selector
         resp = await sess.fetch(url, **kw)
-        return Page(url=str(resp.url), status=resp.status, html=resp.html_content or "",
+        return Page(url=str(resp.url), status=resp.status, html=_response_html(resp),
                     via="scrapling.stealthy+cloudflare" if solve_cf else "scrapling.stealthy", selector=resp)
     except Exception:  # noqa: BLE001 - oturum bozulduysa sıfırla, tek seferlik tarayıcıyla dene
         await close_stealth()

@@ -1,0 +1,287 @@
+{
+ "generated_at": "2026-12-01 21:52:39",
+ "logos": {
+  "aselsan": {
+   "file": "aselsan.png",
+   "type": "image/png",
+   "home": "https://www.aselsan.com/tr",
+   "source": "https://www.aselsan.com/apple-touch-icon.png"
+  },
+  "havelsan": {
+   "file": "havelsan.png",
+   "type": "image/png",
+   "home": "https://www.havelsan.com/en",
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c8/Havelsan_logo.svg/330px-Havelsan_logo.svg.png?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail"
+  },
+  "roketsan": {
+   "file": "roketsan.png",
+   "type": "image/png",
+   "home": "https://www.roketsan.com.tr/",
+   "source": "https://www.roketsan.com.tr/media/h0gnsgnn/teknofest-logo-2.png"
+  },
+  "bites": {
+   "file": "bites.svg",
+   "type": "image/svg+xml",
+   "home": "https://www.bites.com.tr/tr",
+   "source": "https://www.bites.com.tr/bites_logo_aselsan_locale_tr.svg"
+  },
+  "baykar": {
+   "file": "baykar.png",
+   "type": "image/png",
+   "home": "https://baykartech.com/tr",
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7a/BaykarLogo.png/330px-BaykarLogo.png?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail"
+  },
+  "bmc": {
+   "file": "bmc.png",
+   "type": "image/png",
+   "home": "https://www.bmc.com.tr/",
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/62/BMC_logo.svg/330px-BMC_logo.svg.png?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail"
+  },
+  "htr": {
+   "file": "htr.svg",
+   "type": "image/svg+xml",
+   "home": "https://www.htr.com.tr/tr",
+   "source": "https://www.htr.com.tr/uploads/images/large/1771314893_htr-logo.svg"
+  },
+  "fnss": {
+   "file": "fnss.png",
+   "type": "image/png",
+   "home": "https://www.fnss.com.tr/tr",
+   "source": "https://www.fnss.com.tr/frontend/manifest/images/apple-icon-57x57.png"
+  },
+  "meteksan": {
+   "file": "meteksan.png",
+   "type": "image/png",
+   "home": "https://www.meteksan.com/",
+   "source": "https://www.meteksan.com/themes/base/assets/image/meteksanfavicon.png"
+  },
+  "milsoft": {
+   "file": "milsoft.png",
+   "type": "image/png",
+   "home": "https://www.milsoft.com.tr/",
+   "source": "https://www.milsoft.com.tr/images/milsoft-logo.png"
+  },
+  "otokar": {
+   "file": "otokar.ico",
+   "type": "image/x-icon",
+   "home": "https://www.otokar.com.tr/",
+   "source": "https://www.otokar.com.tr/favicon.ico"
+  },
+  "stg-muhendislik": {
+   "file": "stg-muhendislik.png",
+   "type": "image/png",
+   "home": "https://www.stgm.com.tr/",
+   "source": "https://www.stgm.com.tr/wp-content/uploads/2025/06/icon-logo.png"
+  },
+  "stm": {
+   "file": "stm.png",
+   "type": "image/png",
+   "home": "https://www.stm.com.tr/tr",
+   "source": "https://www.stm.com.tr/uploads/images/menu/large/1752231076_stm-logo.png"
+  },
+  "mke": {
+   "file": "mke.png",
+   "type": "image/png",
+   "home": "",
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f6/Makine_ve_Kimya_End%C3%BCstrisi_Kurumu_logo.svg/330px-Makine_ve_Kimya_End%C3%BCstrisi_Kurumu_logo.svg.png?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail"
+  },
+  "tei": {
+   "file": "tei.png",
+   "type": "image/png",
+   "home": "https://www.tei.com.tr/",
+   "source": "https://www.tei.com.tr/frontend/manifest/images/apple-icon-57x57.png"
+  },
+  "tualcom": {
+   "file": "tualcom.webp",
+   "type": "image/webp",
+   "home": "https://www.tualcom.com/",
+   "source": "https://www.tualcom.com/wp-content/uploads/2023/10/Tualcom-Electronic.webp"
+  },
+  "trtest": {
+   "file": "trtest.png",
+   "type": "image/png",
+   "home": "https://tr-test.com.tr/",
+   "source": "https://tr-test.com.tr/uploads/trtest-logo.png"
+  },
+  "turkcell": {
+   "file": "turkcell.png",
+   "type": "image/png",
+   "home": "https://www.turkcell.com.tr/",
+   "source": "https://ffo3gv1cf3ir.merlincdn.net/SiteAssets/Bireysel/Navigasyon/turkcell-logo.png?20261201_03-173222"
+  },
+  "tusas": {
+   "file": "tusas.png",
+   "type": "image/png",
+   "home": "https://www.tusas.com/",
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a3/Tai_logo.png/330px-Tai_logo.png?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail"
+  },
+  "arcelik": {
+   "file": "arcelik.png",
+   "type": "image/png",
+   "home": "https://www.arcelikglobal.com/",
+   "source": "https://www.arcelikglobal.com/media/ldvdiqf3/apple-icon-120x120.png"
+  },
+  "ford": {
+   "file": "ford.png",
+   "type": "image/png",
+   "home": "https://www.fordotosan.com.tr/tr",
+   "source": "https://www.fordotosan.com.tr/documents/Image/arge-ussu-logo.png"
+  },
+  "ulker": {
+   "file": "ulker.png",
+   "type": "image/png",
+   "home": "https://www.ulker.com.tr/",
+   "source": "https://www.ulker.com.tr/documents/ulker-logo.png"
+  },
+  "eti": {
+   "file": "eti.png",
+   "type": "image/png",
+   "home": "https://www.etietieti.com/tr-tr",
+   "source": "https://www.etietieti.com/logo.png"
+  },
+  "garanti": {
+   "file": "garanti.png",
+   "type": "image/png",
+   "home": "https://www.garantibbva.com.tr/",
+   "source": "https://www.garantibbva.com.tr/apple-touch-icon.png"
+  },
+  "sabanci": {
+   "file": "sabanci.jpg",
+   "type": "image/jpeg",
+   "home": "https://www.sabanci.com/tr/",
+   "source": "https://www.sabanci.com/tr/images/logo/sabanci-logo.jpg"
+  },
+  "koc-holding": {
+   "file": "koc-holding.png",
+   "type": "image/png",
+   "home": "",
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/da/Ko%C3%A7_Holding_-_logo_%28Turkey%2C_1984%29.svg/330px-Ko%C3%A7_Holding_-_logo_%28Turkey%2C_1984%29.svg.png?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail"
+  },
+  "togg": {
+   "file": "togg.png",
+   "type": "image/png",
+   "home": "https://www.togg.com.tr/",
+   "source": "https://www.togg.com.tr/assets/img/6735df92acab9d477bb1f751_256px.png"
+  },
+  "turk-kizilay": {
+   "file": "turk-kizilay.svg",
+   "type": "image/svg+xml",
+   "home": "https://www.kizilay.org.tr/",
+   "source": "https://www.kizilay.org.tr/assets/images/logokzly.svg"
+  },
+  "trendyol": {
+   "file": "trendyol.png",
+   "type": "image/png",
+   "home": "",
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/Trendyol_logo.svg/330px-Trendyol_logo.svg.png?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail"
+  },
+  "turk-telekom": {
+   "file": "turk-telekom.svg",
+   "type": "image/svg+xml",
+   "home": "https://www.turktelekom.com.tr/",
+   "source": "https://asset.turktelekom.com.tr/SiteAssets/images/logo-mobile.svg"
+  },
+  "vodafone": {
+   "file": "vodafone.png",
+   "type": "image/png",
+   "home": "https://www.vodafone.com.tr/",
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ef/Vodafone_Logo.svg/330px-Vodafone_Logo.svg.png?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail"
+  },
+  "microsoft": {
+   "file": "microsoft.png",
+   "type": "image/png",
+   "home": "https://www.microsoft.com/tr-tr",
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/25/Microsoft_icon.svg/330px-Microsoft_icon.svg.png?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail"
+  },
+  "bosch": {
+   "file": "bosch.webp",
+   "type": "image/webp",
+   "home": "https://www.bosch.com/",
+   "source": "https://assets.bosch.com/media/en/global/history_blog/bosch_starts_business_in_1886/interior-courtyard-and-logo_res_800x450.webp"
+  },
+  "turk-hava": {
+   "file": "turk-hava.png",
+   "type": "image/png",
+   "home": "https://careers.turkishairlines.com/tr-TR/",
+   "source": "https://careers.turkishairlines.com/Content/Images/favicon/apple-icon-57x57.png"
+  },
+  "apple": {
+   "file": "apple.png",
+   "type": "image/png",
+   "home": "https://www.apple.com/",
+   "source": "https://www.apple.com/ac/structured-data/images/knowledge_graph_logo.png?202610011401"
+  },
+  "anthropic": {
+   "file": "anthropic.svg",
+   "type": "image/svg+xml",
+   "home": "https://www.anthropic.com/",
+   "source": "https://www.anthropic.com/"
+  },
+  "asml": {
+   "file": "asml.ico",
+   "type": "image/x-icon",
+   "home": "https://www.asml.com/en",
+   "source": "https://www.asml.com/favicon.ico"
+  },
+  "amazon": {
+   "file": "amazon.svg",
+   "type": "image/svg+xml",
+   "home": "",
+   "source": "https://upload.wikimedia.org/wikipedia/commons/a/a9/Amazon_logo.svg?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=original"
+  },
+  "huawei": {
+   "file": "huawei.png",
+   "type": "image/png",
+   "home": "https://www.huawei.com/en/",
+   "source": "https://www-file.huawei.com/dam/asset/view/1925d2d933444b1d9a2649e4998948cc.png"
+  },
+  "google": {
+   "file": "google.png",
+   "type": "image/png",
+   "home": "",
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3c/Google_Favicon_2025.svg/330px-Google_Favicon_2025.svg.png?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail"
+  },
+  "mercedes": {
+   "file": "mercedes.png",
+   "type": "image/png",
+   "home": "https://group.mercedes-benz.com/en/",
+   "source": "https://group.mercedes-benz.com/system/img/logo.png"
+  },
+  "meta": {
+   "file": "meta.png",
+   "type": "image/png",
+   "home": "https://www.meta.com/en-gb/about/?utm_source=about.meta.com&utm_medium=redirect",
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e7/Wikimedia-logo-meta.svg/330px-Wikimedia-logo-meta.svg.png?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail"
+  },
+  "nvidia": {
+   "file": "nvidia.ico",
+   "type": "image/x-icon",
+   "home": "https://www.nvidia.com/tr-tr/",
+   "source": "https://www.nvidia.com/favicon.ico"
+  },
+  "openai": {
+   "file": "openai.png",
+   "type": "image/png",
+   "home": "https://openai.com/",
+   "source": "https://openai.com/apple-icon.png?apple-icon.3o0tf8iy4mx7y.png"
+  },
+  "spacex": {
+   "file": "spacex.ico",
+   "type": "image/x-icon",
+   "home": "https://www.spacex.com/",
+   "source": "https://www.spacex.com/assets/favicon-spacex.ico"
+  },
+  "volkswagen": {
+   "file": "volkswagen.png",
+   "type": "image/png",
+   "home": "https://www.volkswagen-group.com/en",
+   "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6d/Volkswagen_logo_2019.svg/330px-Volkswagen_logo_2019.svg.png?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail"
+  },
+  "tesla": {
+   "file": "tesla.png",
+   "type": "image/png",
+   "home": "http://www.tesla.co.uk/",
+   "source": "http://www.tesla.co.uk/masterfiles/computer_text/images/Tesla%20Engineering%20Ltd%20Logo.png"
+  }
+ }
+}

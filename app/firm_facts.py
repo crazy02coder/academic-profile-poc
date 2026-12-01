@@ -92,6 +92,8 @@ def _local(fid: str) -> dict | None:
     cached = firms._cached(fid) or {}
     rows = cached.get("rows") or []
     return {"name": pub["name"], "sectors": pub["sectors"], "cities": pub["cities"], "kinds": pub["kinds"],
+            "website": pub.get("website", ""), "countries": pub.get("countries", []),
+            "catalog_names": pub.get("catalog_names", []), "aliases": pub.get("aliases", []),
             "centers": len(pub["centers"]), "areas": [t["name"] for t in (pub.get("areas") or {}).get("tags", [])[:6]],
             "academics": len({r.get("name") for r in rows if r.get("name")}), "papers": len(rows),
             "universities": len({r.get("institution") for r in rows if r.get("institution")})}
@@ -150,7 +152,8 @@ async def answer(fid: str, llm, question: str, messages: list[dict]) -> dict:
     if not local:
         return {"answer": "Firma resmî listede bulunamadı.", "ok": False}
     try:
-        got = await gemini_ask.ask(question, f"Firma: {local['name']} (Türkiye)", messages)
+        country = ", ".join(local.get("countries") or ["Türkiye"])
+        got = await gemini_ask.ask(question, f"Firma: {local['name']} ({country})", messages)
     except RuntimeError as exc:
         return {"answer": str(exc), "ok": False}
     except Exception:  # noqa: BLE001

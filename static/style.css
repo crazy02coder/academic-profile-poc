@@ -4298,3 +4298,12 @@ button.out-tr { animation: outRise .45s cubic-bezier(.2, .8, .2, 1) both; animat
 :root[data-theme="dark"] .fresh-btn:hover { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .fresh-btn svg, .fresh-btn.spinning svg { animation: none; transition: none; transform: none; } }
 
+
+/* Curated company directory and full LinkedIn job details. */
+.firm-country-tag { display: inline-flex; align-items: center; margin-top: 5px; padding: 3px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 10px; font-weight: 700; }
+.firm-job-card > b a { color: inherit; text-decoration: none; }
+.firm-job-card > b a:hover { color: var(--blue); }
+.firm-job-criteria { margin-top: 8px; }
+.firm-job-description { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.firm-job-description summary { color: var(--blue); cursor: pointer; font-weight: 650; }
+.firm-job-description > div { margin-top: 8px; color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; line-height: 1.65; }

@@ -15,3 +15,10 @@ data/atlas/
 build/
 dist/
 .whatsapp.db*
+
+# Curated, source-documented company directory shipped with the app.
+!/data/
+/data/*
+!/data/firm_catalog.json
+!/data/firm_logos/
+!/data/firm_logos/**

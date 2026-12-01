@@ -37,7 +37,7 @@ async def main(limit: int, again: bool) -> int:
         index = {}
     listing = firms.firm_list("")
     if not listing.get("available"):
-        print("Ar-Ge merkezi listesi yok; once uzak veri indirilebilmeli.")
+        print("Firma kataloğu yok; data/firm_catalog.json dosyasını kontrol edin.")
         return 1
     ids = [item["id"] for item in listing["items"]][:limit]
     todo = [fid for fid in ids if again or fid not in index]

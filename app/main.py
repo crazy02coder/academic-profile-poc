@@ -1946,7 +1946,7 @@ async def directory_papers(body: UnitPapersIn):
 
 @app.get("/api/firms")
 async def firm_list(q: str = "", sector: str = "", city: str = "", area: str = ""):
-    """Resmi Ar-Ge / Tasarım Merkezi listesindeki firmalar (marka bazında gruplu)."""
+    """SSB 2026 kataloğu ile seçili AB ve Türkiye şirketleri."""
     return await asyncio.to_thread(firms.firm_list, q[:100], sector[:120], city[:60], area[:120])
 
 
@@ -2020,15 +2020,16 @@ async def firm_patents(fid: str, refresh: bool = False):
 
 @app.get("/api/firms/{fid}/jobs")
 async def firm_jobs_route(fid: str, refresh: bool = False):
-    """Firmanın açık ilanları (staj, tam zamanlı, burs…): Savunma Kariyer ve firmanın ilan sistemi."""
+    """Firmanın LinkedIn'de açık olan iş ilanları ve ilan detayları."""
     if not re.fullmatch(r"[a-z0-9-]{1,80}", fid):
         raise HTTPException(422, "Geçersiz firma kimliği.")
     from . import firm_jobs
     info = await firm_facts.facts(fid)
     if not info:
         raise HTTPException(404, "Firma resmi listede bulunamadı.")
-    website = (info.get("identity") or {}).get("website", "")
-    return await firm_jobs.firm_jobs(fid, info["local"]["name"], website, refresh)
+    website = (info.get("identity") or {}).get("website") or info.get("local", {}).get("website", "")
+    return await firm_jobs.firm_jobs(fid, info["local"]["name"], website, refresh,
+                                     aliases=info.get("local", {}).get("catalog_names", []) + info.get("local", {}).get("aliases", []))
 
 
 @app.get("/api/patents/description")

@@ -96,7 +96,8 @@ async def _wikidata_logo(client, group: dict) -> list[str]:
         e = entities.get(eid) or {}
         claims = e.get("claims") or {}
         value = lambda p: [(c.get("mainsnak") or {}).get("datavalue", {}).get("value") for c in claims.get(p, [])]
-        if not any(isinstance(v, dict) and v.get("id") == "Q43" for v in value("P17")):
+        if "Türkiye" in (group.get("countries") or set()) and not any(
+                isinstance(v, dict) and v.get("id") == "Q43" for v in value("P17")):
             continue
         names = [x.get("value", "") for x in (e.get("labels") or {}).values()]
         names += [a.get("value", "") for v in (e.get("aliases") or {}).values() for a in v]
@@ -431,17 +432,20 @@ def _metadata_urls(record: dict) -> list[str]:
 def _stored_company_websites(group: dict) -> list[str]:
     global _REGISTRY_WEBSITES
     urls = _metadata_urls(group)
+    urls.extend(u for u in (group.get("websites") or set()) if u)
     try:
         centers = industry.centers_path()
-        mtime = centers.stat().st_mtime
-        if _REGISTRY_WEBSITES[0] != mtime:
-            rows = json.loads(centers.read_text(encoding="utf-8")).get("centers", [])
-            _REGISTRY_WEBSITES = (mtime, {r["name"]: _metadata_urls(r) for r in rows if isinstance(r, dict) and r.get("name")})
-        for name in group["centers"]:
-            urls.extend(_REGISTRY_WEBSITES[1].get(name, []))
-    except (OSError, ValueError, TypeError):
+        if centers:
+            mtime = centers.stat().st_mtime
+            if _REGISTRY_WEBSITES[0] != mtime:
+                rows = json.loads(centers.read_text(encoding="utf-8")).get("centers", [])
+                _REGISTRY_WEBSITES = (mtime, {r["name"]: _metadata_urls(r) for r in rows if isinstance(r, dict) and r.get("name")})
+            for name in group.get("centers", []):
+                urls.extend(_REGISTRY_WEBSITES[1].get(name, []))
+    except (OSError, ValueError, TypeError, AttributeError):
         pass
     return list(dict.fromkeys(urls))[:4]
+
 
 
 def _company_name_matches(value: str, group: dict) -> bool:
@@ -568,8 +572,10 @@ async def _origin(kind: str, oid: str, client, previous=None) -> tuple[str, str,
     known = ""
     try:
         async with asyncio.timeout(5):
-            response = await client.get(f"{firms.OPENALEX}/institutions", params={"search": group["name"],
-                "filter": "country_code:TR", "per-page": 10, **OPENALEX_PARAMS})
+            params = {"search": group["name"], "per-page": 10, **OPENALEX_PARAMS}
+            if "Türkiye" in (group.get("countries") or set()):
+                params["filter"] = "country_code:TR"
+            response = await client.get(f"{firms.OPENALEX}/institutions", params=params)
             response.raise_for_status()
             institutions = response.json().get("results") or []
     except (TimeoutError, httpx.HTTPError, ValueError, OSError):
@@ -693,7 +699,10 @@ _PUBLISHED_LOGOS: dict = {"index": None, "mtime": None}
 def _published_logo(oid: str) -> dict:
     """Hazır veride yayımlanmış firma logosu (firm_logos/index.json; scripts/build_firm_logos.py ile toplanır)."""
     from . import remote_data
-    index_path = remote_data.path("firm_logos/index.json")
+    # Prefer the repository's curated, tracked assets. Fall back to the published dataset.
+    index_path = ROOT / "data" / "firm_logos" / "index.json"
+    if not index_path.is_file():
+        index_path = remote_data.path("firm_logos/index.json")
     if index_path is None:
         return {}
     mtime = index_path.stat().st_mtime

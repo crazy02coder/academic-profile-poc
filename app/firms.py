@@ -38,8 +38,15 @@ def _groups() -> dict[str, dict]:
 
 
 def _public(fid: str, g: dict) -> dict:
-    return {"id": fid, "name": g["name"], "centers": g["centers"], "cities": sorted(g["cities"]),
-            "sectors": sorted(g["sectors"]), "kinds": sorted(g["kinds"]), "areas": _areas().get(fid, {})}
+    return {"id": fid, "name": g["name"], "centers": g["centers"], "cities": sorted(x for x in g["cities"] if x),
+            "sectors": sorted(x for x in g["sectors"] if x), "kinds": sorted(x for x in g["kinds"] if x),
+            "areas": _areas().get(fid, {}), "catalog": bool(g.get("catalog")),
+            "catalog_types": sorted(x for x in g.get("catalog_types", set()) if x),
+            "countries": sorted(x for x in g.get("countries", set()) if x),
+            "catalog_names": sorted(x for x in g.get("catalog_names", set()) if x),
+            "aliases": sorted(x for x in g.get("aliases", set()) if x),
+            "sources": sorted(x for x in g.get("sources", set()) if x),
+            "website": next((x for x in sorted(g.get("websites", set())) if x), "")}
 
 
 # ------------------------------------------------------------------ çalışma alanları (scripts/build_firm_areas.py üretir)
@@ -97,31 +104,33 @@ def _profile_links() -> dict[str, list[dict]]:
 
 
 def firm_list(q: str = "", sector: str = "", city: str = "", area: str = "") -> dict:
-    info = industry.centers_info()
-    if not info.get("available"):
+    """SSB kataloğundaki firmalar + seçilmiş AB ve Türkiye şirketleri; arama/filtre için küçük sabit liste."""
+    groups = {fid: g for fid, g in _groups().items() if g.get("catalog")}
+    if not groups:
         return {"available": False, "items": [], "sectors": [], "cities": []}
-    groups = _groups()
     links = _profile_links()
-    areas = _areas()
-    area_counts = Counter(x["name"] for fid in groups for x in areas.get(fid, {}).get("tags", []))
     items = []
     for fid, g in groups.items():
-        if q and not word_match(q, g["name"], *g["centers"]):
+        if q and not word_match(q, g["name"], *g.get("catalog_names", []), *g.get("aliases", []), *g.get("centers", [])):
             continue
         if sector and sector not in g["sectors"]:
             continue
         if city and city not in g["cities"]:
             continue
-        if area and not any(x["name"] == area for x in areas.get(fid, {}).get("tags", [])):
+        if area and not any(x["name"] == area for x in _areas().get(fid, {}).get("tags", [])):
             continue
         cached = _cached(fid)
-        items.append(_public(fid, g) | {"profiles": len(links.get(g["name"], [])),
-                                        "academics": cached.get("academic_count") if cached else None})
-    items.sort(key=lambda x: (-x["profiles"], -(x["academics"] or 0), -len(x["centers"]), fold(x["name"])))
+        pub = _public(fid, g)
+        items.append(pub | {"profiles": len(links.get(g["name"], [])),
+                            "academics": cached.get("academic_count") if cached else None})
+    category_order = {"ssb": 0, "eu": 1, "turkiye": 2}
+    items.sort(key=lambda x: (min((category_order.get(c, 9) for c in x["catalog_types"]), default=9),
+                              -x["profiles"], -(x["academics"] or 0), fold(x["name"])))
+    info = industry.centers_info()
     return {"available": True, "info": info, "total": len(groups), "count": len(items), "items": items[:300],
             "sectors": sorted({s for g in groups.values() for s in g["sectors"] if s}),
             "cities": sorted({c for g in groups.values() for c in g["cities"] if c}),
-            "areas": [{"name": k, "count": n} for k, n in sorted(area_counts.items(), key=lambda x: (-x[1], x[0]))]}
+            "areas": []}
 
 
 # ------------------------------------------------------------------ dış kaynaklar

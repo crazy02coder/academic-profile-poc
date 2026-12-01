@@ -14,6 +14,7 @@ import re
 from functools import lru_cache
 
 from . import remote_data
+from .config import ROOT
 from .text import clean, fold
 
 
@@ -61,16 +62,19 @@ def _words(text: str) -> list[str]:
 
 
 def _index() -> tuple[dict, dict]:
-    """(marka anahtarı → firma grubu, ilk kelime → marka anahtarları). Veri gelmediyse boş döner ve önbelleğe almaz."""
+    """Ar-Ge listesi + sürümlü firma kataloğu: (marka grupları, ilk kelime indeksi)."""
     path = centers_path()
-    if path is None:
+    catalog = ROOT / "data" / "firm_catalog.json"
+    centers_mtime = path.stat().st_mtime if path else 0.0
+    catalog_mtime = catalog.stat().st_mtime if catalog.is_file() else 0.0
+    if not path and not catalog_mtime:
         return {}, {}
-    return _index_of(str(path), path.stat().st_mtime)
+    return _index_of(str(path) if path else "", centers_mtime, str(catalog), catalog_mtime)
 
 
 @lru_cache(maxsize=1)
-def _index_of(path: str, mtime: float) -> tuple[dict, dict]:
-    data = json.loads(open(path, encoding="utf-8").read())
+def _index_of(path: str, mtime: float, catalog_path: str, catalog_mtime: float) -> tuple[dict, dict]:
+    data = json.loads(open(path, encoding="utf-8").read()) if path else {"centers": []}
     cities = {fold(c["city"]) for c in data["centers"]}
     groups: dict[tuple, dict] = {}
     for c in data["centers"]:
@@ -91,6 +95,44 @@ def _index_of(path: str, mtime: float) -> tuple[dict, dict]:
         g["cities"].add(c["city"])
         g["sectors"].add(c["sector"])
         g["kinds"].add(c["kind"])
+
+    # Seçili, kaynak gösterilmiş şirket kataloğu (SSB 2026 + seçili AB/Türkiye şirketleri).
+    try:
+        catalog = json.loads(open(catalog_path, encoding="utf-8").read())
+    except (OSError, ValueError):
+        catalog = {"firms": []}
+    for row in catalog.get("firms", []):
+        name = clean(row.get("name") or "")
+        core = _tokens(name)
+        if not core:
+            continue
+        one = core[0]
+        weak = one in GENERIC or one in cities or len(one) < 4 or one.isdigit() or not one.isalpha()
+        key = tuple(core[:2]) if weak and len(core) > 1 else (one,)
+        # Catalog entries are already vetted; retain short official marks such as 3E, CSH and HTR.
+        brand = name
+        g = groups.setdefault(key, {"name": brand, "key": key, "centers": [], "cities": set(), "sectors": set(),
+                                    "kinds": set(), "nexts": set(), "catalog": True, "catalog_types": set(),
+                                    "countries": set(), "websites": set(), "catalog_names": set(), "aliases": set(), "sources": set()})
+        g.setdefault("catalog_types", set())
+        g.setdefault("countries", set())
+        g.setdefault("websites", set())
+        g.setdefault("catalog_names", set())
+        g.setdefault("aliases", set())
+        g.setdefault("sources", set())
+        g["catalog"] = True
+        g["catalog_types"].add(row.get("category") or "")
+        g["countries"].add(row.get("country") or "")
+        g["websites"].add(row.get("website") or "")
+        g["catalog_names"].add(name)
+        g["aliases"].update(x for x in row.get("aliases", []) if x)
+        g["sources"].add(row.get("source") or "")
+        g["sectors"].add(row.get("sector") or "")
+        if len(core) > len(key):
+            g["nexts"].add(core[len(key)])
+        for alias in row.get("aliases", []):
+            ALIASES[fold(alias)] = " ".join(key)
+
     by_first: dict[str, list[tuple]] = {}
     for key in groups:
         by_first.setdefault(key[0], []).append(key)
@@ -147,10 +189,19 @@ def mentions(text: str) -> list[tuple[dict, str]]:
 
 def centers_info() -> dict:
     path = centers_path()
-    if path is None:
+    catalog_path = ROOT / "data" / "firm_catalog.json"
+    try:
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        catalog = {}
+    if path is None and not catalog:
         return {"available": False}
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return {"available": True, "count": len(data["centers"]), "imported": data.get("imported"), "source": data.get("source")}
+    data = json.loads(path.read_text(encoding="utf-8")) if path else {"centers": []}
+    rows = catalog.get("firms", [])
+    counts = {key: sum(1 for row in rows if row.get("category") == key) for key in ("ssb", "eu", "turkiye", "global")}
+    return {"available": True, "count": len(data["centers"]), "imported": data.get("imported"),
+            "source": data.get("source"), "catalog_count": len(rows), "counts": counts,
+            "catalog_updated": catalog.get("updated"), "catalog_sources": catalog.get("sources", [])}
 
 
 def _row_text(row: dict) -> str:
