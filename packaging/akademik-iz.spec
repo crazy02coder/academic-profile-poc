@@ -25,7 +25,9 @@ hiddenimports = collect_submodules("app") + collect_submodules("uvicorn")
 # Veri dosyaları, sürücüler ya da dinamik içe aktarmalar taşıyan paketler bütünüyle alınır.
 for package in ("scrapling", "curl_cffi", "playwright", "patchright", "langdetect", "browserforge",
                 "apify_fingerprint_datapoints", "ddgs", "primp", "certifi", "tld", "rapidfuzz", "websockets", "pypdf",
-                "google.genai", "neonize", "segno"):
+                "google.genai", "neonize", "segno",
+                # Uygulama penceresi: pywebview ve Windows'ta WebView2'ye köprü (pythonnet)
+                "webview", "clr_loader", "pythonnet", "proxy_tools", "bottle"):
     try:
         d, b, h = collect_all(package)
     except Exception:  # paket kurulu değilse atlanır

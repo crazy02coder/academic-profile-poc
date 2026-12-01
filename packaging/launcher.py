@@ -2,8 +2,10 @@
 
 Açılınca:
   1. Sunucuyu (FastAPI + uvicorn) arka planda, boş bir yerel portta başlatır.
-  2. Logolu küçük bir kontrol penceresi gösterir: adres, durum, "Uygulamayı aç" ve "Kapat".
-  3. Sunucu hazır olunca uygulamayı varsayılan tarayıcıda açar.
+  2. Uygulamanın kendi penceresini açar (pywebview; Windows'ta Edge WebView2): önce logolu yükleme ekranı, sunucu
+     hazır olunca aynı pencerede uygulama. Adres çubuğu, sağ tık menüsü ve geliştirici araçları yoktur; dış
+     bağlantılar varsayılan tarayıcıda açılır. Pencerenin boyutu ve yeri hatırlanır.
+  3. WebView2 yoksa (eski Windows) eski yol: küçük kontrol penceresi ve varsayılan tarayıcı.
   4. Tarama için bilgisayarın Chrome'unu (yoksa Edge'ini) kullanır; ikisi de yoksa ilk açılışta Chromium indirir.
 Pencere kapanınca sunucu da kapanır.
 
@@ -63,6 +65,50 @@ import webbrowser  # noqa: E402
 
 TITLE = "Akademik İz"
 DEFAULT_PORT = 8000
+WINDOW_FILE = BASE / "data" / "window.json"  # pencerenin son boyutu ve yeri
+# Uygulama penceresinin kalıcı verisi (yerel depolama, çerezler): her açılışta silinmesin diye diskte tutulur.
+WEBVIEW_DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "AkademikIz" / "webview"
+
+SPLASH = """<!doctype html><html lang="tr"><head><meta charset="utf-8"><style>
+:root{--bg:#fff;--text:#0a0a0b;--muted:#6b6b73;--line:#e9e9ec;--accent:#0f766e;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--text:#f4f4f5;--muted:#8e8e96;--line:#232326;--accent:#4fd1c5}}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif;
+  overflow:hidden;user-select:none;cursor:default}
+body{display:grid;place-items:center}
+.wrap{display:flex;flex-direction:column;align-items:center;gap:18px;animation:in .5s cubic-bezier(.2,.7,.2,1) both}
+.logo{width:84px;height:84px;border-radius:22px;box-shadow:0 18px 40px -16px rgba(0,0,0,.35);animation:float 3.2s ease-in-out infinite}
+h1{font-size:26px;font-weight:650;letter-spacing:-.02em}
+p.sub{color:var(--muted);margin-top:-12px}
+.bar{width:220px;height:3px;border-radius:3px;background:var(--line);overflow:hidden;position:relative}
+.bar::after{content:"";position:absolute;inset:0;width:40%;border-radius:3px;background:var(--accent);animation:run 1.4s cubic-bezier(.4,0,.2,1) infinite}
+#status{color:var(--muted);font-size:13px;min-height:20px;text-align:center;max-width:420px;transition:opacity .2s}
+#status.err{color:#dc2626}
+@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes float{50%{transform:translateY(-4px)}}
+@keyframes run{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body><div class="wrap">
+<img class="logo" src="__LOGO__" alt="">
+<h1>Akademik İz</h1><p class="sub">Araştırma keşif platformu</p>
+<div class="bar" id="bar"></div><div id="status">Başlatılıyor…</div></div>
+<script>function setStatus(t,err){const s=document.getElementById("status");s.textContent=t;s.classList.toggle("err",!!err);
+if(err)document.getElementById("bar").style.visibility="hidden";}</script></body></html>"""
+
+
+def _splash() -> str:
+    import base64
+    logo = BASE / "packaging" / "akademik-iz-128.png"
+    data = "data:image/png;base64," + base64.b64encode(logo.read_bytes()).decode() if logo.exists() else ""
+    return SPLASH.replace("__LOGO__", data)
+
+
+def _geometry() -> dict:
+    try:
+        g = json.loads(WINDOW_FILE.read_text(encoding="utf-8"))
+        return {k: int(g[k]) for k in ("width", "height", "x", "y") if isinstance(g.get(k), (int, float))}
+    except (OSError, ValueError):
+        return {}
 
 
 def _running_instance(port: int) -> bool:
@@ -148,12 +194,100 @@ def main() -> None:
         from app.config import rea_command
         print(f"ok {len(app.routes)} utf8={sys.flags.utf8_mode} rea={bool(rea_command())}", flush=True)
         return
-    if _running_instance(DEFAULT_PORT):
-        webbrowser.open(f"http://127.0.0.1:{DEFAULT_PORT}/")
+    if _running_instance(DEFAULT_PORT):  # zaten açık: yalnız pencere açılır, ikinci sunucu başlatılmaz
+        url = f"http://127.0.0.1:{DEFAULT_PORT}/"
+        try:
+            _app_window(None, url, {})
+        except Exception:  # noqa: BLE001
+            webbrowser.open(url)
         return
     port = _free_port(DEFAULT_PORT)
+    try:
+        server = Server(port)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[başlatma] {type(exc).__name__}: {exc}", flush=True)
+        _tk_window(None, f"Uygulama başlatılamadı: {type(exc).__name__}. Ayrıntı: {LOGS / 'app.log'}")
+        return
+    server.start()
+    state = {"browsers": "checking", "say": None}
+
+    def browsers():
+        missing = _browsers_missing()
+        if missing:
+            state["browsers"] = "installing"
+            ok = _install_browsers(missing, lambda t: state["say"] and state["say"](t))
+            state["browsers"] = "ready" if ok else "failed"
+        else:
+            state["browsers"] = "ready"
+
+    threading.Thread(target=browsers, name="browsers", daemon=True).start()
+    try:
+        import webview  # noqa: F401
+        _app_window(server, server.url + "/", state)
+    except Exception as exc:  # noqa: BLE001 — WebView2 yok ya da açılamadı: tarayıcıyla devam
+        print(f"[pencere] {type(exc).__name__}: {exc}; tarayıcıya geçiliyor", flush=True)
+        _tk_window(server, "", state)
+    server.stop()
+    time.sleep(0.5)
+    os._exit(0)
+
+
+def _app_window(server, url: str, state: dict) -> None:
+    """Uygulamanın kendi penceresi: yükleme ekranı → sunucu hazır olunca uygulama."""
+    import webview
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True  # DOI, YÖK, ilan bağlantıları tarayıcıda
+    webview.settings["ALLOW_DOWNLOADS"] = True                  # Excel / PDF indirme
+    webview.settings["SHOW_DEFAULT_MENUS"] = False
+    geo = _geometry()
+    window = webview.create_window(TITLE, html=_splash() if server else None, url=None if server else url,
+                                   width=geo.get("width", 1360), height=geo.get("height", 880), x=geo.get("x"), y=geo.get("y"),
+                                   min_size=(980, 640), background_color="#FFFFFF", text_select=True, zoomable=True)
+    done = {"loaded": not server}
+
+    def say(text: str, err: bool = False):
+        if not done["loaded"]:
+            try:
+                window.evaluate_js(f"setStatus({json.dumps(text)}, {json.dumps(err)})")
+            except Exception:  # noqa: BLE001 — pencere kapanıyor olabilir
+                pass
+
+    state["say"] = say
+
+    def save_geometry():
+        try:
+            WINDOW_FILE.parent.mkdir(parents=True, exist_ok=True)
+            WINDOW_FILE.write_text(json.dumps({"width": window.width, "height": window.height, "x": window.x, "y": window.y}),
+                                   encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            pass
+
+    window.events.closing += save_geometry
+
+    def boot():
+        if server is None:
+            return
+        while not server.ready:
+            if not server.thread.is_alive():
+                say(f"Sunucu başlatılamadı. Ayrıntı: {LOGS / 'app.log'}", True)
+                return
+            time.sleep(0.2)
+        if state.get("browsers") == "installing":
+            say("Tarama bileşenleri indiriliyor (bir kez)… Uygulama açılıyor.")
+            time.sleep(1.2)
+        done["loaded"] = True
+        window.load_url(url)
+
+    WEBVIEW_DATA.mkdir(parents=True, exist_ok=True)
+    icon = BASE / "packaging" / "akademik-iz-128.png"
+    webview.start(boot, debug=False, private_mode=False, storage_path=str(WEBVIEW_DATA),
+                  icon=str(icon) if icon.exists() else None)
+
+
+def _tk_window(server, error: str = "", state: dict | None = None) -> None:
+    """Yedek yol (WebView2 yok): küçük kontrol penceresi, uygulama varsayılan tarayıcıda açılır."""
     import tkinter as tk
     from tkinter import ttk
+    state = state if state is not None else {"browsers": "ready"}
 
     root = tk.Tk()
     root.title(TITLE)
@@ -173,27 +307,18 @@ def main() -> None:
         root._logo = logo  # çöp toplayıcı resmi silmesin
     ttk.Label(frame, text=TITLE, font=("Segoe UI", 18, "bold")).grid(row=0, column=1, sticky="w")
     ttk.Label(frame, text="Araştırma keşif platformu", foreground="#6b6b73").grid(row=1, column=1, sticky="w")
-    status = tk.StringVar(value="Başlatılıyor…")
+    status = tk.StringVar(value=error or "Başlatılıyor…")
     ttk.Label(frame, textvariable=status, wraplength=320).grid(row=2, column=1, sticky="w", pady=(10, 0))
     buttons = ttk.Frame(frame)
     buttons.grid(row=3, column=0, columnspan=2, sticky="e", pady=(18, 0))
     open_btn = ttk.Button(buttons, text="Uygulamayı aç", state="disabled")
     open_btn.grid(row=0, column=0, padx=(0, 8))
-    close_btn = ttk.Button(buttons, text="Kapat")
+    close_btn = ttk.Button(buttons, text="Kapat", command=root.destroy)
     close_btn.grid(row=0, column=1)
-
-    def say(text: str):
-        root.after(0, status.set, text)
-
-    try:
-        server = Server(port)
-    except Exception as exc:  # noqa: BLE001
-        print(f"[başlatma] {type(exc).__name__}: {exc}", flush=True)
-        status.set(f"Uygulama başlatılamadı: {type(exc).__name__}. Ayrıntı: {LOGS / 'app.log'}")
-        close_btn.configure(command=root.destroy)
+    if server is None:
         root.mainloop()
         return
-    server.start()
+    state["say"] = lambda text: root.after(0, status.set, text)
     open_btn.configure(command=lambda: webbrowser.open(server.url + "/"))
 
     def shutdown():
@@ -203,45 +328,26 @@ def main() -> None:
 
     close_btn.configure(command=shutdown)
     root.protocol("WM_DELETE_WINDOW", shutdown)
-    state = {"opened": False, "browsers": "checking"}
-
-    def browsers():
-        missing = _browsers_missing()
-        if missing:
-            state["browsers"] = "installing"
-            ok = _install_browsers(missing, say)
-            state["browsers"] = "ready" if ok else "failed"
-        else:
-            state["browsers"] = "ready"
-        refresh()
-
-    def refresh():
-        if not server.ready:
-            return
-        note = {"checking": "", "installing": " · tarama bileşenleri indiriliyor",
-                "failed": " · tarama bileşenleri indirilemedi (internet bağlantısını kontrol edip yeniden açın)",
-                "ready": ""}[state["browsers"]]
-        say(f"Çalışıyor: {server.url}{note}")
+    opened = {"done": False}
 
     def wait_ready():
         if server.ready:
             open_btn.configure(state="normal")
-            refresh()
-            if not state["opened"]:
-                state["opened"] = True
+            note = {"installing": " · tarama bileşenleri indiriliyor",
+                    "failed": " · tarama bileşenleri indirilemedi (internet bağlantısını kontrol edip yeniden açın)"}.get(state["browsers"], "")
+            status.set(f"Çalışıyor: {server.url}{note}")
+            if not opened["done"]:
+                opened["done"] = True
                 webbrowser.open(server.url + "/")
+            root.after(2000, wait_ready)
             return
         if not server.thread.is_alive():
             status.set(f"Sunucu başlatılamadı. Ayrıntı: {LOGS / 'app.log'}")
             return
         root.after(250, wait_ready)
 
-    threading.Thread(target=browsers, name="browsers", daemon=True).start()
     root.after(250, wait_ready)
     root.mainloop()
-    server.stop()
-    time.sleep(0.5)
-    os._exit(0)
 
 
 if __name__ == "__main__":
