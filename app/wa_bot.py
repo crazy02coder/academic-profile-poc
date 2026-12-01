@@ -22,34 +22,57 @@ from .text import fold, name_score
 log = logging.getLogger(__name__)
 # Kişi adından sonra gelen istek sözcüğü
 # Tüm cevaplar kayıtlı profilden gelir (yapay zekâya gönderilmez). Sözcük → bölüm.
-_WORDS = {"pubs": "yayin yayinlar yayinlari makale makaleler makaleleri",
-          "profile": "profil profili ozet bilgi kim",
+# Uygulamadaki profil sekmeleriyle aynı: Yayınlar, Akademik geçmiş, Dersler, Tezler, Projeler, İş birlikleri,
+# Patentler, Ekstra bilgi (+ tek tek: ödüller, üyelikler, görevler, deneyim, eğitim). Önce çok sözcüklü ifadeler.
+_PHRASES = {"akademik gecmis": "career", "akademik kariyer": "career", "is birlikleri": "collab", "is birligi": "collab",
+            "ekstra bilgi": "extra", "ek bilgi": "extra", "is deneyimi": "experience", "is gecmisi": "experience",
+            "verdigi dersler": "courses", "yonettigi tezler": "theses", "arastirma projeleri": "projects",
+            "idari gorevler": "admin", "ilgi alanlari": "extra", "calisma alanlari": "extra", "sanatsal faaliyetler": "art"}
+_WORDS = {"pubs": "yayin yayinlar yayinlari makale makaleler makaleleri bildiri bildiriler kitap kitaplar eser eserler",
+          "profile": "profil profili ozet bilgi bilgiler kim hakkinda",
+          "career": "kariyer gecmis gecmisi unvan unvanlar akademik",
           "courses": "ders dersler dersleri",
-          "theses": "tez tezler tezleri",
-          "projects": "proje projeler projeleri",
-          "patents": "patent patentler patentleri",
-          "awards": "odul oduller odulleri",
-          "memberships": "uyelik uyelikler uyelikleri",
+          "theses": "tez tezler tezleri danismanlik",
+          "projects": "proje projeler projeleri tubitak bap",
+          "collab": "isbirligi isbirlikleri ortak ortaklar firma firmalar sanayi",
+          "patents": "patent patentler patentleri bulus buluslar",
+          "extra": "ekstra ilgi alan alanlar",
+          "awards": "odul oduller odulleri tesvik",
+          "memberships": "uyelik uyelikler uyelikleri dernek",
           "admin": "gorev gorevler gorevleri idari",
-          "experience": "deneyim deneyimler deneyimi tecrube is",
+          "experience": "deneyim deneyimler deneyimi tecrube",
           "art": "sanat sanatsal",
-          "education": "egitim ogrenim mezuniyet",
-          "career": "kariyer unvanlar akademik"}
+          "education": "egitim ogrenim mezuniyet okul",
+          "score": "puan puani docentlik"}
 ASKS = {w: kind for kind, words in _WORDS.items() for w in words.split()}
-LABELS = {"courses": "Verdiği dersler", "theses": "Yönettiği tezler", "projects": "Projeler", "patents": "Patentler",
-          "awards": "Ödüller", "memberships": "Üyelikler", "admin": "İdari görevler", "experience": "Deneyim",
-          "art": "Sanatsal etkinlikler", "education": "Eğitim", "career": "Akademik kariyer"}
-HELP = ("Komutlar:\n• <ad soyad> - dersler, yayınlar, projeler → tireden sonra virgülle istediğin kadar istek\n"
-        "• <ad soyad> yayınlar → son yayınlar\n• <ad soyad> → kısa profil\n"
-        "• Aynı adlı birden çok kişi çıkarsa numarasını yaz (1, 2…)\n"
-        "• İstekler: yayınlar, profil, dersler, tezler, projeler, patentler, ödüller, üyelikler, görevler, deneyim, eğitim, kariyer\n"
-        "• Kişi açıldıktan sonra yalnız istek de yazabilirsin: \"tezler\"\n• yardım")
+LABELS = {"career": "Akademik geçmiş", "courses": "Dersler", "theses": "Yönettiği tezler", "projects": "Projeler",
+          "collab": "İş birlikleri", "patents": "Patentler", "extra": "Ekstra bilgi", "awards": "Ödüller",
+          "memberships": "Üyelikler", "admin": "İdari görevler", "experience": "Deneyim", "art": "Sanatsal faaliyetler",
+          "education": "Eğitim"}
+TABS = "yayınlar, akademik geçmiş, dersler, tezler, projeler, iş birlikleri, patentler, ekstra bilgi"
+HELP = ("Her mesaja @akademikIz ile başla.\n\n"
+        "Örnekler:\n"
+        "• @akademikIz Serdar Müldür - yayınlar, dersler, projeler\n"
+        "• @akademikIz Gülsüm Kayabaşı Koru - akademik geçmiş, tezler\n"
+        "• @akademikIz Serdar Müldür → kısa profil\n"
+        "• @akademikIz 2 → aynı adlı kişilerden 2.'yi seç\n"
+        "• @akademikIz patentler → son açılan kişinin patentleri\n\n"
+        f"İstenebilenler (profildeki sekmeler): {TABS}.\n"
+        "Tek tek de olur: ödüller, üyelikler, görevler, deneyim, eğitim.")
 STATE: dict = {"choices": [], "ask": "", "jid": "", "name": "", "messages": [], "at": 0.0}
 _BUSY = asyncio.Lock()
 
 
+# Bot yalnız "@akademikIz" ile başlayan mesajlara cevap verir (küçük-büyük harf ve "akademek" yazımı da olur).
+TRIGGER = re.compile(r"^\s*@\s*akadem[ie]k\s*[iİı]z\b[\s:,.-]*", re.I)
+
+
 async def handle(text: str) -> None:
-    """Kendi sohbetten gelen her mesaj; hatalar cevap olarak yazılır, bağlantı düşmez."""
+    """Kendi sohbetten gelen mesaj; "@akademikIz" ile başlamıyorsa yok sayılır. Hatalar cevap olarak yazılır."""
+    m = TRIGGER.match(text or "")
+    if not m:
+        return
+    text = text[m.end():].strip() or "yardım"
     try:
         async with _BUSY:  # mesajlar sırayla cevaplanır
             await _handle(text.strip())
@@ -123,8 +146,12 @@ async def _handle(text: str) -> None:
 
 # ------------------------------------------------------------------ kişi bulma
 def _kind(ask: str) -> str:
-    """"verdiği dersler" → courses: sondan başlayarak tanınan ilk sözcük."""
-    for w in reversed(re.findall(r"[a-z]+", fold(ask))):
+    """"akademik geçmiş" → career: önce çok sözcüklü ifade, sonra sondan başlayarak tanınan ilk sözcük."""
+    t = " ".join(re.findall(r"[a-z]+", fold(ask)))
+    for phrase, kind in _PHRASES.items():
+        if phrase in t:
+            return kind
+    for w in reversed(t.split()):
         if w in ASKS:
             return ASKS[w]
     return ""
@@ -223,7 +250,7 @@ async def _respond(result: dict, asks: list[str]) -> None:
         if kind := _kind(a):
             await _reply_result(result, kind)
         else:
-            await _say(f"\"{a}\" tanınmadı. Yazılabilecekler: yayınlar, profil, " + ", ".join(LABELS.values()).lower())
+            await _say(f"\"{a}\" tanınmadı. İstenebilenler: {TABS}. Örnekler için: @akademikIz yardım")
 
 
 async def _reply_result(result: dict, ask: str) -> None:
@@ -244,15 +271,18 @@ async def _reply_result(result: dict, ask: str) -> None:
         more = f"\n…toplam {len(pubs)} yayın; tamamı uygulamada." if len(pubs) > 15 else ""
         await _say(f"{head}{' — ' + where if where else ''}\nSon yayınlar ({len(pubs)}):\n" + ("\n".join(lines) or "Yayın bulunamadı.") + more)
         return
+    if ask == "score":
+        await _say(f"{head}: doçentlik ve teşvik puanı uygulamada hesaplanıyor (profil → Doçentlik ve teşvik puanı).")
+        return
     if ask in LABELS:
         rows = _section(result, ask)
         title = f"{head} — {LABELS[ask]}"
         if not rows:
             await _say(f"{title}: kayıtlı profilde yok." + (" Profil yalnız yayınlarla taranmış; uygulamadan tam profil çıkar." if result.get("light") else ""))
             return
-        shown = rows[:25]
-        more = f"\n…toplam {len(rows)}; tamamı uygulamada." if len(rows) > len(shown) else ""
-        await _say(f"{title} ({len(rows)}):\n" + "\n".join(shown) + more)
+        shown, n = rows[:30], sum(not r.startswith("*") for r in rows)
+        more = f"\n…toplam {n}; tamamı uygulamada." if len(rows) > len(shown) else ""
+        await _say(f"{title} ({n}):\n" + "\n".join(shown) + more)
         return
     links = p.get("links") or {}
     parts = [f"{head}", where, p.get("department") or ""]
@@ -268,11 +298,54 @@ async def _reply_result(result: dict, ask: str) -> None:
 
 
 def _section(result: dict, kind: str) -> list[str]:
-    """Kayıtlı profilin YÖK bölümünden satırlar (en yeni önce)."""
+    """Profil sekmesinin satırları; birden çok bölümü olan sekmeler (Akademik geçmiş, Projeler, Ekstra bilgi) birleştirilir."""
+    yok = (result.get("profile") or {}).get("yok") or {}
+    if kind == "career":
+        return _titled("Kariyer", _part(result, "career")) + _titled("Eğitim", _part(result, "education")) + \
+            _titled("İdari görevler", _part(result, "admin")) + _titled("Deneyim", _part(result, "experience"))
+    if kind == "projects":
+        rows = _part(result, "projects")
+        for x in yok.get("tr_projects") or []:
+            bits = [x.get("title", ""), " · ".join(str(v) for v in (x.get("year"), x.get("group"), x.get("number"), x.get("role")) if v)]
+            rows.append("• " + " — ".join(b for b in bits if b) + (f"\n  {x['url']}" if x.get("url") else ""))
+        return rows
+    if kind == "theses":
+        rows = _part(result, "theses")
+        known = " ".join(fold(r) for r in rows)
+        for x in (yok.get("tez_merkezi") or {}).get("advised") or []:
+            if x.get("title") and fold(x["title"])[:40] not in known:
+                rows.append("• " + " — ".join(str(v) for v in (x.get("year"), x["title"], x.get("type"), x.get("university")) if v))
+        return rows
+    if kind == "collab":
+        rows = [f"• {c.get('name', '')} — {' · '.join(v for v in (c.get('title'), c.get('institution')) if v)}" for c in yok.get("collaborators") or []]
+        firms = [f"• {x.get('name', '')} — {len(x.get('evidence') or [])} kanıt ({', '.join(sorted({e.get('type', '') for e in x.get('evidence') or []}))})"
+                 for x in result.get("industry") or [] if x.get("name")]
+        return _titled("Akademisyenler", rows) + _titled("Firmalar", firms)
+    if kind == "extra":
+        p = result.get("profile") or {}
+        ints = [f"• {x}" for x in p.get("interests") or []]
+        return _titled("İlgi alanları", ints) + _titled("Ödüller", _part(result, "awards")) + \
+            _titled("Üyelikler", _part(result, "memberships")) + _titled("Sanatsal faaliyetler", _part(result, "art"))
+    return _part(result, kind)
+
+
+def _titled(title: str, rows: list[str]) -> list[str]:
+    return [f"*{title}*"] + rows if rows else []
+
+
+def _part(result: dict, kind: str) -> list[str]:
+    """Tek YÖK bölümünün satırları (en yeni önce)."""
     yok = (result.get("profile") or {}).get("yok") or {}
     sec = (yok.get("sections") or {}).get(kind) or (yok.get(kind) if kind in ("education", "career") else None) or []
     out = []
-    if kind == "courses":
+    def year(x):  # sıralama: satırdaki en büyük yıl
+        found = re.findall(r"(?:19|20)\d{2}", " ".join(str(v) for v in x.values() if isinstance(v, str)))
+        return max(found) if found else ""
+    if sec and all("title" in x for x in sec):  # yeni YÖK biçimi: başlık + etiketler + ayrıntı
+        for x in sorted(sec, key=year, reverse=True) if kind in ("courses", "theses") else sec:
+            bits = [x.get("title", ""), " · ".join(x.get("labels") or []), x.get("detail", ""), x.get("extra", "")]
+            out.append("• " + " — ".join(b for b in bits if b) + (f"\n  {x['url']}" if x.get("url") else ""))
+    elif kind == "courses":
         for x in sorted(sec, key=lambda x: x.get("Dönem", ""), reverse=True):
             out.append(f"• {x.get('Dönem', '')} · {x.get('Ders Adı', '')} ({x.get('group', '')}, {x.get('Dili', '')}, {x.get('Saat', '')} saat)")
     elif kind == "theses":
