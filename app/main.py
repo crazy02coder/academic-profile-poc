@@ -2588,7 +2588,15 @@ async def university_faculty(uid: str, name: str = "", metrics: bool = True, ref
         if site:
             return site
         if not d:
-            raise HTTPException(404, "Bu birimin kadrosu ne YÖK Akademik'te ne de üniversite sitesinde bulunabildi.")
+            # Kadro yok ama YÖK birim listesinde bölümler olabilir (yeni kurulan fakülte): bölümler kadrosuz gösterilir.
+            names = await yokdir.faculty_departments(uid, name[:200])
+            if not names:
+                raise HTTPException(404, "Bu birimin kadrosu ne YÖK Akademik'te ne de üniversite sitesinde bulunabildi.")
+            uni = await yokdir._university(uid) or {}
+            links = yokdir.department_links(uid, name[:200])
+            return {"university": uni.get("name", ""), "faculty": yokdir.display_uni(name[:200]), "people": [],
+                    "departments": [{"name": n, "key": n, "count": 0, "url": links.get(n, "")} for n in names],
+                    "domain": "", "checked_at": time.time()}
     # Öğrenci dizini için bütün kayıtlı profillerin yayın/atıf metriklerini okumaya gerek yok.
     return {**d, "people": _staff_metrics(d["people"], d["university"]) if metrics else d["people"]}
 

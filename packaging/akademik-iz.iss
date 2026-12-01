@@ -44,6 +44,8 @@ Name: "desktopicon"; Description: "Masaüstüne kısayol oluştur"; GroupDescrip
 
 [Files]
 Source: "..\dist\AkademikIz\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Uygulama penceresi Edge WebView2 ister; yoksa Microsoft'un küçük kurucusu çalışır (internetten indirir).
+Source: "MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsWebView2
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -51,6 +53,7 @@ Name: "{group}\{#AppName} kaldır"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
+Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Microsoft Edge WebView2 kuruluyor…"; Flags: waituntilterminated; Check: NeedsWebView2
 Filename: "{app}\{#AppExe}"; Description: "{#AppName} uygulamasını şimdi başlat"; Flags: nowait postinstall skipifsilent
 
 [InstallDelete]
@@ -63,3 +66,20 @@ Type: filesandordirs; Name: "{app}\_internal\data"
 Type: filesandordirs; Name: "{app}\_internal\.cache"
 Type: files; Name: "{app}\_internal\.ai-settings.json"
 Type: files; Name: "{app}\_internal\.app-settings.json"
+
+[Code]
+const WV2 = '\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+
+function HasWebView2(Root: Integer; Key: String): Boolean;
+var V: String;
+begin
+  Result := RegQueryStringValue(Root, Key + WV2, 'pv', V) and (V <> '') and (V <> '0.0.0.0');
+end;
+
+{ WebView2 makine geneline (HKLM) ya da kullanıcıya (HKCU) kurulmuş olabilir. }
+function NeedsWebView2: Boolean;
+begin
+  Result := not (HasWebView2(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients')
+              or HasWebView2(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients')
+              or HasWebView2(HKCU, 'Software\Microsoft\EdgeUpdate\Clients'));
+end;

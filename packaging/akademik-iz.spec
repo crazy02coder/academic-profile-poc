@@ -15,6 +15,10 @@ datas = [(str(ROOT / "static"), "static"),
          (str(ROOT / "app" / "criteria"), "app/criteria"),
          (str(ROOT / "app" / "demo"), "app/demo"),
          (str(ROOT / "app" / "wos_records.json"), "app"),
+         # Sürümlü firma kataloğu: app/industry.py yerelden okur, uzak veri setinde yok.
+         (str(ROOT / "data" / "firm_catalog.json"), "data"),
+         # Depodaki firma logoları (app/org_assets.py önce bunlara bakar).
+         (str(ROOT / "data" / "firm_logos"), "data/firm_logos"),
          # REA (Node betikleri); Node'u Playwright'ın sürücüsünden gelir (bkz. app/config.py rea_command).
          (str(ROOT / "node_modules"), "node_modules"),
          (str(ROOT / "packaging" / "akademik-iz.ico"), "packaging"),

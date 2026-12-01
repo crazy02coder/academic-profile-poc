@@ -716,7 +716,9 @@ def _published_logo(oid: str) -> dict:
         return {"skip": True}  # doğru logo bulunamadı: arayüz baş harfleri gösterir
     if not entry or not re.fullmatch(r"[a-z0-9-]{1,180}\.(?:png|jpg|gif|webp|ico|svg)", entry.get("file") or ""):
         return {}
-    image = remote_data.path(f"firm_logos/{entry['file']}")
+    image = ROOT / "data" / "firm_logos" / entry["file"]  # depodaki logo önce; yoksa yayımlanmış veriden
+    if not image.is_file():
+        image = remote_data.path(f"firm_logos/{entry['file']}")
     if image is None:
         return {}
     return {"data": base64.b64encode(image.read_bytes()).decode("ascii"), "type": entry.get("type") or "image/png",

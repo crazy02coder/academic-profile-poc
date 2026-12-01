@@ -4051,8 +4051,9 @@ async function selectYokFaculty(i, refresh = false) {
   try {
     const data = await api(`/api/universities/${encodeURIComponent(d.id)}/faculty?name=${encodeURIComponent(fac.raw)}${refresh ? "&refresh=1" : ""}`);
     if (!active()) return;
-    if (!data.people.length) { body.innerHTML = `<div class="col-empty">Bu birimde akademisyen kaydı bulunamadı (YÖK Akademik ve üniversite sitesi).</div>`; return; }
+    if (!data.people.length && !data.departments?.length) { body.innerHTML = `<div class="col-empty">Bu birimde akademisyen kaydı bulunamadı (YÖK Akademik ve üniversite sitesi).</div>`; return; }
     d.facData = data; renderYokDeps();
+    if (!data.people.length) body.insertAdjacentHTML("afterbegin", `<div class="col-empty">Bölümler YÖK'te kayıtlı ama henüz akademisyen kaydı yok (yeni birim olabilir).</div>`);
     if (data.source === "site") body.insertAdjacentHTML("afterbegin", `<div class="col-empty">${esc(data.notice)}</div>`);
     loadYokRoles(d, fac.raw);  // YÖK'te kayıtlı görev yoksa dekan/bölüm başkanı hazır veri setinden
   } catch (e) { if (active()) body.innerHTML = `<div class="col-empty">${esc(e.message)}</div>`; }

@@ -278,7 +278,7 @@ def _app_window(server, url: str, state: dict) -> None:
         window.load_url(url)
 
     WEBVIEW_DATA.mkdir(parents=True, exist_ok=True)
-    icon = BASE / "packaging" / "akademik-iz-128.png"
+    icon = BASE / "packaging" / "akademik-iz.ico"  # Windows (WinForms) yalnız .ico kabul eder; PNG uygulamayı çökertir
     webview.start(boot, debug=False, private_mode=False, storage_path=str(WEBVIEW_DATA),
                   icon=str(icon) if icon.exists() else None)
 
