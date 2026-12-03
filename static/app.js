@@ -1728,7 +1728,7 @@ function tfCard(host, query, lead) {
   }).catch(() => {});
 }
 document.addEventListener("click", (e) => {
-  if (e.target.closest('[data-tab="more"]') && S.result?.profile?.name) setTimeout(() => tfCard($('[data-panel="more"] .stack'), { person: S.result.profile.name }, "Bu akademisyenin adının geçtiği Teknofest takımları. Satıra tıklayınca takım ayrıntısı açılır."), 80);
+  if (e.target.closest('[data-tab="more"]') && S.result?.profile?.name) setTimeout(() => tfCard($('[data-panel="more"] .stack'), { person: S.result.profile.name, institution: S.result.profile.institution || "" }, "Bu akademisyenin üniversitesinden, takım listesinde ya da danışman olarak adının geçtiği Teknofest takımları. Satıra tıklayınca takım ayrıntısı açılır."), 80);
 });
 
 // =================================================================== YAYINDAN TEZ ÖNERİSİ
@@ -1760,14 +1760,19 @@ function thesisIdeaBox(p) {
       <div class="idea-form"><div class="input"><input id="ideaName" maxlength="60" placeholder="Adın soyadın"></div><div class="input"><input id="ideaDept" maxlength="80" placeholder="Bölümün / mezun olduğun bölüm"></div>
         <select class="select" id="ideaLevel" aria-label="Düzey"><option>yüksek lisans</option><option>doktora</option></select></div>
       <textarea id="ideaMsg" class="idea-msg" rows="7" aria-label="Mesaj taslağı"></textarea>
-      <div class="actions"><button class="btn sm primary" type="button" data-idea-copy>${icon("file")}Kopyala</button><span class="faint">Mesajı sistem göndermez; düzenleyip kendin gönderirsin. Yazdıkların saklanmaz.</span></div>`;
+      <div class="actions"><button class="btn sm primary" type="button" data-idea-mail>${icon("mail")}Mail gönder</button><button class="btn sm" type="button" data-idea-copy>${icon("file")}Kopyala</button><span class="faint">Mail senin Gmail hesabından, Gönder'e basınca gider. Yazdıkların saklanmaz.</span></div>`;
     hydrateIcons(box);
     const fill = () => {
       const x = r.directions[+($("input[name=ideaDir]:checked", box)?.value || 0)], name = $("#ideaName").value.trim() || "[adınız]", dept = $("#ideaDept").value.trim() || "[bölümünüz]";
       $$(".idea", box).forEach((el) => el.classList.toggle("on", $("input", el).checked));
-      $("#ideaMsg").value = `Merhaba Sayın Hocam, ben ${name}; ${dept} alanından geliyorum ve ${$("#ideaLevel").value} yapmayı planlıyorum. “${p.title}”${p.year ? ` (${p.year})` : ""} başlıklı çalışmanız üzerine yazıyorum. ${x.message || x.text} Bu konuda danışmanlığınız hakkında görüşmek üzere uygun olduğunuz bir zamanda kısa bir görüşme rica ediyorum. Saygılarımla, ${name}`;
+      $("#ideaMsg").value = `Merhaba Sayın Hocam,\n\nBen ${name}; ${dept} alanından geliyorum ve ${$("#ideaLevel").value} yapmayı planlıyorum. “${p.title}”${p.year ? ` (${p.year})` : ""} başlıklı çalışmanız üzerine yazıyorum.\n\n${x.message || x.text}\n\nBu konuda danışmanlığınız hakkında görüşmek üzere uygun olduğunuz bir zamanda kısa bir görüşme rica ediyorum.\n\nSaygılarımla,\n${name}`;
     };
     $$("input, select", box).forEach((el) => { if (el.id !== "ideaMsg") el.oninput = el.onchange = fill; });
+    $("[data-idea-mail]", box).onclick = () => {
+      const prof = S.result?.profile || {}, y = prof.yok || {};
+      mailModal({ to: y.email || prof.email || "", subject: `Tez danışmanlığı hakkında: ${p.title}`.slice(0, 200), body: $("#ideaMsg").value,
+        refTitle: p.title, refMeta: [teacher, p.year, p.venue].filter(Boolean).join(" · ") });
+    };
     $("[data-idea-copy]", box).onclick = async () => { try { await navigator.clipboard.writeText($("#ideaMsg").value); toast("Mesaj kopyalandı."); } catch { $("#ideaMsg").select(); toast("Kopyalanamadı; metni seçip kopyalayın."); } };
     fill();
   };
@@ -2553,7 +2558,35 @@ const existingChat = (p) => S.chats.find((c) => fold(c.name) === fold(p.name)
   && (!c.institution || fold(c.institution).includes(fold(p.university)) || fold(p.university).includes(fold(c.institution))));
 const startFromYok = (p) => p.source === "openalex"
   ? (p.site ? startJob(p.site, p.name) : newPersonModal("", p.name))  // YÖK yokken: kurum sitesinden, açık kaynaklarla
-  : startJob(p.university, p.name, () => post("/api/jobs", { name: p.name, yok_url: p.url, university: p.university, department: p.department || p.faculty || "", email: p.email || "" }));
+  : extractProfileModal(p);
+
+// Yeni profil: neyin çıkarılacağı sorulur; yayınlar seçiliyse WoS'ta da taranıp taranmayacağı ayrıca sorulur.
+function extractProfileModal(p) {
+  let prefs = {};
+  try { prefs = JSON.parse(localStorage.getItem("extractPrefs") || "{}") || {}; } catch { prefs = {}; }
+  const chosen = new Set(prefs.sections || REFRESH_SECTIONS.map(([id]) => id));
+  chosen.add("profile");
+  openModal(`<form id="extractForm"><div class="modal-heading"><span class="modal-emblem">${icon("user")}</span><div><h2 id="extractTitle">Neyi çıkarmak istiyorsunuz?</h2><p class="muted">${esc(p.name)}${p.university ? ` · ${esc(p.university)}` : ""} · Yalnız seçtiğin bilgiler toplanır.</p></div></div><div class="pick-all"><button class="link" type="button" data-pick-all>Tümünü seç</button></div><div class="refresh-grid">${REFRESH_SECTIONS.map(([id, title, desc, ic]) => `<label class="refresh-choice"><input type="checkbox" name="section" value="${id}" ${chosen.has(id) ? "checked" : ""} ${id === "profile" ? "disabled" : ""}><span class="choice-icon">${icon(ic)}</span><span><b>${title}</b><small>${id === "profile" ? "Kimlik bilgisi her zaman alınır" : desc}</small></span></label>`).join("")}</div><fieldset class="refresh-sources" id="extractWos"><legend>Web of Science</legend><p class="muted" style="margin:0 0 8px">Yayınlar Web of Science'ta da taransın mı? Daha uzun sürer, bazen doğrulama ister.</p><div class="source-options"><label><input type="radio" name="wos" value="1" ${prefs.wos !== false ? "checked" : ""}><span>Evet, WoS da taransın</span></label><label><input type="radio" name="wos" value="0" ${prefs.wos === false ? "checked" : ""}><span>Hayır, WoS olmasın</span></label></div></fieldset><div class="modal-footer"><button class="btn" type="button" data-close>Vazgeç</button><button class="btn primary" id="extractSubmit" type="submit">${icon("user")}Profili çıkar</button></div></form>`);
+  $(".modal-box").setAttribute("aria-labelledby", "extractTitle");
+  const form = $("#extractForm"), boxes = $$("[name=section]:not([disabled])", form), picker = $("[data-pick-all]", form);
+  const picked = () => ["profile", ...boxes.filter((b) => b.checked).map((b) => b.value)];
+  const update = () => {
+    $("#extractWos").hidden = !picked().includes("publications");
+    picker.textContent = boxes.every((b) => b.checked) ? "Seçimi kaldır" : "Tümünü seç";
+  };
+  picker.onclick = () => { const all = boxes.every((b) => b.checked); boxes.forEach((b) => { b.checked = !all; }); update(); };
+  form.onchange = update;
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const sections = picked(), all = sections.length === REFRESH_SECTIONS.length;
+    const wos = sections.includes("publications") && $("[name=wos]:checked", form)?.value === "1";
+    localStorage.setItem("extractPrefs", JSON.stringify({ sections, wos }));
+    closeModal();
+    startJob(p.university, p.name, () => post("/api/jobs", { name: p.name, yok_url: p.url, university: p.university, department: p.department || p.faculty || "", email: p.email || "", sections: all ? null : sections, wos }),
+      "hazırlanıyor", all ? null : sections, wos);
+  };
+  update();
+}
 
 async function viewPeople(q = "") {
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Akademisyenler" }]);
@@ -3263,15 +3296,16 @@ function openCampusCard(key) {
 }
 // 3B kampüs görünümü (three.js): binalar zeminden yükselerek gelir, gölgeli; kamera yukarıdan süzülerek yerleşir.
 // Sürükle: döndür · Sağ tık/Shift+sürükle: kaydır · Tekerlek: yakınlaş · Bina üstüne gel: adı.
-async function mountCampus3d(host, uid) {
+async function mountCampus3d(host, uid, opts = {}) {
   if (host.dataset.ready) return;
   host.dataset.ready = "1";
   host.innerHTML = `<div class="loading-line" style="padding:16px"><span class="spinner"></span>Binalar OpenStreetMap'ten okunuyor…</div>`;
   let data, THREE;
-  try { [data, THREE] = await Promise.all([api(`/api/universities/${encodeURIComponent(uid)}/campus3d`, { quiet: true }), import("/static/vendor/three.module.min.js")]); }
+  const sceneUrl = opts.url || `/api/universities/${encodeURIComponent(uid)}/campus3d`, ownLabel = opts.own || "Üniversite", pinLabel = opts.pin || "Kampüs";
+  try { [data, THREE] = await Promise.all([api(sceneUrl, { quiet: true }), import("/static/vendor/three.module.min.js")]); }
   catch (e) { host.dataset.ready = ""; host.innerHTML = `<p class="faint" style="padding:16px">3B görünüm şu an hazırlanamadı (${esc(e.message || "veri alınamadı")}).</p>`; return; }
   if (!host.isConnected) return;
-  host.innerHTML = `<canvas></canvas><div class="campus-3d-tip" data-3d-tip>Sürükle: döndür · Shift+sürükle: kaydır · Tekerlek: yakınlaş</div><div class="campus-3d-legend"><span><i style="background:#4263eb"></i>Üniversite</span><span><i style="background:#ced4da"></i>Diğer binalar</span><span><i style="background:#e03131"></i>Kampüs</span></div>`;
+  host.innerHTML = `<canvas></canvas><div class="campus-3d-tip" data-3d-tip>Sürükle: döndür · Shift+sürükle: kaydır · Tekerlek: yakınlaş</div><div class="campus-3d-legend"><span><i style="background:#4263eb"></i>${esc(ownLabel)}</span><span><i style="background:#ced4da"></i>Diğer binalar</span><span><i style="background:#e03131"></i>${esc(pinLabel)}</span></div>`;
   const canvas = $("canvas", host), dark = document.documentElement.dataset.theme === "dark" || document.body.classList.contains("dark");
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -3467,7 +3501,8 @@ document.addEventListener("click", (e) => {
   if (tab) {
     const wrap = tab.closest(".campus-view"), three = tab.dataset.campusView === "3d", box = $("[data-campus-3d]", wrap);
     $$("[data-campus-view]", wrap).forEach((b) => b.classList.toggle("on", b === tab));
-    $("iframe", wrap).hidden = three; box.hidden = !three;
+    const flat = $("iframe, [data-flat-map]", wrap); if (flat) flat.hidden = three; box.hidden = !three;
+    if (!three) flat?._kick?.();
     if (three && S.uni) { mountCampus3d(box, S.uni.id); box._kick?.(); }
   }
 });
@@ -4632,7 +4667,7 @@ function renderProfile(r, chat) {
   const patentKeys = () => new Set([...(sec.patents || []).map((x) => x.title), ...[...(r.patents?.items || []), ...(r.patents?.possible || [])].flatMap((x) => [x.title, x.title_en])].filter(Boolean).map(fold));
   const pubList = () => { const keys = patentKeys(); return r.publications.filter((x) => !/patent/.test(fold(`${x.type || ""} ${x.venue || ""}`)) && !keys.has(fold(x.title || ""))); };
   const publicationTable = mountPublicationTable($("#profilePublications"), "pub", "pubs", pubList(), "year", { rowId: "pubs", sourceFor: pubSrc, extra: { label: "Tezler", count: nTheses + (tez.own || []).length, panel: "theses" } });
-  if (p.name) tfCard($('[data-panel="more"] .stack'), { person: p.name }, "Bu akademisyenin adının geçtiği Teknofest takımları. Satıra tıklayınca takım ayrıntısı açılır.");
+  if (p.name) tfCard($('[data-panel="more"] .stack'), { person: p.name, institution: p.institution || "" }, "Bu akademisyenin üniversitesinden, takım listesinde ya da danışman olarak adının geçtiği Teknofest takımları. Satıra tıklayınca takım ayrıntısı açılır.");
   const drawPubs = () => publicationTable.update(pubList());
   S.redrawPubs = drawPubs;
 
@@ -5408,6 +5443,7 @@ async function viewSystem() {
       <div class="card card-pad" id="scoreCard">${skeleton(3)}</div>
       <div class="settings-label">Bildirimler</div>
       <div class="card card-pad ai-card" id="notifyCard">${skeleton(2)}</div>
+      <div class="card card-pad ai-card key-card" id="mailCard">${skeleton(2)}</div>
       <div class="settings-label">Sistem</div>
       <div class="card card-pad"><div class="card-title">${icon("settings")}Site ve veri tarifleri</div>
           <div class="recipe-block"><b>Site tarifleri (REA)</b><p class="muted">REA sitelerin arka plandaki isteklerini öğrenir; sayfa yapısı değişince yeniden öğrenir.</p>
@@ -5423,6 +5459,7 @@ async function viewSystem() {
   epoSettingsCard();
   openalexSettingsCard();
   notifySettingsCard();
+  mailSettingsCard();
   testSourceBlock();
   scoreSettingsCard();
   contractsCard();
@@ -5869,6 +5906,64 @@ async function searchSettingsCard() {
   draw();
 }
 
+// E-posta: kullanıcının kendi Gmail hesabı (uygulama şifresi). Şifre arayüze geri gelmez; uygulama kendiliğinden mail atmaz.
+async function mailSettingsCard() {
+  const card = $("#mailCard");
+  let cfg;
+  try { cfg = await api("/api/settings/mail"); } catch { if (card) card.innerHTML = `<p class="muted">E-posta ayarı okunamadı.</p>`; return; }
+  if (!card?.isConnected) return;
+  const draw = (message = "") => {
+    card.innerHTML = `<div class="card-title">${icon("mail")}E-posta (Gmail)${cfg.configured ? `<span class="spacer"></span><span class="badge">Bağlı</span>` : ""}</div>
+      <p class="muted" style="margin:0 0 12px">Tez önerisi gibi yerlerdeki mesajlar senin Gmail hesabından gider. Normal Gmail şifren çalışmaz: Google hesabı → Güvenlik → 2 adımlı doğrulama açık olmalı → <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Uygulama şifreleri</a>'nden 16 haneli şifre al.</p>
+      <form class="ai-form" id="mailForm" autocomplete="off">
+        <div class="field"><label for="mailUser">Gmail adresi</label><div class="input"><input id="mailUser" type="email" value="${esc(cfg.user)}" placeholder="ornek@gmail.com"></div></div>
+        <div class="field"><label for="mailName">Görünen ad</label><div class="input"><input id="mailName" maxlength="80" value="${esc(cfg.name)}" placeholder="Adın Soyadın"></div></div>
+        <div class="field"><label for="mailPass">Uygulama şifresi</label><div class="input"><input id="mailPass" type="password" autocomplete="new-password" placeholder="${cfg.configured ? "Kayıtlı; değiştirmek için yazın" : "xxxx xxxx xxxx xxxx"}"></div></div>
+      </form>
+      <div class="actions key-actions"><button class="btn primary sm" type="button" data-mail-save>Kaydet</button>
+        ${cfg.configured ? `<button class="btn sm" type="button" data-mail-test>${icon("mail")}Kendime deneme gönder</button><span class="spacer"></span><button class="btn sm danger" type="button" data-mail-clear>${icon("trash")}Kaldır</button>` : ""}</div>
+      <p class="muted ai-note" data-mail-status role="status">${esc(message)}</p>
+      <p class="faint ai-note">Şifre yalnız bu bilgisayarda saklanır. Gönder'e basmadan hiçbir mail gitmez; günde en çok ${cfg.daily_limit} mail.</p>`;
+    hydrateIcons(card);
+    const status = (text) => { $("[data-mail-status]", card).textContent = text; };
+    $("[data-mail-save]", card).onclick = async () => {
+      status("Kaydediliyor…");
+      try { cfg = await post("/api/settings/mail", { user: $("#mailUser").value, name: $("#mailName").value, password: $("#mailPass").value }); draw("Kaydedildi. \"Kendime deneme gönder\" ile bağlantıyı dene."); }
+      catch (e) { status(e.message || "Kaydedilemedi."); }
+    };
+    $("[data-mail-test]", card)?.addEventListener("click", async () => {
+      status("Gönderiliyor…");
+      try { await post("/api/settings/mail/test", {}); status(`Deneme maili ${cfg.user} adresine gönderildi.`); } catch (e) { status(e.message || "Gönderilemedi."); }
+    });
+    $("[data-mail-clear]", card)?.addEventListener("click", async () => {
+      try { cfg = await post("/api/settings/mail", { clear: true }); draw("Gmail bağlantısı kaldırıldı."); } catch (e) { status(e.message); }
+    });
+  };
+  draw();
+}
+// Tek alıcıya mail penceresi: alıcı, konu ve metin düzenlenebilir; gönderim yalnız Gönder'e basınca.
+async function mailModal({ to = "", subject = "", body = "", refTitle = "", refMeta = "" }) {
+  let cfg = { configured: false };
+  try { cfg = await api("/api/settings/mail"); } catch { /* aşağıda uyarı */ }
+  openModal(`<form id="mailSendForm"><div class="modal-heading"><span class="modal-emblem">${icon("mail")}</span><div><h2 id="mailSendTitle">Mail gönder</h2><p class="muted">${cfg.configured ? `Gönderen: ${esc(cfg.name ? `${cfg.name} <${cfg.user}>` : cfg.user)}` : "Gmail bağlı değil"}</p></div></div>
+    ${cfg.configured ? "" : `<div class="notice warn">${icon("info")}<div>Önce Ayarlar → E-posta (Gmail) bölümünden adresini ve uygulama şifreni gir. <a href="#/sistem" data-close>Ayarlara git</a></div></div>`}
+    <div class="field"><label for="mailTo">Kime</label><div class="input"><input id="mailTo" type="email" required value="${esc(to)}" placeholder="hoca@universite.edu.tr"></div></div>
+    <div class="field"><label for="mailSubject">Konu</label><div class="input"><input id="mailSubject" required maxlength="200" value="${esc(subject)}"></div></div>
+    ${refTitle ? `<div class="mail-ref"><small>İlgili çalışma (mailde kart olarak görünür)</small><b>${esc(refTitle)}</b>${refMeta ? `<span class="faint">${esc(refMeta)}</span>` : ""}</div>` : ""}
+    <div class="field"><label for="mailBody">Mesaj</label><textarea id="mailBody" class="idea-msg" rows="10" required maxlength="8000">${esc(body)}</textarea></div>
+    <label class="mail-cc"><input type="checkbox" id="mailCc" checked> Bana da kopya gönder</label>
+    <p class="mail-status muted" role="status" data-mail-send-status></p>
+    <div class="modal-footer"><button class="btn" type="button" data-close>Vazgeç</button><button class="btn primary" type="submit" ${cfg.configured ? "" : "disabled"}>${icon("mail")}Gönder</button></div></form>`);
+  const form = $("#mailSendForm"), status = $("[data-mail-send-status]", form);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $("button[type=submit]", form); btn.disabled = true; status.textContent = "Gönderiliyor…";
+    try {
+      const r = await post("/api/mail/send", { to: $("#mailTo").value.trim(), subject: $("#mailSubject").value, body: $("#mailBody").value, cc_self: $("#mailCc").checked, ref_title: refTitle, ref_meta: refMeta });
+      closeModal(); toast(`Mail gönderildi: ${esc(r.to)}`);
+    } catch (err) { status.textContent = err.message || "Gönderilemedi."; btn.disabled = false; }
+  };
+}
 // YÖK istek hızı (1-5). Profil çıkarma her zaman bir üst kademeden çalışır.
 async function speedSettingsCard() {
   const card = $("#speedCard");
@@ -5998,12 +6093,29 @@ function firmMoney(r) {
   return `${s} ${unit}${r.year ? ` (${r.year})` : ""}`.trim();
 }
 function firmFactsHtml(f, { compact = false } = {}) {
-  const id = f.identity || {}, l = f.local || {};
+  const id = f.identity || {}, l = f.local || {}, li = f.linkedin || {};
   const stat = (v, label, extra = "") => `<div><b>${v == null || v === "" ? "—" : typeof v === "number" ? count(v) : esc(v)}</b><span>${esc(label)}${extra}</span></div>`;
   const row = (ic, label, value) => value ? `<div class="uf-row"><span class="uf-ic">${icon(ic)}</span><div><small>${esc(label)}</small><p>${value}</p></div></div>` : "";
   const link = (url, text) => safeUrl(url) ? `<a href="${esc(safeUrl(url))}" target="_blank" rel="noopener">${esc(text)} ${icon("external")}</a>` : "";
-  const site = (id.website || "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+  const website = id.website || l.website || "";
+  const site = website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
   const line = [id.founded && `Kuruluş ${id.founded}`, id.hq || l.cities?.join(", "), l.sectors?.[0]].filter(Boolean);
+  const bars = (items = []) => items.map((x) => `<div class="ff-bar"><span>${esc(x.name)}</span><b>${fmtNum(x.count)}</b></div>`).join("");
+  const sourceLinks = (f.source_links || []).filter((x) => safeUrl(x.url));
+  const coords = Array.isArray(id.coords) && id.coords.length === 2 ? id.coords.map(Number) : null;
+  const map = coords && coords.every(Number.isFinite) && Math.abs(coords[0]) <= 90 && Math.abs(coords[1]) <= 180
+    ? `<div class="ff-map"><iframe title="${esc(l.name || "Firma")} konum haritası" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${coords[1] - .012},${coords[0] - .008},${coords[1] + .012},${coords[0] + .008}&layer=mapnik&marker=${coords[0]},${coords[1]}"></iframe><a href="https://www.openstreetmap.org/?mlat=${coords[0]}&mlon=${coords[1]}#map=17/${coords[0]}/${coords[1]}" target="_blank" rel="noopener">Haritayı OpenStreetMap'te aç ${icon("external")}</a></div>` : "";
+  const meter = (items = [], tone = "") => { const max = Math.max(1, ...items.map((x) => x.count)); return `<div class="li-meter">${items.map((x, i) => `<div class="li-row" style="--i:${i}"><span class="li-name">${esc(x.name)}</span><b>${fmtNum(x.count)}</b><span class="li-track"><i class="${tone}" style="--w:${Math.max(6, Math.round(x.count / max * 100))}%"></i></span></div>`).join("")}</div>`; };
+  const liUrl = safeUrl(li.company_url || li.company_search_url);
+  const linkedinHtml = (li.profile_sample || li.job_areas?.length || li.schools?.length || li.company_search_url) ? `<section class="li-box">
+    <header class="li-head"><span class="li-logo">in</span><div><b>LinkedIn görünümü</b><small>Herkese açık ilanlar ve profil örneklemi</small></div><span class="spacer"></span>
+      ${liUrl ? `<a class="btn sm" href="${esc(liUrl)}" target="_blank" rel="noopener">${li.company_url ? "Şirket sayfası" : "LinkedIn'de bul"} ${icon("external")}</a>` : ""}</header>
+    <div class="li-grid">
+      ${li.job_areas?.length ? `<div class="li-card"><div class="li-card-head">${icon("briefcase")}<b>${esc(li.job_areas_source || "LinkedIn ilanları")}</b><span class="li-total">${fmtNum(li.job_areas.reduce((a, x) => a + x.count, 0))}</span></div>${meter(li.job_areas)}<p class="li-note">İş alanına göre açık ilan sayısı.</p></div>` : ""}
+      ${li.schools?.length ? `<div class="li-card"><div class="li-card-head">${icon("cap")}<b>Çalışanların okulları</b><span class="li-total">${fmtNum(li.profile_sample)} profil</span></div>${meter(li.schools, "alt")}<p class="li-note">${fmtNum(li.profile_sample)} indekslenmiş herkese açık profilden; tüm çalışanları temsil etmez.</p></div>`
+        : li.profile_sample ? `<div class="li-card li-empty">${icon("cap")}<p>${fmtNum(li.profile_sample)} herkese açık profilde mezun olunan okul bilgisi bulunamadı.</p></div>` : ""}
+      ${!li.profile_sample && !li.job_areas?.length && !li.schools?.length ? `<div class="li-card li-empty">${icon("info")}<p>Herkese açık arama sonuçlarında şu an profil veya ilan verisi yok. LinkedIn'de doğrudan aratabilirsin.</p></div>` : ""}
+    </div></section>` : "";
   return `${line.length ? `<p class="uf-line ff-line">${line.map(esc).join(" · ")}</p>` : ""}
     <div class="uf-stats">${stat(id.employees?.value, "çalışan", id.employees?.year ? ` · ${esc(id.employees.year)}` : "")}${stat(id.founded || null, "kuruluş")}
       ${stat(l.academics || null, "akademisyen")}${stat(l.papers || null, "ortak yayın")}${stat(l.universities || null, "üniversite")}${stat(l.centers || null, "Ar-Ge / tasarım merkezi")}</div>
@@ -6012,6 +6124,7 @@ function firmFactsHtml(f, { compact = false } = {}) {
       ${row("briefcase", "Sektör", esc([id.industry, ...(l.sectors || [])].filter(Boolean).filter((v, i, a) => a.findIndex((x) => fold(x) === fold(v)) === i).join(" · ")))}
       ${l.areas?.length ? row("layers", "Çalışma alanları", l.areas.map((a) => `<span class="chip">${esc(a)}</span>`).join(" ")) : ""}
       ${row("map", "Merkez", esc(id.hq || ""))}
+      ${row("map", "Adres", esc(id.address || ""))}
       ${row("globe", "Şehirler", esc((l.cities || []).join(", ")))}
       ${compact ? "" : row("user", "Kilit kişiler", esc(id.people || ""))}
       ${compact ? "" : row("user", "Kurucu", esc(id.founder || ""))}
@@ -6019,8 +6132,11 @@ function firmFactsHtml(f, { compact = false } = {}) {
       ${compact ? "" : row("grid", "Ürünler", esc(id.products || ""))}
       ${row("external", "Bağlantılar", [link(website, site), link(id.wikipedia, "Vikipedi")].filter(Boolean).join(" · "))}
     </div>
+    ${id.description ? `<p class="ff-description">${esc(id.description)}</p>` : ""}
+    ${linkedinHtml}${compact ? map : `<div data-firm-loc></div>`}
+    ${sourceLinks.length ? `<details class="ff-sources"><summary>Kaynak bağlantıları (${sourceLinks.length})</summary><div>${sourceLinks.map((x) => `<a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">${esc(x.label || x.url)} ${icon("external")}</a>`).join("")}</div></details>` : ""}
     ${!Object.keys(id).length ? `<p class="uf-empty">Bu firma için Vikipedi/Wikidata künyesi bulunamadı; katalog ve yayın/iş birliği kayıtları yine görüntülenebilir.</p>` : ""}
-    <p class="uf-src">Kaynak: ${esc([...new Set([...(f.sources || []), ...(l.sources || []), ...(l.centers ? ["Sanayi ve Teknoloji Bakanlığı Ar-Ge listesi"] : []), "OpenAlex / TR Dizin"])].join(" · "))}</p>`;
+    <p class="uf-src">Kaynak: ${esc([...new Set([...(f.sources || []), ...(l.sources || []), ...(l.centers ? ["Sanayi ve Teknoloji Bakanlığı Ar-Ge listesi"] : []), ...(l.papers ? ["OpenAlex / TR Dizin"] : [])])].join(" · ") || "Henüz kaynak kaydı yok")}</p>`;
 }
 function openFirmPeek(card, id, name) {
   const html = `<div class="peek-cover uni">${organizationLogo("firms", id, name, "peek-logo xl")}</div>
@@ -6105,10 +6221,155 @@ async function renderFirmOverview(fid, name, refresh = false) {
     const f = await api(`/api/firms/${encodeURIComponent(fid)}/facts${refresh ? "?refresh=1" : ""}`, { quiet: true });
     if (!box.isConnected) return;
     box.innerHTML = firmFactsHtml(f); hydrateIcons(box); animateCounts(box);
+    mountFirmLocation($("[data-firm-loc]", box), fid, f);
   } catch (e) { box.innerHTML = `<p class="notice warn">${esc(e.message)}</p>`; }
   finally { button.disabled = false; }
 }
 
+// Firma konumu (Genel bakış): üniversite kampüsü gibi Harita / 3B görünüm. Konum künyedeki koordinattan, yoksa
+// OpenStreetMap'te firmanın adını taşıyan ofis/fabrika kaydından; bulunamazsa kutu gösterilmez.
+async function mountFirmLocation(host, fid, f) {
+  if (!host) return;
+  host.innerHTML = `<div class="loading-line" style="padding:12px 0"><span class="spinner"></span>Firmanın konumları aranıyor…</div>`;
+  let loc = null;
+  try { loc = (await api(`/api/firms/${encodeURIComponent(fid)}/location`, { quiet: true })).location; } catch { loc = null; }
+  if (!host.isConnected) return;
+  if (!loc) { host.innerHTML = ""; return; }
+  const name = f?.local?.name || loc.name || "Firma";
+  const places = (loc.places && loc.places.length ? loc.places : [{ lat: loc.lat, lon: loc.lon, name: loc.name || name, address: loc.address || "", head: true }]);
+  const route = (p) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
+  const osm = `https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lon}#map=17/${loc.lat}/${loc.lon}`;
+  const city = (p) => (p.address || "").split(",").map((x) => x.trim()).filter((x) => x && !/^\d/.test(x) && !/türkiye|turkey/i.test(x)).slice(-2, -1)[0] || "";
+  host.innerHTML = `<div class="sv-group firm-loc"><div class="sv-group-head"><b>Konumlar</b><span>${fmtNum(places.length)} yer · ${esc(loc.source || "OpenStreetMap")}</span></div>
+    <div class="campus-view"><div class="firm-map" data-flat-map></div></div>
+    <div class="firm-places">${places.map((p, i) => `<button type="button" class="firm-place${i ? "" : " on"}" data-firm-place="${i}" style="--i:${Math.min(i, 12)}">
+        <span class="firm-place-n">${i + 1}</span><span class="firm-place-main"><b>${esc(p.name)}</b><small>${esc([p.head ? "Merkez" : "", city(p)].filter(Boolean).join(" · ") || "Konum")}</small></span></button>`).join("")}</div>
+    <div class="campus-foot"><a class="btn sm primary" href="${esc(route(places[0]))}" target="_blank" rel="noopener" data-firm-route>${icon("map")}Yol tarifi al</a>
+      <a class="sv-src" href="${esc(osm)}" target="_blank" rel="noopener">${icon("external")}Haritayı OpenStreetMap'te aç</a></div></div>`;
+  hydrateIcons(host);
+  const map = flatMap($("[data-flat-map]", host), places, (i) => {
+    $$("[data-firm-place]", host).forEach((b) => b.classList.toggle("on", +b.dataset.firmPlace === i));
+    const r = $("[data-firm-route]", host); if (r && places[i]) r.href = route(places[i]);
+  });
+  $$("[data-firm-place]", host).forEach((b) => b.onclick = () => map.go(+b.dataset.firmPlace));
+}
+// Hafif karo haritası (OpenStreetMap karoları; inmezse anahtarsız Esri sokak haritası): kesirli yakınlaşma, sürükle/tekerlek, işaretler ve noktalar arası uçuş
+// (uzaklaşıp yaklaşarak). Kütüphane gerekmez; karolar inmezse düz zemin üstünde işaretler yine görünür.
+function flatMap(host, places, onFocus) {
+  host.innerHTML = `<canvas></canvas><div class="firm-map-label" hidden></div><div class="firm-map-zoom"><button type="button" data-z="1" aria-label="Yakınlaş">+</button><button type="button" data-z="-1" aria-label="Uzaklaş">−</button><button type="button" data-z="0" aria-label="Hepsini göster">⤢</button></div><div class="firm-map-attr">© OpenStreetMap katkıcıları</div>`;
+  const canvas = $("canvas", host), ctx = canvas.getContext("2d"), label = $(".firm-map-label", host);
+  const dark = document.documentElement.dataset.theme === "dark" || document.body.classList.contains("dark");
+  const tiles = new Map(), calm = calmMotion();
+  const wx = (lon) => (lon + 180) / 360, wy = (lat) => { const s = Math.sin(lat * Math.PI / 180); return .5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
+  const pts = places.map((p) => ({ ...p, x: wx(p.lon), y: wy(p.lat) }));
+  let W = 0, H = 0, dpr = 1, view = { x: pts[0].x, y: pts[0].y, z: 15 }, anim = null, raf = 0, sel = 0, touring = null, drag = null;
+  const fit = () => {
+    if (pts.length === 1) return { x: pts[0].x, y: pts[0].y, z: 15.5 };
+    const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const span = Math.max((Math.max(...xs) - Math.min(...xs)) / Math.max(1, W - 120), (Math.max(...ys) - Math.min(...ys)) / Math.max(1, H - 120), 1e-9);
+    return { x: cx, y: cy, z: Math.max(3, Math.min(15.5, Math.log2(1 / (span * 256)))) };
+  };
+  const tile = (z, x, y) => {
+    const n = 2 ** z; if (y < 0 || y >= n) return null; x = ((x % n) + n) % n;
+    const key = `${z}/${x}/${y}`; let t = tiles.get(key);
+    if (!t) {
+      // Tuvalden piksel okunmadığı için CORS gerekmez. OSM karosu inmezse (ağ/engel) aynı karo Esri'den istenir.
+      t = new Image(); t.onload = kick;
+      t.onerror = () => { if (!t.dataset.alt) { t.dataset.alt = "1"; t.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`; } };
+      t.src = `https://tile.openstreetmap.org/${key}.png`; tiles.set(key, t); if (tiles.size > 400) tiles.delete(tiles.keys().next().value);
+    }
+    return t.complete && t.naturalWidth ? t : null;
+  };
+  const toScreen = (p, v = view) => { const k = 256 * 2 ** v.z; return [(p.x - v.x) * k + W / 2, (p.y - v.y) * k + H / 2]; };
+  const draw = (now) => {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = dark ? "#1a2230" : "#e8edf2"; ctx.fillRect(0, 0, W, H);
+    ctx.filter = dark ? "invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)" : "none";
+    const z = Math.max(0, Math.min(19, Math.floor(view.z))), size = 256 * 2 ** (view.z - z), n = 2 ** z;
+    const cx = view.x * n, cy = view.y * n, x0 = Math.floor(cx - W / 2 / size), x1 = Math.floor(cx + W / 2 / size), y0 = Math.floor(cy - H / 2 / size), y1 = Math.floor(cy + H / 2 / size);
+    for (let tx = x0; tx <= x1; tx += 1) for (let ty = y0; ty <= y1; ty += 1) {
+      const sx = (tx - cx) * size + W / 2, sy = (ty - cy) * size + H / 2;
+      let img = tile(z, tx, ty);
+      if (img) { ctx.drawImage(img, sx, sy, size + .5, size + .5); continue; }
+      // Karo henüz inmedi: bir üst katmandaki karonun ilgili çeyreği büyütülerek çizilir (boş kare görünmesin).
+      for (let up = 1; up <= 4 && z - up >= 0; up += 1) {
+        const p = tile(z - up, tx >> up, ty >> up); if (!p) continue;
+        const part = (p.naturalWidth || 256) / 2 ** up, ox = (tx - ((tx >> up) << up)) * part, oy = (ty - ((ty >> up) << up)) * part;
+        ctx.drawImage(p, ox, oy, part, part, sx, sy, size + .5, size + .5); break;
+      }
+    }
+    ctx.filter = "none";
+    // İşaretler: seçili olan büyük, nabız halkalı; diğerleri numaralı küçük iğne.
+    pts.forEach((p, i) => {
+      const [x, y] = toScreen(p), on = i === sel;
+      if (x < -40 || y < -40 || x > W + 40 || y > H + 40) return;
+      if (on && !calm) { const t = (now / 1400) % 1; ctx.beginPath(); ctx.arc(x, y, 10 + t * 26, 0, Math.PI * 2); ctx.fillStyle = `rgba(232, 89, 12, ${.35 * (1 - t)})`; ctx.fill(); }
+      const r = on ? 13 : 10;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y - r - 6, r, Math.PI * .78, Math.PI * .22); ctx.closePath();
+      ctx.fillStyle = on ? "#e8590c" : dark ? "#2dd4bf" : "#0f766e"; ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 6; ctx.fill(); ctx.shadowBlur = 0;
+      ctx.fillStyle = "#fff"; ctx.font = `700 ${on ? 12 : 11}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(i + 1), x, y - r - 6);
+    });
+    const p = pts[sel];
+    if (p) { const [x, y] = toScreen(p); label.hidden = false; label.innerHTML = `<b>${esc(p.name)}</b>${p.address ? `<small>${esc(p.address.split(",").slice(1, 4).join(",").trim())}</small>` : ""}`;
+      label.style.transform = `translate(-50%, -100%) translate(${x}px, ${y - 42}px)`; label.style.opacity = x > 0 && x < W && y > 0 && y < H ? "1" : "0"; }
+  };
+  const ease = (t) => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  const frame = (now) => {
+    raf = 0;
+    if (!host.isConnected) { touring = null; return; }
+    if (anim) {
+      const t = Math.min(1, (now - anim.at) / anim.ms), k = ease(t);
+      view = { x: anim.a.x + (anim.b.x - anim.a.x) * k, y: anim.a.y + (anim.b.y - anim.a.y) * k, z: anim.a.z + (anim.b.z - anim.a.z) * k - anim.bump * Math.sin(Math.PI * t) };
+      if (t >= 1) { const done = anim.done; anim = null; done?.(); }
+    }
+    draw(now);
+    if (!host.hidden && (anim || !calm || drag)) raf = requestAnimationFrame(frame);
+  };
+  const kick = () => { if (!raf) raf = requestAnimationFrame(frame); };
+  // Uçuş: iki nokta uzaksa önce uzaklaşır, sonra yaklaşır (yolculuk hissi); süre uzaklıkla artar.
+  const flyTo = (b, done) => {
+    const a = { ...view }, k = 256 * 2 ** Math.min(a.z, b.z), dist = Math.hypot((b.x - a.x) * k, (b.y - a.y) * k);
+    const bump = Math.max(0, Math.min(6, Math.log2(Math.max(1, dist / Math.max(W, 1))) + .8));
+    if (calm) { view = b; done?.(); kick(); return; }
+    anim = { a, b, bump, at: performance.now(), ms: 900 + Math.min(1800, bump * 320), done }; kick();
+  };
+  const go = (i, done) => { sel = Math.max(0, Math.min(pts.length - 1, i)); onFocus?.(sel); flyTo({ x: pts[sel].x, y: pts[sel].y, z: 16 }, done); };
+  const stopTour = () => { if (touring) { clearTimeout(touring.timer); const end = touring.end; touring = null; end?.(); } };
+  const size = () => { const r = host.getBoundingClientRect(); W = r.width; H = r.height || 380; dpr = Math.min(devicePixelRatio || 1, 2); canvas.width = W * dpr; canvas.height = H * dpr; kick(); };
+  canvas.onpointerdown = (e) => { stopTour(); anim = null; drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY }; canvas.setPointerCapture(e.pointerId); kick(); };
+  canvas.onpointermove = (e) => { if (!drag) return; const k = 256 * 2 ** view.z; view.x -= (e.clientX - drag.x) / k; view.y -= (e.clientY - drag.y) / k; drag.x = e.clientX; drag.y = e.clientY; kick(); };
+  canvas.onpointerup = (e) => {
+    const click = drag && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5; drag = null;
+    if (!click) return;
+    const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const hit = pts.findIndex((p) => { const [x, y] = toScreen(p); return Math.hypot(mx - x, my - (y - 18)) < 18; });
+    if (hit >= 0) go(hit);
+  };
+  canvas.onwheel = (e) => {
+    e.preventDefault(); stopTour(); anim = null;
+    const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left - W / 2, my = e.clientY - r.top - H / 2, k0 = 256 * 2 ** view.z;
+    const z = Math.max(3, Math.min(18.5, view.z - Math.sign(e.deltaY) * .35)), k1 = 256 * 2 ** z;
+    view = { x: view.x + mx / k0 - mx / k1, y: view.y + my / k0 - my / k1, z }; kick();
+  };
+  canvas.ondblclick = (e) => { e.preventDefault(); flyTo({ ...view, z: Math.min(18.5, view.z + 1) }); };
+  $$("[data-z]", host).forEach((b) => b.onclick = () => { stopTour(); const d = +b.dataset.z; flyTo(d ? { ...view, z: Math.max(3, Math.min(18.5, view.z + d)) } : fit()); });
+  new ResizeObserver(size).observe(host);
+  size();
+  // Açılış: önce bütün yerler görünür, sonra ana konuma uçar.
+  view = fit(); if (!calm) { const start = { ...view }; view = { ...start, z: Math.max(3, start.z - 2.5) }; flyTo(start, () => setTimeout(() => go(0), pts.length > 1 ? 700 : 0)); } else go(0);
+  host._kick = kick;
+  return {
+    go: (i) => { stopTour(); go(i); },
+    touring: () => !!touring,
+    stop: stopTour,
+    tour(end) {
+      stopTour(); touring = { end, i: 0, timer: 0 };
+      const next = () => { if (!touring) return; const i = touring.i; if (i >= pts.length) { touring.i = 0; flyTo(fit(), () => stopTour()); return; }
+        touring.i += 1; go(i, () => { if (touring) touring.timer = setTimeout(next, 1800); }); };
+      next();
+    },
+  };
+}
 async function viewFirms(q = "", sector = "", city = "", area = "") {
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Firmalar" }]);
   setView(`<div class="section-head"><div><h1>Firmalar</h1><p>SSB 2026 kataloğundaki firmalar, seçilmiş AB savunma şirketleri ve bilinen Türkiye şirketleri. Bir firma seçerek yayınlarını ve akademik iş birliklerini inceleyin.</p></div></div>
@@ -6279,20 +6540,43 @@ async function loadFirmJobs(fid, refresh = false) {
     <div style="margin:0 0 10px">${freshChip(t.checked_at, "firmJobs")}</div>
     ${t.error ? `<div class="notice warn">${icon("info")}<div>${esc(t.error)}. Yenile ile tekrar deneyin.</div></div>` : ""}
     ${kinds.length > 1 ? `<div class="chips job-filter" style="margin-bottom:10px"><button type="button" class="chip blue" data-jobkind="">Tümü<sup>${t.items.length}</sup></button>${kinds.map((k) => `<button type="button" class="chip" data-jobkind="${esc(k)}">${esc(k)}<sup>${t.items.filter((x) => x.kind === k).length}</sup></button>`).join("")}</div>` : ""}
-    <div class="job-list">${t.items.map((x) => `<article class="thesis clickable firm-job-card" data-kind="${esc(x.kind)}"><b>${safeUrl(x.url) ? `<a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">${esc(x.title)} ${icon("external")}</a>` : esc(x.title)}</b>
-      <div class="chips"><span class="chip ${x.kind === "Staj" ? "teal" : x.kind === "Burs" ? "gold" : "blue"}">${esc(x.kind)}</span>${x.location ? `<span class="chip">${icon("map")}${esc(x.location)}</span>` : ""}
-      ${x.company ? `<span class="chip">${esc(x.company)}</span>` : ""}${x.posted ? `<span class="chip">Yayın ${esc(date(x.posted))}</span>` : ""}
-      <span class="chip">${esc(x.source)}</span></div>
-      ${Object.keys(x.criteria || {}).length ? `<div class="chips firm-job-criteria">${Object.entries(x.criteria).map(([k, v]) => `<span class="chip">${esc(k)}: ${esc(v)}</span>`).join("")}</div>` : ""}
-      ${x.description ? `<details class="firm-job-description"><summary>İlan açıklamasının tamamı</summary><div>${esc(x.description)}</div></details>` : ""}</article>`).join("")}</div>
+    <div class="job-grid">${t.items.map((x, i) => {
+      const url = safeUrl(x.url), kindTone = x.kind === "Staj" ? "teal" : x.kind === "Burs" ? "gold" : "blue";
+      const crit = Object.entries(x.criteria || {}).slice(0, 2);
+      return `<article class="job-card" data-kind="${esc(x.kind)}" data-job="${i}" tabindex="0" role="button" aria-label="${esc(x.title)} ilanının ayrıntıları">
+        <div class="job-card-top"><span class="chip ${kindTone}">${esc(x.kind)}</span>${x.posted ? `<span class="job-date">${esc(date(x.posted))}</span>` : ""}</div>
+        <h3 class="job-card-title">${esc(x.title)}</h3>
+        <div class="job-card-meta">${x.company ? `<span>${icon("building")}${esc(x.company)}</span>` : ""}${x.location ? `<span>${icon("map")}${esc(x.location)}</span>` : ""}</div>
+        ${crit.length ? `<dl class="job-card-crit">${crit.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}
+        <div class="job-card-foot">${x.description ? `<button class="btn sm" type="button" data-job-open="${i}">${icon("file")}Açıklamayı oku</button>` : "<span></span>"}
+          ${url ? `<a class="btn sm ghost" href="${esc(url)}" target="_blank" rel="noopener" data-job-link>${esc(x.source || "İlan")}${icon("external")}</a>` : ""}</div></article>`;
+    }).join("")}</div>
     ${t.items.length ? "" : `<p class="faint" style="margin:0">LinkedIn'de şu anda açık ilan bulunamadı.</p>`}
     ${career ? `<p style="margin:10px 0 0"><a class="btn" href="${esc(career)}" target="_blank" rel="noopener">${icon("external")}LinkedIn'de tüm ilanlar</a></p>` : ""}
     <p class="faint" style="margin:8px 0 0;font-size:12.5px">İlan kaynağı LinkedIn. İlan açıklaması ve varsa kıdem, istihdam türü, sektör gibi kriterler tam metin olarak gösterilir.</p>`;
   box.querySelectorAll("[data-jobkind]").forEach((b) => b.onclick = () => {
     box.querySelectorAll("[data-jobkind]").forEach((c) => c.classList.toggle("blue", c === b));
-    box.querySelectorAll(".job-list [data-kind]").forEach((r) => { r.hidden = !!b.dataset.jobkind && r.dataset.kind !== b.dataset.jobkind; });
+    box.querySelectorAll(".job-grid [data-kind]").forEach((r) => { r.hidden = !!b.dataset.jobkind && r.dataset.kind !== b.dataset.jobkind; });
+  });
+  const open = (card) => { const x = t.items[+card.dataset.job]; if (x) openJobModal(x); };
+  box.querySelectorAll(".job-card").forEach((card) => {
+    card.onclick = (e) => { if (!e.target.closest("[data-job-link]")) open(card); };
+    card.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === card) { e.preventDefault(); open(card); } };
   });
   hydrateIcons(box);
+}
+// İlan ayrıntısı: başlık, firma/konum/tarih, kriterler ve açıklamanın tamamı; başvuru ilanın kendi sayfasında.
+function openJobModal(x) {
+  const url = safeUrl(x.url), date = x.posted ? new Date(x.posted).toLocaleDateString("tr-TR") : "";
+  const kindTone = x.kind === "Staj" ? "teal" : x.kind === "Burs" ? "gold" : "blue";
+  const crit = Object.entries(x.criteria || {});
+  openModal(`<div class="job-modal"><div class="modal-heading"><span class="modal-emblem">${icon("briefcase")}</span><div><h2 id="jobModalTitle">${esc(x.title)}</h2>
+      <p class="muted">${[x.company, x.location, date && `Yayın ${date}`].filter(Boolean).map(esc).join(" · ")}</p></div></div>
+    <div class="chips" style="margin-bottom:14px"><span class="chip ${kindTone}">${esc(x.kind)}</span>${x.source ? `<span class="chip">${esc(x.source)}</span>` : ""}</div>
+    ${crit.length ? `<dl class="job-modal-crit">${crit.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}
+    <div class="job-modal-desc">${x.description ? esc(x.description) : `<span class="faint">Bu ilanın açıklaması alınamadı.</span>`}</div>
+    <div class="modal-footer"><button class="btn" type="button" data-close>Kapat</button>${url ? `<a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener">${icon("external")}${esc(x.source || "İlan")} sayfasında aç</a>` : ""}</div></div>`);
+  $(".modal-box").setAttribute("aria-labelledby", "jobModalTitle");
 }
 // AB projeleri (CORDIS açık verisi): firmanın koordinatör ya da katılımcı olduğu projeler.
 async function loadCordis(fid, refresh) {

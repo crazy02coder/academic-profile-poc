@@ -14,6 +14,7 @@ import time
 
 import httpx
 
+from . import shared_cache
 from . import yokdir
 from .config import KEEP, OPENALEX_PARAMS
 from .text import clean, fold
@@ -285,7 +286,7 @@ def _firms(openalex_name: str) -> list[dict]:
     from . import firms
     out = []
     for fid, g in firms._groups().items():
-        d = firms._cached(fid)
+        d = firms._cached(fid, fetch=False)  # 1.500 firma: yalnız yerel dosyalar, git'e sorulmaz
         rows = (d or {}).get("rows") or []
         people = {r.get("name") for r in rows if fold(r.get("institution") or "") == fold(openalex_name)}
         if people:
@@ -469,6 +470,9 @@ async def faculty_roles(uid: str, faculty_raw: str, fetch: bool = False) -> dict
                   key=lambda p: rank[p["title"]])[:20 if fetch else 80]
     roles: dict[str, list[dict]] = {}
     queue = list(pool)
+    # Kayıtlı görevler başka bilgisayarda çekilmiş olabilir: git'teki kopyalar önce paralel ve arka planda alınır
+    # (yoksa her kişi için sırayla indirilir ve sunucu o sırada başka isteğe cevap veremez).
+    await asyncio.to_thread(shared_cache.prefetch, [yokdir._cache(f"role2-{p['yok_id']}") for p in pool])
 
     async def worker():
         async with yokdir._client() as client:

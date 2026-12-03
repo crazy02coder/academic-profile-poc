@@ -697,28 +697,33 @@ _PUBLISHED_LOGOS: dict = {"index": None, "mtime": None}
 
 
 def _published_logo(oid: str) -> dict:
-    """Hazır veride yayımlanmış firma logosu (firm_logos/index.json; scripts/build_firm_logos.py ile toplanır)."""
+    """Hazır veride yayımlanmış firma logosu: depodaki seçilmiş logolar (data/firm_logos) önce, yayımlanan veri seti
+    (firm_logos/index.json; scripts/build_firm_logos.py) geri kalanı tamamlar. İkisi birleştirilir; biri ötekini gizlemez."""
     from . import remote_data
-    # Prefer the repository's curated, tracked assets. Fall back to the published dataset.
-    index_path = ROOT / "data" / "firm_logos" / "index.json"
-    if not index_path.is_file():
-        index_path = remote_data.path("firm_logos/index.json")
-    if index_path is None:
+    curated = ROOT / "data" / "firm_logos" / "index.json"
+    published = remote_data.ready("firm_logos/index.json")
+    if published is not None and published.resolve() == curated.resolve():
+        published = None  # geliştirme ortamında yayın yoksa ready() yerel dosyayı döndürür
+    paths = [x for x in (published, curated if curated.is_file() else None) if x is not None]
+    if not paths:
         return {}
-    mtime = index_path.stat().st_mtime
+    mtime = tuple(x.stat().st_mtime for x in paths)
     if _PUBLISHED_LOGOS["mtime"] != mtime:
-        try:
-            _PUBLISHED_LOGOS.update(index=json.loads(index_path.read_text(encoding="utf-8")).get("logos") or {}, mtime=mtime)
-        except (OSError, ValueError, AttributeError):
-            _PUBLISHED_LOGOS.update(index={}, mtime=mtime)
+        merged: dict = {}
+        for path in paths:  # sonraki (seçilmiş) öncekinin üzerine yazar
+            try:
+                for key, value in (json.loads(path.read_text(encoding="utf-8")).get("logos") or {}).items():
+                    merged[key] = {**value, "_local": path == curated}
+            except (OSError, ValueError, AttributeError):
+                continue
+        _PUBLISHED_LOGOS.update(index=merged, mtime=mtime)
     entry = (_PUBLISHED_LOGOS["index"] or {}).get(oid)
     if entry and entry.get("skip"):
         return {"skip": True}  # doğru logo bulunamadı: arayüz baş harfleri gösterir
     if not entry or not re.fullmatch(r"[a-z0-9-]{1,180}\.(?:png|jpg|gif|webp|ico|svg)", entry.get("file") or ""):
         return {}
-    image = ROOT / "data" / "firm_logos" / entry["file"]  # depodaki logo önce; yoksa yayımlanmış veriden
-    if not image.is_file():
-        image = remote_data.path(f"firm_logos/{entry['file']}")
+    local = curated.parent / entry["file"]  # depodaki logo önce; yoksa yayımlanmış veriden
+    image = local if local.is_file() else remote_data.path(f"firm_logos/{entry['file']}")
     if image is None:
         return {}
     return {"data": base64.b64encode(image.read_bytes()).decode("ascii"), "type": entry.get("type") or "image/png",

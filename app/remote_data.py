@@ -192,3 +192,22 @@ def prefetch() -> None:
                 pass
     if ENABLED:
         threading.Thread(target=run, name="remote-data-prefetch", daemon=True).start()
+
+
+def install_all(workers: int = 6) -> tuple[int, int]:
+    """Kurulum sırasında (AkademikIz.exe --fetch-data): yayındaki tüm hazır veri (dergi çeyrekleri, üniversite
+    dosyaları, firma ve üniversite logoları, Ar-Ge listesi, Teknofest) bir kerede indirilir; uygulama açılınca
+    beklemez. Var olan ve özeti tutan dosya yeniden inmez. Döner: (hazır, toplam)."""
+    from concurrent.futures import ThreadPoolExecutor
+    if not ENABLED:
+        return 0, 0
+    names = [_unpacked(rel) for rel in manifest(force=True)]
+
+    def one(rel: str) -> bool:
+        try:
+            return path(rel) is not None
+        except Exception:  # noqa: BLE001 — bir dosya inmezse kalanlar sürer; uygulama gerekince yeniden dener
+            return False
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        done = sum(pool.map(one, names))
+    return done, len(names)

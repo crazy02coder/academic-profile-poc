@@ -194,6 +194,14 @@ def main() -> None:
         from app.config import rea_command
         print(f"ok {len(app.routes)} utf8={sys.flags.utf8_mode} rea={bool(rea_command())}", flush=True)
         return
+    if "--fetch-data" in sys.argv:  # kurulum adımı: hazır veriyi baştan indir (internet yoksa uygulama sonra indirir)
+        try:
+            from app import remote_data
+            done, total = remote_data.install_all()
+            print(f"[veri] {done}/{total} dosya hazır", flush=True)
+        except Exception as exc:  # noqa: BLE001 — kurulum bu yüzden yarıda kalmasın
+            print(f"[veri] indirilemedi: {type(exc).__name__}", flush=True)
+        return
     if _running_instance(DEFAULT_PORT):  # zaten açık: yalnız pencere açılır, ikinci sunucu başlatılmaz
         url = f"http://127.0.0.1:{DEFAULT_PORT}/"
         try:

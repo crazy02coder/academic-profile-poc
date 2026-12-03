@@ -7,6 +7,7 @@ genel bir istemci adıyla gider.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import re
@@ -328,6 +329,16 @@ async def scene(uid: str) -> dict | None:
     """3B kampüs görünümü için çevredeki binalar (taban çokgeni + yükseklik) ve yollar, merkeze göre metre cinsinden.
     Yükseklik: "height" etiketi, yoksa kat sayısı × 3,2 m, o da yoksa 9 m. Üniversite başına bir kez, 90 gün saklanır."""
     path = DIR / f"{uid}.3d.json"
+    if saved := _saved_scene(path):
+        return saved
+    center = await _center(uid)
+    if not center:
+        return None
+    lat, lon, _ = center
+    return await scene_at(lat, lon, path)
+
+
+def _saved_scene(path) -> dict | None:
     try:
         shared_cache.local(path)
         saved = json.loads(path.read_text(encoding="utf-8"))
@@ -335,10 +346,12 @@ async def scene(uid: str) -> dict | None:
             return saved["data"]
     except (OSError, ValueError, KeyError):
         pass
-    center = await _center(uid)
-    if not center:
-        return None
-    lat, lon, _ = center
+    return None
+
+
+async def scene_at(lat: float, lon: float, path, own_words: set[str] | None = None) -> dict | None:
+    """Verilen merkezin çevresindeki binalar ve yollar. own_words verilirse adı bu kelimeleri taşıyan binalar
+    (firmanın kendi binaları) "u" ile işaretlenir; verilmezse üniversite binaları."""
     # Sahne, yer listesiyle aynı alanı kaplar: listedeki her yer (en çok RADIUS metre uzakta) çizili bölgenin içinde kalır.
     radius = RADIUS
     elements = await _overpass(
@@ -368,7 +381,10 @@ async def scene(uid: str) -> dict | None:
         if tags.get("building") and len(pts) >= 4:
             kind = tags.get("building") or ""
             buildings.append({"p": pts, "h": height(tags), "n": clean(tags.get("name:tr") or tags.get("name") or "")[:80],
-                              "u": kind in {"university", "college", "dormitory", "school"} or tags.get("amenity") in {"university", "library", "college"}})
+                              "u": (bool(own_words) and bool(own_words & set(re.split(r"[^a-z0-9]+", fold(" ".join(
+                                  str(tags.get(k) or "") for k in ("name", "name:tr", "operator", "owner", "brand")))))))
+                                  if own_words is not None else
+                                  kind in {"university", "college", "dormitory", "school"} or tags.get("amenity") in {"university", "library", "college"}})
         elif tags.get("highway"):
             major = tags["highway"] in {"motorway", "trunk", "primary", "secondary", "tertiary"}
             foot = tags["highway"] in {"footway", "path", "pedestrian", "steps", "cycleway"}
@@ -387,3 +403,76 @@ async def scene(uid: str) -> dict | None:
         except OSError:
             pass
     return data
+
+
+# ------------------------------------------------------------------ firma konumu
+_FIRM_STOP = {"a", "as", "s", "ltd", "sti", "san", "ve", "tic", "anonim", "sirketi", "company", "inc", "holding", "grup", "group",
+              "sanayi", "sanayii", "savunma", "teknolojileri", "teknoloji", "sistemleri", "systems", "turkiye", "the", "of"}
+_FIRM_KINDS = {"office", "building", "landuse", "man_made", "industrial", "amenity", "craft", "aeroway", "military"}
+
+
+def _firm_words(name: str) -> set[str]:
+    return {w for w in re.split(r"[^a-z0-9]+", fold(name)) if len(w) > 1 and w not in _FIRM_STOP}
+
+
+async def firm_location(fid: str, name: str, coords=None, hq: str = "", turkish: bool = True) -> dict | None:
+    """Firmanın haritadaki yeri: künyedeki koordinat (adres ya da Wikidata), yoksa OpenStreetMap'te firmanın adını
+    taşıyan ofis/fabrika/bina kaydı. Ad tutmazsa None (şehir merkezini firma adresi gibi göstermemek için)."""
+    path = DIR / f"firm-{fid}.json"
+    try:
+        shared_cache.local(path)
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        # Bulunamadı kaydı kısa tutulur (OSM'ye kayıt eklenebilir); bulunan konum 90 gün.
+        if saved.get("v") == 3 and time.time() - saved.get("ts", 0) < (TTL if saved.get("data") else 7 * 86400):
+            return saved["data"]
+    except (OSError, ValueError, KeyError):
+        pass
+    data = None
+    words = _firm_words(name)
+    # Ad tek başına aranınca bayiler/mağazalar (ör. Turkcell, Vodafone) ilk sıraları doldurur: genel müdürlük, plaza,
+    # tesis ve merkez şehirle de aranır. Tutan bütün kayıtlar (ofis, fabrika, tesis, kampüs) toplanır; 300 m'den yakın
+    # olanlar tek yer sayılır. Ana konum: ofis/genel müdürlük önce.
+    queries = list(dict.fromkeys(q.strip() for q in (f"{name} genel müdürlük {hq}", f"{name} plaza {hq}", f"{name} {hq}",
+                                                       name, f"{name} tesisleri", f"{name} fabrika")))
+    rank = {"office": 0, "building": 1, "industrial": 1, "man_made": 2, "landuse": 2, "amenity": 3, "craft": 3, "aeroway": 3, "military": 3}
+    found: list[dict] = []
+    try:
+        async with httpx.AsyncClient(timeout=20, headers=UA) as client:
+            for i, q in enumerate(queries):
+                if i:
+                    await asyncio.sleep(1.1)  # Nominatim kullanım kuralı: saniyede en çok bir istek
+                params = {"q": q, "format": "jsonv2", "limit": 30}
+                if turkish:
+                    params["countrycodes"] = "tr"
+                r = await client.get(NOMINATIM, params=params)
+                r.raise_for_status()
+                rows = r.json()
+                for row in rows if isinstance(rows, list) else []:
+                    if not (isinstance(row, dict) and row.get("category") in _FIRM_KINDS and words  # yol, semt, mağaza değil
+                            and words <= _firm_words(row.get("name") or "") | _firm_words(row.get("display_name", "").split(",")[0])):
+                        continue
+                    spot = {"lat": round(float(row["lat"]), 6), "lon": round(float(row["lon"]), 6),
+                            "name": clean(row.get("name") or name)[:120], "address": clean(row.get("display_name") or "")[:240],
+                            "kind": row.get("category"), "head": bool(re.search(r"genel mudurluk|merkez|headquarters|plaza", fold(row.get("name") or "")))}
+                    if all(_distance((spot["lat"], spot["lon"]), (x["lat"], x["lon"])) > 300 for x in found):
+                        found.append(spot)
+    except (httpx.HTTPError, ValueError):
+        if not found and not coords:
+            return None  # ağ hatası: kaydedilmez, sonra yeniden denenir
+    if isinstance(coords, list) and len(coords) == 2:
+        # Künyedeki koordinat (adres / Wikidata) ana konumdur; aramada bulunan diğer yerler yanına eklenir.
+        known = {"lat": float(coords[0]), "lon": float(coords[1]), "name": f"{name} (künye)", "address": "", "kind": "office", "head": True}
+        found = [known] + [x for x in found if _distance((x["lat"], x["lon"]), (known["lat"], known["lon"])) > 300]
+    if found:
+        found.sort(key=lambda x: (not x["head"], rank.get(x["kind"], 9)))
+        main = found[0]
+        data = {"lat": main["lat"], "lon": main["lon"], "name": main["name"], "address": main["address"],
+                "source": "OpenStreetMap", "places": found[:15]}
+    try:
+        DIR.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"ts": time.time(), "v": 3, "data": data}, ensure_ascii=False), encoding="utf-8")
+        shared_cache.wrote(path)
+    except OSError:
+        pass
+    return data
+

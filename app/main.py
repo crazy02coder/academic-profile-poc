@@ -96,6 +96,9 @@ class JobIn(BaseModel):
     # Fakülte/bölüm yayın taraması: yalnız yayın kaynakları (site taraması, Scholar, tezler, özgeçmiş ayrıntıları yok).
     light: bool = False
     orcid: str = Field(default="", max_length=30)  # YÖK listesinden bilinen ORCID (kişi araması yapılmaz)
+    # Yeni profilde kullanıcının seçtiği bölümler (None: hepsi) ve yayınlar seçiliyse WoS'ta da taransın mı.
+    sections: list[str] | None = Field(default=None, max_length=12)
+    wos: bool = True
 
 
 class ChatIn(BaseModel):
@@ -686,9 +689,79 @@ async def create_job(data: JobIn):
         raise HTTPException(422, "Geçersiz YÖK bağlantısı.")
     if not data.url and not data.yok_url:
         raise HTTPException(422, "Önce akademisyeni arayıp seçin ya da kurum sitesi bağlantısı girin.")
+    sections = None
+    if data.sections is not None:
+        sections = set(data.sections) | {"profile"}  # kimlik (ad, unvan, kurum) her zaman YÖK'ten alınır
+        if sections - profile_refresh.SECTIONS:
+            raise HTTPException(422, "Geçerli veri bölümleri seçin.")
+        if sections == profile_refresh.SECTIONS or not data.yok_url:
+            sections = None  # hepsi seçili ya da YÖK bağlantısı yok: normal tam toplama
     if saved := await asyncio.to_thread(_saved_profile, data):
         return _ready(data, saved)  # kayıtlı kişi: ağa çıkmadan kayıt açılır; tazelemek için profildeki Yenile
-    return _start(data)
+    wos = data.wos and (sections is None or "publications" in sections)
+    if sections is not None:
+        return _start_partial(data, sections, wos)
+    return _start(data, wos=wos)
+
+
+def _start_partial(data: JobIn, sections: set[str], wos: bool) -> dict:
+    """Yeni profil, yalnız seçilen bölümlerle: boş bir kayıt iskeleti seçmeli toplamayla (profil yenilemesiyle aynı) doldurulur."""
+    jid = uuid.uuid4().hex[:12]
+    job = {"id": jid, "events": [], "done": False, "started": time.time(), "result": None, "refresh": None,
+           "input": data.model_dump(), "wos": wos, "expects_wos": wos}
+    JOBS[jid] = job
+    job["task"] = asyncio.create_task(_partial_pipeline(job, data, sections))
+    return {"id": jid, "steps": STEPS}
+
+
+async def _partial_pipeline(job: dict, data: JobIn, sections: set[str]):
+    from .yok_rate import URGENT
+    URGENT.set(True)
+
+    async def log(step, status, message):
+        _emit(job, {"type": "log", "step": step, "status": status, "message": message})
+
+    try:
+        name = re.sub(r"^[\s\"“”'‘’]+|[\s\"“”'‘’]+$", "", data.name)
+        skeleton = {
+            "profile": {"name": name, "query_name": name, "links": {"yok": data.yok_url},
+                        "institution": data.university, "department": data.department,
+                        "source_url": data.url, "found": True},
+            "publications": [], "raw_count": 0, "unique_count": 0, "by_source": {}, "languages": {},
+            "dedup": {}, "paper_verification": {}, "input": data.model_dump(),
+            "analysis": {"mode": "pending", "summary": "", "areas": [], "methods": [], "timeline": []},
+            "summary": "",
+        }
+        # Aynı kişinin kaydı varsa (YÖK kimliğiyle) yeni kayıt açılmaz: seçilen bölümler onun üzerine toplanır.
+        same = history_store.find_same(skeleton["profile"])
+        base = (history_store.load_result(same["job_id"]) if same else None) or skeleton
+        llm = await _llm()
+        job["llm"] = llm
+        await log("scrape", "running", "Seçilen bilgiler toplanıyor: " + ", ".join(sorted(sections)))
+        sources = set(profile_refresh.SOURCES) - ({"wos"} if not job.get("wos") else set())
+        result = await profile_refresh.collect(base, sections, sources, llm, log)
+        if base is skeleton or base.get("partial"):
+            result["partial"] = sorted(set(base.get("partial") or []) | sections)  # tam profil istenince yeterli sayılmaz
+        result["elapsed"] = round(time.time() - job["started"], 1)
+        if same:
+            await log("verify", "done", "Bu akademisyenin kaydı zaten vardı; yeni kayıt açılmadı, mevcut kayıt güncellendi.")
+            result["job_id"] = same["job_id"]
+            result["chat_id"] = history_store.refresh(same["id"], same["job_id"], result)["id"]
+        else:
+            result["job_id"] = job["id"]
+            result["chat_id"] = history_store.create(job["id"], result)["id"]
+        job["result"] = result
+        history_store.save_result(result["job_id"], result, share=not result.get("partial"))
+        KB_CACHE.pop(result["job_id"], None)
+        if job.get("wos") and "publications" in sections:
+            await start_wos(result["job_id"], retry=bool(same))
+        await log("verify", "done", "Seçilen bilgiler toplandı.")
+        _emit(job, {"type": "result", "data": result})
+    except Exception as exc:  # noqa: BLE001
+        _emit(job, {"type": "error", "message": f"İş tamamlanamadı: {type(exc).__name__}: {redact(str(exc))[:200]}"})
+    finally:
+        job["done"] = True
+        _emit(job, {"type": "end"})
 
 
 def _saved_profile(data: JobIn) -> dict | None:
@@ -698,6 +771,8 @@ def _saved_profile(data: JobIn) -> dict | None:
         result = history_store.load_result(chat["job_id"])
         if not result or (result.get("light") and not data.light):
             continue
+        if result.get("partial") and (data.sections is None or not set(data.sections) <= set(result["partial"])):
+            continue  # yalnız bazı bölümleri toplanmış kayıt, istenenleri karşılamıyor
         prof, inp = result.get("profile") or {}, result.get("input") or {}
         mine = {str(k).rstrip("/") for k in ((prof.get("links") or {}).get("yok"), inp.get("yok_url"), inp.get("url"), prof.get("source_url")) if k}
         if keys & mine:
@@ -706,10 +781,14 @@ def _saved_profile(data: JobIn) -> dict | None:
     result = history_store.shared_profile([data.yok_url, data.url], light_ok=data.light)
     if not result:
         return None
-    jid = uuid.uuid4().hex[:12]
+    # Aynı kişinin yerel kaydı varsa (ör. yalnız yayınları taranmış) yeni kayıt açılmaz, o kayıt güncellenir:
+    # aynı kişi listede iki kez görünmesin. Sohbet mesajları korunur.
+    same = history_store.find_same(result.get("profile") or {})
+    jid = same["job_id"] if same else uuid.uuid4().hex[:12]
     result["job_id"] = jid
-    result["chat_id"] = history_store.create(jid, result)["id"]
+    result["chat_id"] = history_store.refresh(same["id"], jid, result)["id"] if same else history_store.create(jid, result)["id"]
     history_store.save_result(jid, result, share=False)
+    KB_CACHE.pop(jid, None)
     return result
 
 
@@ -1149,6 +1228,61 @@ class NotifySettingsIn(BaseModel):
     numbers: list[NotifyNumberIn] | None = None
     app_url: str | None = None
     groups: list[NotifyGroupIn] | None = None
+
+
+class MailSettingsIn(BaseModel):
+    user: str = Field(default="", max_length=200)
+    password: str = Field(default="", max_length=64)
+    name: str = Field(default="", max_length=80)
+    clear: bool = False
+
+
+class MailSendIn(BaseModel):
+    to: str = Field(min_length=3, max_length=200)
+    subject: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=8000)
+    cc_self: bool = False
+    ref_title: str = Field(default="", max_length=400)
+    ref_meta: str = Field(default="", max_length=200)
+
+
+@app.get("/api/settings/mail")
+async def mail_settings_get():
+    from . import mailer
+    return mailer.public()
+
+
+@app.post("/api/settings/mail")
+async def mail_settings_save(body: MailSettingsIn):
+    from . import mailer
+    try:
+        return mailer.save(body.user, body.password, body.name, body.clear)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.post("/api/settings/mail/test")
+async def mail_settings_test():
+    from . import mailer
+    try:
+        return await asyncio.to_thread(mailer.test)
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(502, str(exc)) from None
+
+
+@app.post("/api/mail/send")
+async def mail_send(body: MailSendIn, request: Request):
+    """Kullanıcının Gönder'e basmasıyla tek alıcıya mail (kendi Gmail hesabından)."""
+    from . import mailer
+    if not wos_verification.same_origin(request, required=True):
+        raise HTTPException(403, "Yalnız uygulamanın kendisinden gönderilebilir.")
+    try:
+        return await asyncio.to_thread(mailer.send, body.to, body.subject, body.body, cc_self=body.cc_self,
+                                       ref_title=body.ref_title, ref_meta=body.ref_meta)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc)) from None
 
 
 @app.get("/api/settings/notify")
@@ -1968,13 +2102,35 @@ class FirmChatIn(BaseModel):
 
 @app.get("/api/firms/{fid}/facts")
 async def firm_facts_route(fid: str, refresh: bool = False):
-    """Firma künyesi: kuruluş, çalışan, ciro, merkez, sektör (Vikipedi/Wikidata) ve resmî Ar-Ge listesi."""
+    """Firma künyesi: yerel/ortak Git kaydı, Vikipedi/Wikidata, resmî site ve açık LinkedIn kaynakları."""
     if not re.fullmatch(r"[a-z0-9-]{1,80}", fid):
         raise HTTPException(422, "Geçersiz firma kimliği.")
     d = await firm_facts.facts(fid, refresh)
     if not d:
         raise HTTPException(404, "Firma resmi listede bulunamadı.")
     return d
+
+
+async def _firm_location(fid: str) -> tuple[dict | None, str]:
+    from . import campus_map
+    f = await firm_facts.facts(fid, False)
+    if not f:
+        raise HTTPException(404, "Firma resmi listede bulunamadı.")
+    ident, local = f.get("identity") or {}, f.get("local") or {}
+    name = local.get("name") or fid
+    countries = {fold(c) for c in local.get("countries") or [] if c}
+    turkish = not countries or bool(countries & {"turkiye", "turkey", "tr"})
+    loc = await campus_map.firm_location(fid, name, ident.get("coords"), ident.get("hq") or "", turkish)
+    return loc, name
+
+
+@app.get("/api/firms/{fid}/location")
+async def firm_location_route(fid: str):
+    """Firmanın harita konumu (künye koordinatı ya da OpenStreetMap'te adını taşıyan kayıt); bulunamazsa null."""
+    if not re.fullmatch(r"[a-z0-9-]{1,80}", fid):
+        raise HTTPException(422, "Geçersiz firma kimliği.")
+    loc, _ = await _firm_location(fid)
+    return {"location": loc}
 
 
 @app.post("/api/firms/{fid}/chat")
@@ -2108,11 +2264,12 @@ async def career_outlook():
 
 
 @app.get("/api/teknofest")
-async def teknofest_search(uni: str = Query(default="", max_length=160), person: str = Query(default="", max_length=120)):
+async def teknofest_search(uni: str = Query(default="", max_length=160), person: str = Query(default="", max_length=120),
+                           institution: str = Query(default="", max_length=200)):
     """TEKNOFEST finalist takımları: üniversite ya da kişi adıyla eşleşenler (hazır veri setinden; siteye istek atılmaz)."""
     from . import teknofest
     try:
-        return await teknofest.search(uni, person)
+        return await teknofest.search(uni, person, institution)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     except httpx.HTTPError as exc:

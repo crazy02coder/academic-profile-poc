@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-01 21:52:39",
+ "generated_at": "2026-12-03 09:54:24",
  "logos": {
   "aselsan": {
    "file": "aselsan.png",
@@ -282,6 +282,24 @@
    "type": "image/png",
    "home": "http://www.tesla.co.uk/",
    "source": "http://www.tesla.co.uk/masterfiles/computer_text/images/Tesla%20Engineering%20Ltd%20Logo.png"
+  },
+  "aselsannet": {
+   "file": "aselsannet.png",
+   "type": "image/png",
+   "home": "https://www.aselsannet.com.tr/",
+   "source": "https://www.aselsannet.com.tr/favicon/apple-icon-180x180.png"
+  },
+  "ssb": {
+   "file": "ssb.png",
+   "type": "image/png",
+   "home": "https://www.ssb.gov.tr/",
+   "source": "https://www.ssb.gov.tr/storage/img/ssb-logo.svg"
+  },
+  "sisecam": {
+   "file": "sisecam.png",
+   "type": "image/png",
+   "home": "https://www.sisecam.com/",
+   "source": "https://commons.wikimedia.org/wiki/File:%C5%9Ei%C5%9Fecam.png"
   }
  }
 }

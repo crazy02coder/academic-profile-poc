@@ -9,12 +9,12 @@ import re
 import time
 from urllib.parse import urlencode
 
-from . import shared_cache
+from . import shared_cache, tr_places
 from .config import ROOT
 from .text import clean, fold
 
 DIR = ROOT / "data" / "jobs"
-VERSION = 6
+VERSION = 7
 MAX_JOBS = 25
 log = logging.getLogger(__name__)
 
@@ -25,7 +25,8 @@ COMPANY_IDS = {
     "turkcell": "166558", "türk telekom": "166556",
 }
 STOP = {"a", "as", "s", "ltd", "sti", "san", "ve", "tic", "anonim", "sirketi", "company", "inc",
-        "savunma", "sanayi", "sanayii", "elektronik", "muhendislik", "holding", "grup", "group", "systems"}
+        "savunma", "sanayi", "sanayii", "elektronik", "muhendislik", "holding", "grup", "group", "systems",
+        "turkiye", "turkey", "nin", "in", "un", "the", "otomobili"}
 
 
 def _path(fid: str):
@@ -36,7 +37,9 @@ def _same_company(wanted: str, found: str, aliases: list[str] | None = None) -> 
     b = set(re.findall(r"[a-z0-9]+", fold(found)))
     for candidate in [wanted, *(aliases or [])]:
         a = [x for x in re.findall(r"[a-z0-9]+", fold(candidate)) if x not in STOP and len(x) > 1]
-        if a and (a[0] in b or set(a[:2]) <= b):
+        # Tek kelimelik ad o kelimeyle, çok kelimeli ad ilk iki kelimesiyle birlikte eşleşir ("Türkiye'nin Otomobili"
+        # yalnız "Türkiye" geçen her firmayı tutmasın).
+        if a and (set(a[:2]) <= b if len(a) > 1 else a[0] in b):
             return True
     # LinkedIn often uses an international acronym/brand for the same Turkish company.
     known = {"turk havacilik ve uzay sanayii": {"tusas", "tai", "turkish aerospace"},
@@ -193,6 +196,16 @@ async def _linkedin_jobs(name: str, aliases: list[str] | None = None) -> tuple[l
     return rows, url.replace("jobs-guest/jobs/api/seeMoreJobPostings/search/", "jobs/search/"), error
 
 
+def _placed(data: dict) -> dict:
+    """Konum "İlçe, İl" biçiminde; il biliniyorsa haritadaki noktası (place). LinkedIn'in yazımı location_raw'da kalır."""
+    items = []
+    for row in data.get("items") or []:
+        raw = row.get("location_raw") or row.get("location") or ""
+        spot = tr_places.place(raw)
+        items.append({**row, "location": spot["label"] or raw, "location_raw": raw, "place": spot if spot["province"] else None})
+    return {**data, "items": items}
+
+
 async def firm_jobs(fid: str, name: str, website: str = "", refresh: bool = False,
                     aliases: list[str] | None = None) -> dict:
     """Firma için yalnız LinkedIn iş ilanları; sonuç/erişim hatası data/jobs/<firma>.json içinde saklanır."""
@@ -202,7 +215,7 @@ async def firm_jobs(fid: str, name: str, website: str = "", refresh: bool = Fals
             try:
                 saved = json.loads(path.read_text(encoding="utf-8"))
                 if saved.get("v") == VERSION:
-                    return {**saved["data"], "checked_at": saved.get("ts")}
+                    return {**_placed(saved["data"]), "checked_at": saved.get("ts")}
             except (OSError, ValueError, KeyError):
                 pass
     rows, search_url, error = await _linkedin_jobs(name, aliases)
@@ -216,5 +229,5 @@ async def firm_jobs(fid: str, name: str, website: str = "", refresh: bool = Fals
             shared_cache.wrote(path)
         except OSError as exc:
             log.warning("LinkedIn ilan önbelleği yazılamadı (%s)", type(exc).__name__)
-        return {**data, "checked_at": stamp}
-    return {**data, "checked_at": time.time()}
+        return {**_placed(data), "checked_at": stamp}
+    return {**_placed(data), "checked_at": time.time()}

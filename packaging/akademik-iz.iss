@@ -54,11 +54,10 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Microsoft Edge WebView2 kuruluyor…"; Flags: waituntilterminated; Check: NeedsWebView2
+; Hazır veri (dergi çeyrekleri, üniversiteler, firma/üniversite logoları, Ar-Ge listesi) kurulurken bir kere iner;
+; uygulama ilk açılışta indirme beklemez. İnternet yoksa adım sessizce geçer, uygulama gerekince indirir.
+Filename: "{app}\{#AppExe}"; Parameters: "--fetch-data"; StatusMsg: "Hazır veriler indiriliyor (logolar, üniversiteler, firmalar, dergi çeyrekleri)…"; Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExe}"; Description: "{#AppName} uygulamasını şimdi başlat"; Flags: nowait postinstall skipifsilent
-
-[InstallDelete]
-; İlk derleme önbelleği yanlış kodlamayla yazıyordu: üzerine kurulurken eski önbellek silinir.
-Type: filesandordirs; Name: "{app}\_internal\data"
 
 [UninstallDelete]
 ; Uygulamanın çalışırken oluşturduğu veri, ayar ve önbellek dosyaları da kaldırılır.
@@ -66,6 +65,7 @@ Type: filesandordirs; Name: "{app}\_internal\data"
 Type: filesandordirs; Name: "{app}\_internal\.cache"
 Type: files; Name: "{app}\_internal\.ai-settings.json"
 Type: files; Name: "{app}\_internal\.app-settings.json"
+Type: files; Name: "{app}\_internal\.mail-settings.json"
 
 [Code]
 const WV2 = '\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';

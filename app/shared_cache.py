@@ -140,6 +140,22 @@ def _download(rel: str) -> bytes | None:
     return None
 
 
+def prefetch(paths, workers: int = 12) -> None:
+    """Toplu açılışlarda (ör. fakültedeki 80 kişinin görev kaydı) yerelde olmayan kayıtları git'ten paralel indirir.
+    Tek tek ve sırayla indirmek yeni bir bilgisayarda sayfayı dakikalarca bekletir. Çağıran bunu iş parçacığında
+    çalıştırır (asyncio.to_thread); sonra her kayıt yerelden okunur."""
+    from concurrent.futures import ThreadPoolExecutor
+    todo = [Path(p) for p in paths if not Path(p).is_file() and (ENABLED and key(Path(p)))]
+    if not todo:
+        return
+    tree = _tree()
+    if tree is not None:
+        todo = [p for p in todo if key(p) in tree]  # git'te olmayanlar için istek atılmaz
+    if todo:
+        with ThreadPoolExecutor(max_workers=min(workers, len(todo))) as pool:
+            list(pool.map(local, todo))
+
+
 def local(path) -> bool:
     """Kaydı yerelde hazır eder: yoksa git'ten tek dosya indirir; 60 günden eskiyse git'teki daha yeni sürümü alır.
     Dönen: kayıt şimdi yerelde var mı."""

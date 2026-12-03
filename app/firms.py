@@ -119,7 +119,7 @@ def firm_list(q: str = "", sector: str = "", city: str = "", area: str = "") -> 
             continue
         if area and not any(x["name"] == area for x in _areas().get(fid, {}).get("tags", [])):
             continue
-        cached = _cached(fid)
+        cached = _cached(fid, fetch=False)
         pub = _public(fid, g)
         items.append(pub | {"profiles": len(links.get(g["name"], [])),
                             "academics": cached.get("academic_count") if cached else None})
@@ -418,9 +418,12 @@ def _path(fid: str, kind: str = ""):
 _FILE_CACHE: dict[str, tuple[int, dict]] = {}
 
 
-def _cached(fid: str, kind: str = "") -> dict | None:
+def _cached(fid: str, kind: str = "", fetch: bool = True) -> dict | None:
+    """Firmanın kaydı. fetch=False: yalnız yerel dosya (listeler yüzlerce firmayı dolaşır; her biri için git'e
+    sorulursa sayfa dakikalarca bekler). Tek firma açılınca fetch=True: yerel → git."""
     path = _path(fid, kind)
-    shared_cache.local(path)
+    if fetch:
+        shared_cache.local(path)
     try:
         stamp = path.stat().st_mtime_ns
         key = str(path)

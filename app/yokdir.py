@@ -796,7 +796,13 @@ async def faculty_detail(uid: str, faculty_raw: str, by_departments: bool = True
     deps = [{"name": name or "Bölümü belirtilmemiş", "key": name, "count": n} for name, n in sorted(counts.items(), key=lambda kv: (not kv[0], fold(kv[0])))]
     domain = registrable(re.sub(r"^https?://", "", _load(f"home-{uid}", 30 * 24 * 3600) or "").split("/")[0])
     return {"university": uni["name"], "faculty": display_uni(faculty_raw), "people": people, "departments": deps,
-            "domain": domain or site_domain(fac["people"]), "checked_at": stamp(people_key(uni["name"], faculty_raw)) or time.time()}
+            "domain": domain or site_domain(fac["people"]), "checked_at": _staff_stamp(uni, faculty_raw)}
+
+
+def _staff_stamp(uni: dict, faculty_raw: str) -> float | None:
+    """Fakülte kadrosunun gerçek alınma zamanı. Kadro YÖK'ün ham üniversite adıyla saklanır (faculty_staff);
+    bulunamazsa None (ekranda "—"), "şimdi" gösterilmez: kayıttan gelen veri yeni alınmış gibi görünmesin."""
+    return next((t for name in (uni.get("raw"), uni.get("name")) if name and (t := stamp(people_key(name, faculty_raw)))), None)
 
 
 def _upper_tr(text: str) -> str:

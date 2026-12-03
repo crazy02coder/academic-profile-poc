@@ -176,15 +176,44 @@ async def _from_saved(name: str, asks: list[str]) -> bool:
     return True
 
 
-async def _find(name: str, ask: list[str]) -> bool:
-    """YÖK'te ad araması: tek kişi → açılır, birden çok → numaralı liste, yok → bilgi."""
+_KNOWN: dict = {"at": 0.0, "people": []}
+
+
+def _known_people() -> list[dict]:
+    """Bu bilgisayarda kayıtlı kadro listelerindeki kişiler (fakülte/bölüm kadroları, önceki aramalar): ad ve YÖK
+    bağlantısı. Kişi önce burada aranır; bulunursa YÖK'e arama isteği atılmaz. 10 dakikada bir yeniden okunur."""
+    import json
     from . import yokdir
-    try:
-        people = await yokdir.search_people(name, limit=20)
-    except Exception as exc:  # noqa: BLE001 — YÖK yanıt vermezse kullanıcıya söylenir
-        await _say(f"YÖK'te arama yapılamadı ({type(exc).__name__}). Biraz sonra yeniden dene.")
-        return True
-    close = [p for p in people if name_score(name, p["name"]) >= 0.85]
+    if time.time() - _KNOWN["at"] < 600:
+        return _KNOWN["people"]
+    seen, out = set(), []
+    folder = yokdir._cache("x").parent
+    for prefix in ("people2-", "depstaff-", "search2-", "unistaff-"):
+        for path in folder.glob(prefix + "*.json"):
+            try:
+                rows = json.loads(path.read_text(encoding="utf-8")).get("data") or []
+            except (OSError, ValueError):
+                continue
+            for p in rows if isinstance(rows, list) else []:
+                if isinstance(p, dict) and p.get("name") and p.get("url") and p.get("yok_id") not in seen:
+                    seen.add(p.get("yok_id"))
+                    out.append(yokdir.public_person(p))
+    _KNOWN.update(at=time.time(), people=out)
+    return out
+
+
+async def _find(name: str, ask: list[str]) -> bool:
+    """Kişiyi bulur: önce yerel kadro kayıtları (ağsız), yoksa YÖK'te ad araması. Tek kişi → açılır (profil yerel →
+    git → kaynak), birden çok → numaralı liste, yok → bilgi."""
+    from . import yokdir
+    close = [p for p in await asyncio.to_thread(_known_people) if name_score(name, p["name"]) >= 0.92]
+    if not close:
+        try:
+            people = await yokdir.search_people(name, limit=20)
+        except Exception as exc:  # noqa: BLE001 — YÖK yanıt vermezse kullanıcıya söylenir
+            await _say(f"YÖK'te arama yapılamadı ({type(exc).__name__}). Biraz sonra yeniden dene.")
+            return True
+        close = [p for p in people if name_score(name, p["name"]) >= 0.85]
     if not close:
         if len(name.split()) >= 2 and _looks_like_name(name):
             await _say(f"YÖK'te \"{name}\" adlı akademisyen bulunamadı.")

@@ -170,25 +170,47 @@ def _dataset() -> list[dict]:
     return _DATA["teams"]
 
 
-async def search(uni: str = "", person: str = "") -> dict:
-    """Üniversite ya da kişi adının geçtiği finalist takımlar: kurum, üyeler, takım metni ve (metinde geçiyorsa) danışman cümlesi."""
+def _uni_tokens(text: str) -> set[str]:
+    stop = {"universitesi", "university", "universite", "teknik", "teknoloji", "of", "and", "ve", "the", "vakif"}
+    return {w for w in re.findall(r"[a-z0-9]+", fold(text)) if len(w) > 2 and w not in stop}
+
+
+async def search(uni: str = "", person: str = "", institution: str = "") -> dict:
+    """Üniversite ya da kişi adının geçtiği finalist takımlar: kurum, üyeler, takım metni ve (metinde geçiyorsa) danışman cümlesi.
+
+    Kişi araması: ad tam sözcük olarak (ör. "Ahmet Özdil", "Ahmet Özdilek"i tutmaz) takım listesinde ya da danışman
+    cümlesinde geçmeli; metnin herhangi bir yerinde geçmesi yetmez. Kişinin kurumu verildiyse takımın okulu o kurum
+    olmalı (aynı adlı başka kişilerin takımları gelmesin)."""
     want = fold(uni or person)
     if len(want) < 5 or (person and len(want.split()) < 2):
         raise ValueError("Arama için üniversite adı ya da ad soyad gerekli.")
     teams = await asyncio.to_thread(_dataset)
+    word = re.compile(r"(?<![a-z0-9])" + re.escape(want) + r"(?![a-z0-9])")
+    mine = _uni_tokens(institution) if person else set()
     items = []
     for team in teams:
-        if want not in team["folded"]:
+        if not word.search(team["folded"]):
             continue
         school = fold(team.get("school") or "")
         if uni and school and want not in school:
             continue
         about = team.get("about") or team.get("text") or ""
+        advisor = team.get("advisor") or advisor_note(about)
+        role = ""
+        if person:
+            if any(word.search(m) for m in team["m"]):
+                role = "Takım listesinde"
+            elif word.search(fold(advisor)):
+                role = "Danışman"
+            else:
+                continue  # yalnız takım metninin bir yerinde geçiyor: çoğu kez başka biri
+            if mine and school and not (mine & _uni_tokens(school)):
+                continue  # başka üniversitenin takımı: büyük olasılıkla aynı adlı başka kişi
         item = {k: team.get(k, "") for k in ("id", "team", "competition", "year", "url", "school")}
         item["result"] = team.get("result") or "Finalist"
-        item |= {"members": team.get("members") or [], "about": about, "advisor": team.get("advisor") or advisor_note(about), "fetched": _DATA["built"]}
+        item |= {"members": team.get("members") or [], "about": about, "advisor": advisor, "fetched": _DATA["built"]}
         if person:
-            item["role"] = "Takım listesinde" if want in team["m"] else "Takım metninde geçiyor"
+            item["role"] = role
         items.append(item)
     items.sort(key=lambda x: (x["year"], x["competition"]), reverse=True)
     return {"items": items, "teams": len(teams), "built": _DATA["built"], "source": INDEX}

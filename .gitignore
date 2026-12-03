@@ -10,6 +10,8 @@ data/*
 .ai-settings.tmp
 .app-settings.json
 .app-settings.tmp
+.mail-settings.json
+.mail-settings.tmp
 data/job-log/
 data/atlas/
 build/
