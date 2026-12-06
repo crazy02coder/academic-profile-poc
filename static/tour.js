@@ -161,6 +161,8 @@
     { sel: "#yokMetricsBox", side: "top", title: "Metrikler", text: "Web of Science gibi kaynaklardaki yayın, atıf ve h-indeks değerleri yan yana." },
     { sel: "#yokSdgBox", side: "top", title: "Sürdürülebilir Kalkınma Amaçları", text: "Çalışmalarının Birleşmiş Milletler'in 17 kalkınma amacından hangileriyle ilgili olduğu." },
 
+    { pre: tab("more"), sel: '.tabs .tab[data-tab="more"]', side: "bottom", title: "Teknofest", text: "Akademisyenin takım listesinde ya da danışman olarak adının geçtiği Teknofest takımları. Satıra basınca takımın ayrıntısı açılır." },
+
     { pre: tab("chat"), sel: '.tabs .tab[data-tab="chat"]', side: "bottom", title: "Asistan", text: "Bu akademisyen hakkında soru sorabileceğiniz yapay zekâ asistanı." },
     { sel: ".chat-wrap", side: "top", title: "Profil asistanı", text: "Sorunuzu günlük dille yazarsınız; asistan yalnızca bu profilde toplanan bilgilere dayanarak cevap verir ve dayandığı yayının numarasını ([P3] gibi) yanına yazar." },
     { sel: "#thread .chip", side: "top", title: "Hazır sorular", text: "Ne soracağınızı bilmiyorsanız bu örnek sorulardan birine basın." },
@@ -244,6 +246,9 @@
       { pre: tab("patents"), sel: '.tabs .tab[data-tab="patents"]', side: "bottom", title: "Patentler", text: "Firmanın başvuru sahibi olduğu patentler (Avrupa Patent Ofisi verisi). Bu sekme için Ayarlar'da patent anahtarı tanımlı olmalıdır." },
       { sel: "#firmPatentsBox", side: "top", wait: 9000, title: "Patent listesi", text: "Patentin adı, başvuru yılı ve buluş sahipleri. Bir patente basınca özeti açılır." },
 
+      { pre: tab("jobs"), sel: '.tabs .tab[data-tab="jobs"]', side: "bottom", title: "İlanlar", text: "Firmanın LinkedIn'deki açık iş ilanları (en çok 25). Sekmeye basınca ilanlar yüklenir." },
+      { sel: "#firmJobsBox", side: "top", wait: 9000, title: "Açık ilanlar", text: "İlanın adı, yeri ve tarihi. İlana basınca ayrıntısı açılır; altındaki bağlantıyla firmanın LinkedIn'deki bütün ilanlarına gidebilirsiniz." },
+
       { pre: tab("firmai"), sel: '.tabs .tab[data-tab="firmai"]', side: "bottom", title: "Asistan", text: "Firma hakkında yapay zekâya soru sorabileceğiniz bölüm." },
       { sel: "#firmAi", side: "top", title: "Firma asistanı", text: "\"Hangi üniversitelerle çalışıyor?\", \"Hangi alanlarda proje yapmış?\" gibi sorular sorabilirsiniz. Cevap bu sayfada toplanan bilgilere dayanır." },
     ]),
@@ -278,6 +283,8 @@
     { sel: "#speedCard", side: "top", wait: 7000, title: "YÖK hızı", text: "YÖK'ün sitesine ne kadar sık istek gönderileceği. <b>2</b> güvenli ayardır. Yükseltirseniz tarama hızlanır ama YÖK'ün sizi geçici olarak engelleme riski artar; engel yerseniz kademeyi düşürün." },
     { sel: "#assistantCard", side: "bottom", wait: 7000, title: "Sesli asistan", text: "Konu bul ve Danışman bul'daki asistanın adı, sesi (kadın ya da erkek, farklı karakterler), konuşma tonu (samimi, resmî, neşeli, sakin) ve hitabı (sen / siz) buradan ayarlanır." },
     { sel: "#searchCard", side: "top", wait: 7000, title: "Arama servisleri", text: "Serper.dev ya da Google Custom Search anahtarı girerseniz, veri setinde olmayan üniversitelerin ders planı çok daha hızlı bulunur. Anahtarı girip <b>Dene</b> düğmesiyle çalıştığını kontrol edebilirsiniz." },
+    { sel: "#notifyCard", side: "top", wait: 7000, title: "WhatsApp bildirimi", text: "Veri tarifi kontrollerinin ve site taramasının sonucu seçtiğiniz kişilere ya da gruplara WhatsApp'tan gelir. Bu bilgisayar, WhatsApp Web gibi bağlı cihaz olarak eklenir; ekrandaki kodu telefonla okutmanız yeterli." },
+    { sel: "#mailCard", side: "top", wait: 7000, title: "E-posta (Gmail)", text: "Gmail adresinizi ve uygulama şifrenizi girerseniz uygulama sizin adınıza mail gönderebilir. Örneğin bir yayının ayrıntısındaki <b>Bu yayını teze dönüştür</b> ile hazırlanan mesaj, akademisyene buradan gider. Şifre yalnızca bu bilgisayarda saklanır." },
     { sel: "#scoreCard", side: "top", title: "Puan ayarları", text: "Doçentlik ve teşvik puanı hesabında kullanılan ölçütler." },
     { sel: "#sysState", side: "top", wait: 7000, title: "Durum", text: "Uygulamanın parçalarının hazır olup olmadığı: yapay zekâ, tarayıcı, REA ve patent servisi. Kırmızı görünen satır o parçanın kurulu olmadığını söyler." },
     { sel: "[data-recipes]", side: "top", title: "Öğrenilen tarifler", text: "Uygulama bir sitede bilgiyi nasıl bulduğunu \"tarif\" olarak kaydeder ve bir sonraki sefer aynı yoldan hızlıca gider. Bu düğme öğrenilen tarifleri listeler." },
@@ -288,11 +295,11 @@
   const TOURS = [
     { id: "home", title: "Ana sayfa ve menü", sub: "Uygulamanın düzeni, menü ve arama", build: home },
     { id: "people", title: "Akademisyen arama", sub: "Kişi bulma ve kayıtlı profiller", build: people },
-    { id: "profile", title: "Akademisyen profili", sub: "Yayınlar, h-indeks, dersler, tezler, asistan", build: profile },
+    { id: "profile", title: "Akademisyen profili", sub: "Yayınlar, h-indeks, dersler, tezler, Teknofest, asistan", build: profile },
     { id: "university", title: "Üniversite: OSTİM", sub: "Altı görünüm, fakülteler, ders planı", build: university },
-    { id: "firm", title: "Firma: HAVELSAN", sub: "Akademisyenler, projeler, patentler", build: firm },
+    { id: "firm", title: "Firma: HAVELSAN", sub: "Akademisyenler, projeler, patentler, ilanlar", build: firm },
     { id: "tools", title: "Araçlar", sub: "Konu bul, danışman bul, kütüphanem", build: tools },
-    { id: "settings", title: "Ayarlar", sub: "Yapay zekâ, arama servisleri, hız", build: settings },
+    { id: "settings", title: "Ayarlar", sub: "Yapay zekâ, arama, WhatsApp, e-posta", build: settings },
   ];
 
   // ------------------------------------------------------------------ çalıştırıcı

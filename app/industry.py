@@ -87,7 +87,10 @@ def _index_of(path: str, mtime: float, catalog_path: str, catalog_mtime: float) 
         if weak and len(key) < 2:
             continue  # tek genel kelimelik ad güvenle eşleştirilemez
         # Görünen ad: markanın listedeki yazımı ("Aselsan", "Türk Traktör"); merkezler ayrıca listelenir
-        brand = " ".join(re.split(r"\s[-–]\s|\(", c["name"])[0].replace(".", " ").split()[:len(key)])
+        # "Yapı Ve Kredi" gibi bağlaçlar anahtarda sayılmaz: ad, anahtarın son kelimesine kadar alınır
+        words = re.split(r"\s[-–]\s|\(", c["name"])[0].replace(".", " ").split()
+        n = next((i + 1 for i in range(len(words)) if len(_tokens(" ".join(words[:i + 1]))) >= len(key)), len(key))
+        brand = " ".join(words[:n])
         g = groups.setdefault(key, {"name": brand, "key": key, "centers": [], "cities": set(), "sectors": set(),
                                     "kinds": set(), "nexts": set()})
         g["nexts"].update(core[len(key):len(key) + 1])
@@ -157,6 +160,9 @@ def match(org: str) -> dict | None:
             nxt = next((w for w in toks[i + len(key):] if w not in LEGAL), None)
             suffixed = i + len(key) < len(toks) and toks[i + len(key)] in FIRM_SUFFIX
             if len(key) == 1 and not suffixed and nxt and nxt not in GENERIC and nxt not in groups[key]["nexts"]:
+                continue
+            # Tek kelimelik marka adın başında olmalı: "Tcdd Teknik" içindeki "Teknik" ayrı bir firma değildir
+            if len(key) == 1 and any(w not in GENERIC and w not in LEGAL for w in toks[:i]):
                 continue
             return groups[key]
     return None
@@ -235,8 +241,10 @@ def collaborations(papers: list[dict], profile: dict) -> list[dict]:
     yok = profile.get("yok") or {}
     sec = yok.get("sections") or {}
     for row in sec.get("experience") or []:
-        labels = " ".join(row.get("labels") or [])
-        add(row.get("title", ""), "Üniversite dışı deneyim", " · ".join(x for x in (labels, row.get("detail")) if x),
+        # YÖK satırı (sources._tl): firma "place", işyeri türü "unit" ("Ticari (Özel)", "Kamu"), görev "role"
+        labels = " ".join(row.get("labels") or []) or row.get("unit", "")
+        add(row.get("title") or row.get("place", ""), "Üniversite dışı deneyim",
+            " · ".join(x for x in (row.get("period"), row.get("role"), labels, row.get("detail") or row.get("note")) if x),
             force="Ticari" in labels or "Özel" in labels)
     # Serbest metinde ("Bant genişliği", "Nokta bulutu") sıradan kelimeler firma adına benzer: yalnızca
     # metinde firma eki (A.Ş., Ltd. Şti.…) geçen proje/patent satırları eşleştirilir.
