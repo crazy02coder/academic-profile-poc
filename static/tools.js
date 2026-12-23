@@ -12,11 +12,11 @@ const tRing = (have, need, label) => {
 function mountScore(host, jobId) {
   if (!host || !jobId || host.dataset.job === jobId) return;
   host.dataset.job = jobId;
-  host.innerHTML = `<div class="t-score-head"><div><h3>Doçentlik ve akademik teşvik puanı</h3><p class="muted">Bu profildeki yayınlar, dergi çeyrekleri, yönetilen tezler ve derslerden hesaplanır.</p></div>
-      <div class="t-seg" role="tablist"><button type="button" data-tab-score="doc" aria-selected="true">Doçentlik</button><button type="button" data-tab-score="tes" aria-selected="false">Akademik teşvik</button></div></div>
+  host.innerHTML = `<div class="t-score-head"><div><h3>Puan sistemi</h3><p class="muted">Bu profildeki yayınlar, dergi çeyrekleri, atıflar, projeler, yönetilen tezler ve derslerden hesaplanır.</p></div>
+      <div class="t-seg" role="tablist"><button type="button" data-tab-score="perf" aria-selected="true">Performans</button><button type="button" data-tab-score="doc" aria-selected="false">Doçentlik</button><button type="button" data-tab-score="tes" aria-selected="false">Akademik teşvik</button></div></div>
     <div class="t-body">${skeleton(4)}</div>`;
   const box = $(".t-body", host);
-  let data, tab = "doc";
+  let data, perf, tab = "perf";
   const rowsHtml = (rows) => rows.length ? `<div class="t-rows">${rows.slice(0, 40).map((r) => `<div class="t-row"><span class="t-pts">${tNum(r.points)}</span><span class="t-row-main"><b>${esc(r.title)}</b><small>${esc([r.cat_label, r.year || "", `${r.authors} yazar · pay ${String(r.share).replace(".", ",")}`, r.after_phd === false ? "doktora öncesi" : ""].filter(Boolean).join(" · "))}</small></span></div>`).join("")}${rows.length > 40 ? `<p class="faint">+${rows.length - 40} kayıt daha</p>` : ""}</div>` : "";
   const itemCard = (it, i) => `<button type="button" class="card t-item ${it.ok === false ? "miss" : ""}" data-item="${i}" ${it.rows?.length ? "" : "data-empty tabindex=\"-1\""}>
       <div class="t-item-top"><span class="t-item-name">${esc(it.label)}</span>${it.min != null ? `<span class="t-state ${it.ok ? "ok" : "no"}">${it.ok ? T_CHECK : T_CROSS}en az ${tNum(it.min)}</span>` : ""}</div>
@@ -28,9 +28,34 @@ function mountScore(host, jobId) {
     openModal(`<div class="reading-modal"><header class="reading-head"><span class="reading-ic">${icon("award")}</span><div><h2>${esc(it.label)}</h2>
       <p class="muted">${tNum(it.points)} puan${it.capped_from ? ` (tavan uygulandı, ham ${tNum(it.capped_from)})` : ""} · ${fmtNum(it.count)} kayıt</p></div></header>${rowsHtml(it.rows)}</div>`);
   });
+  const drawPerf = () => {
+    if (!perf) { box.innerHTML = skeleton(4); return; }
+    const p = perf, q = p.quartiles;
+    const line = (r, atif) => `<div class="t-row"><span class="t-pts">${tNum(r.points)}</span><span class="t-row-main"><b>${esc(r.title)}</b><small>${esc([r.cat_label, r.year || "", r.role ? `${r.authors} yazar, ${r.role}` : "", atif ? r.note : r.share != null ? `pay %${Math.round(r.share * 100)}` : ""].filter(Boolean).join(" · "))}</small></span></div>`;
+    box.innerHTML = `<section class="card t-hero ${p.total >= 50 ? "ok" : ""}"><div class="t-rings">${tRing(p.total, 100, "puan")}</div>
+        <div class="t-verdict"><h2>${p.since}-${p.until} performansı</h2>
+          <p class="muted">Yayının dergi çeyreği, kaçıncı yazar olduğu ve atıfın alan ortalamasına oranı hesaba katılır.</p>
+          <div class="t-years">${["q1", "q2", "q3", "q4"].map((k) => `<span class="chip ${k === "q1" ? "blue" : ""}">${k.toUpperCase()}: ${fmtNum(q[k])}</span>`).join("")}<span class="chip">Çeyreği olmayan makale: ${fmtNum(p.no_quartile)}</span></div>
+          <div class="t-years">${[1, 3, 5, 10].map((y) => `<button type="button" class="chip ${y === p.years ? "blue" : ""}" data-perf-years="${y}" aria-pressed="${y === p.years}">Son ${y} yıl</button>`).join("")}</div></div></section>
+      <div class="notice warn">${icon("info")}<div><b>Önerilen puan tablosu.</b> Üniversitenin kendi yönergesi değildir; ağırlıklar ve puanlar Ayarlar'dan değiştirilir. ${p.notes.map(esc).join(" ")}</div></div>
+      <div class="t-grid">${p.items.map((it, i) => `<button type="button" class="card t-item" data-perf-item="${i}" ${it.rows.length ? "" : "data-empty tabindex=\"-1\""}>
+        <div class="t-item-top"><span class="t-item-name">${esc(it.label)}</span></div>
+        <div class="t-item-num"><b>${it.known ? tNum(it.points) : "–"}</b><span>/ ${tNum(it.weight)}</span><small>${it.known ? `ham ${tNum(it.raw)}, tam puan için ${tNum(it.need)}` : "hesaplanamadı, toplama katılmadı"}</small></div>
+        ${tBar(it.points, it.weight)}<small class="t-item-note">${esc(it.note)}${it.rows.length ? " · ayrıntı için tıkla" : ""}</small></button>`).join("")}</div>`;
+    $$("[data-perf-years]", box).forEach((b) => b.onclick = () => loadPerf(Number(b.dataset.perfYears)));
+    $$("[data-perf-item]", box).forEach((b) => b.onclick = () => {
+      const it = p.items[+b.dataset.perfItem]; if (!it?.rows.length) return;
+      openModal(`<div class="reading-modal"><header class="reading-head"><span class="reading-ic">${icon("award")}</span><div><h2>${esc(it.label)}</h2>
+        <p class="muted">${it.key === "atif" ? "Soldaki sayı, atıfın aynı alan ve yıldaki dünya ortalamasının kaç katı olduğudur." : `Ham ${tNum(it.raw)} puan. ${tNum(it.need)} ham puanda bu bölümün tamamı (${tNum(it.weight)}) alınır.`}</p></div></header>
+        <div class="t-rows">${it.rows.slice(0, 60).map((r) => line(r, it.key === "atif")).join("")}${it.rows.length > 60 ? `<p class="faint">+${it.rows.length - 60} kayıt daha</p>` : ""}</div></div>`);
+    });
+    hydrateIcons(box);
+  };
   const draw = () => {
-    if (!box.isConnected || !data) return;
+    if (!box.isConnected) return;
     $$("[data-tab-score]", host).forEach((b) => b.setAttribute("aria-selected", b.dataset.tabScore === tab));
+    if (tab === "perf") return drawPerf();
+    if (!data) { box.innerHTML = skeleton(4); return; }
     if (tab === "doc") {
       const d = data.docentlik, miss = d.missing.length;
       box.innerHTML = `<section class="card t-hero ${miss ? "" : "ok"}">
@@ -59,8 +84,16 @@ function mountScore(host, jobId) {
     try { data = await api(`/api/tools/score/${encodeURIComponent(jobId)}${year ? `?year=${year}` : ""}`); draw(); }
     catch (e) { if (box.isConnected) { host.dataset.job = ""; box.innerHTML = `<div class="card">${emptyState("info", "Puan hesaplanamadı", esc(e.message))}</div>`; hydrateIcons(box); } }
   }
-  $$("[data-tab-score]", host).forEach((b) => b.onclick = () => { tab = b.dataset.tabScore; draw(); });
-  load();
+  let perfNo = 0;
+  async function loadPerf(years = 5) {
+    const no = ++perfNo;
+    perf = null;
+    if (tab === "perf") draw();
+    try { const d = await api(`/api/tools/performance/${encodeURIComponent(jobId)}?years=${years}`); if (no === perfNo) { perf = d; if (tab === "perf") draw(); } }
+    catch (e) { if (no === perfNo && tab === "perf" && box.isConnected) { host.dataset.job = ""; box.innerHTML = `<div class="card">${emptyState("info", "Puan hesaplanamadı", esc(e.message))}</div>`; hydrateIcons(box); } }
+  }
+  $$("[data-tab-score]", host).forEach((b) => b.onclick = () => { tab = b.dataset.tabScore; draw(); if (tab === "perf" ? !perf : !data) tab === "perf" ? loadPerf() : load(); });
+  loadPerf();
 }
 // Sekme ilk açıldığında hesaplanır; profil yenilenince kutu yeniden çizildiği için tekrar yüklenir.
 document.addEventListener("click", (e) => {

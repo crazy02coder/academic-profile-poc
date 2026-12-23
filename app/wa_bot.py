@@ -301,7 +301,7 @@ async def _reply_result(result: dict, ask: str) -> None:
         await _say(f"{head}{' — ' + where if where else ''}\nSon yayınlar ({len(pubs)}):\n" + ("\n".join(lines) or "Yayın bulunamadı.") + more)
         return
     if ask == "score":
-        await _say(f"{head}: doçentlik ve teşvik puanı uygulamada hesaplanıyor (profil → Doçentlik ve teşvik puanı).")
+        await _say(f"{head}: doçentlik ve teşvik puanı uygulamada hesaplanıyor (profil → Puan sistemi).")
         return
     if ask in LABELS:
         rows = _section(result, ask)

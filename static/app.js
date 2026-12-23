@@ -1119,21 +1119,24 @@ function filterStaff(people, filters = {}) {
 }
 function mountStaffList(host, prefix, people, options = {}) {
   let all = people, ids = [];
+  const compact = !options.onRefresh;  // narrow column: photo, name, title and one button
   const filters = options.filters || {};
-  host.innerHTML = `<div class="staff-filters"><div class="input slim">${icon("search")}<input id="${prefix}StaffQuery" placeholder="Akademisyen adı" aria-label="Kadroda isim ara" value="${esc(filters.query || "")}"></div>
-    <select class="select" id="${prefix}StaffSource" aria-label="Kadro yayın kaynağı"><option value="">Tüm kaynaklar</option></select>
-    <select class="select" id="${prefix}StaffSort" aria-label="Kadro sıralaması"><option value="article_count">Makale sayısı</option><option value="citations">Atıf sayısı</option><option value="name">İsim</option></select></div>
+  if (compact) { filters.source = ""; filters.sort = "name"; }  // only the name search is shown here
+  host.innerHTML = `<div class="staff-filters${compact ? " compact" : ""}"><div class="input slim">${icon("search")}<input id="${prefix}StaffQuery" placeholder="Akademisyen adı" aria-label="Kadroda isim ara" value="${esc(filters.query || "")}"></div>
+    ${compact ? "" : `<select class="select" id="${prefix}StaffSource" aria-label="Kadro yayın kaynağı"><option value="">Tüm kaynaklar</option></select>
+    <select class="select" id="${prefix}StaffSort" aria-label="Kadro sıralaması"><option value="article_count">Makale sayısı</option><option value="citations">Atıf sayısı</option><option value="name">İsim</option></select>`}</div>
     <p class="faint staff-count" id="${prefix}StaffCount"></p><div id="${prefix}StaffRows"></div>`;
   const input = $(`#${prefix}StaffQuery`), source = $(`#${prefix}StaffSource`), sort = $(`#${prefix}StaffSort`), body = $(`#${prefix}StaffRows`);
-  sort.value = filters.sort || "article_count";
+  if (sort) sort.value = filters.sort || "article_count";
   const syncSources = () => {
+    if (!source) return;
     const values = [...new Set(all.flatMap(staffSources))].sort().map((s) => [s, SRC_TR[s] || s]);
     if (all.some((p) => !staffSources(p).length)) values.push(["unknown", "Kaynak bilgisi yok"]);
     fillFilterOptions(source, values, "Tüm kaynaklar");
   };
-  syncSources(); source.value = filters.source || "";
+  syncSources(); if (source) source.value = filters.source || "";
   const draw = () => {
-    Object.assign(filters, { query: input.value, source: source.value, sort: sort.value });
+    Object.assign(filters, { query: input.value }, source ? { source: source.value, sort: sort.value } : {});
     const list = filterStaff(all, filters);
     ids.forEach((id) => S.staffRegistry.delete(id)); ids = [];
     body.innerHTML = list.map(({ person: p }, i) => {
@@ -1145,18 +1148,18 @@ function mountStaffList(host, prefix, people, options = {}) {
       const state = { idle: "Taranmadı · Yenile ile tara", pending: p.status ? "Sırada" : "", running: "Toplanıyor", done: "Tamamlandı", partial: "Kısmi sonuç", error: "Alınamadı", missing: "Eşleşmedi", cancelled: "Durduruldu" }[p.status || p.state];
       const busyRow = ["pending", "running"].includes(p.status);
       const refreshBtn = options.onRefresh && p.person_key ? `<button class="btn sm ${p.status === "idle" ? "primary" : ""}" data-staff-refresh="${id}" type="button" ${busyRow ? "disabled" : ""} title="Bu akademisyeni kaynaklardan tara (WoS hariç)">${busyRow ? '<span class="spinner" aria-hidden="true"></span>' : icon("refresh")}Yenile</button>` : "";
-      return `<div class="person staff-person" style="--i:${Math.min(i, 24)}">${avatar(p.name, p.photo)}
-        <div class="p-main"><b>${esc(p.name)}</b>${options.mode === "yok" ? staffRoles(p).map((r) => `<span class="role-badge ${/^(Dekan|Bölüm Başkanı)$/.test(r) ? "lead" : ""}">${esc(r)}</span>`).join("") : ""}<span>${esc([p.title, p.department].filter(Boolean).join(" · "))}</span>
-          ${metrics ? `<span class="staff-metrics">${esc(metrics)}</span>` : ""}${staffSources(p).length ? `<div class="chips">${sourceBadges({ sources: staffSources(p) })}</div>` : ""}${state ? `<span class="faint">${esc(state)}</span>` : ""}</div>
+      return `<div class="person staff-person${compact ? " compact" : ""}" style="--i:${Math.min(i, 24)}">${avatar(p.name, p.photo)}
+        <div class="p-main"><b>${esc(p.name)}</b>${options.mode === "yok" ? staffRoles(p).map((r) => `<span class="role-badge ${/^(Dekan|Bölüm Başkanı)$/.test(r) ? "lead" : ""}">${esc(r)}</span>`).join("") : ""}<span>${esc((compact ? [p.title] : [p.title, p.department]).filter(Boolean).join(" · "))}</span>
+          ${compact ? (busyRow ? `<span class="faint">${esc(state)}</span>` : "") : `${metrics ? `<span class="staff-metrics">${esc(metrics)}</span>` : ""}${staffSources(p).length ? `<div class="chips">${sourceBadges({ sources: staffSources(p) })}</div>` : ""}${state ? `<span class="faint">${esc(state)}</span>` : ""}`}</div>
         <div class="p-act">
-          ${safeUrl(p.site_url || p.url) ? `<a class="icon-btn" href="${esc(safeUrl(p.site_url || p.url))}" target="_blank" rel="noopener" title="Kişinin kaynak sayfası">${icon("external")}</a>` : ""}
+          ${!compact && safeUrl(p.site_url || p.url) ? `<a class="icon-btn" href="${esc(safeUrl(p.site_url || p.url))}" target="_blank" rel="noopener" title="Kişinin kaynak sayfası">${icon("external")}</a>` : ""}
           ${refreshBtn}<button class="btn sm ${p.chat_id || refreshBtn ? "" : "primary"}" data-staff-open="${id}" type="button" title="${p.chat_id ? "Kayıtlı profili aç" : "Bu akademisyenin profilini bizim sistemde çıkar"}">${p.chat_id ? "Aç" : `${icon("sparkle")}Profil çıkar`}</button></div></div>`;
     }).join("") || `<div class="col-empty">Filtreye uygun akademisyen yok.</div>`;
     $(`#${prefix}StaffCount`).textContent = `${fmtNum(list.length)} / ${fmtNum(all.length)} akademisyen`;
     if (options.countElement) options.countElement.textContent = all.length;
     hydrateIcons(body);
   };
-  input.oninput = draw; source.onchange = draw; sort.onchange = draw; draw(); hydrateIcons(host);
+  input.oninput = draw; if (source) { source.onchange = draw; sort.onchange = draw; } draw(); hydrateIcons(host);
   return { update(next) { const top = host.scrollTop; all = next; syncSources(); draw(); host.scrollTop = top; }, draw };
 }
 function openStaffProfile(id) {
@@ -2837,7 +2840,7 @@ async function viewUni(uid) {
         <div class="kebab"><button class="icon-btn kebab-btn" type="button" aria-label="Ayarlar ve yenileme" title="Ayarlar ve yenileme">${icon("settings")}</button><div class="kebab-menu" id="uAct" hidden></div></div>
       </div></section>
     <div class="audience-tabs" role="tablist" aria-label="Üniversite görünümü"><button data-audience="overview" type="button" role="tab" aria-controls="universityOverview">Genel bilgiler</button><button class="active" data-audience="academic" type="button" role="tab" aria-selected="true" aria-controls="academicUniversity">${icon("users")}Akademisyen bakışı</button><button data-audience="student" type="button" role="tab" aria-selected="false" aria-controls="studentView">${icon("cap")}Öğrenci bakışı</button><button data-audience="candidate" type="button" role="tab" aria-selected="false" aria-controls="candidateView">${icon("grid")}Aday danışmanı</button><button data-audience="career" type="button" role="tab" aria-selected="false" aria-controls="careerView">${icon("briefcase")}Meslek Danışmanı</button><button data-audience="ai" type="button" role="tab" aria-selected="false" aria-controls="aiView">${icon("sparkle")}AI asistan</button></div>
-    <div id="academicUniversity" role="tabpanel"><div class="miller">${col("colFac", "layers", "Fakülteler", "Fakültelerde ara", skeleton(7))}
+    <div id="academicUniversity" role="tabpanel"><div class="miller">${col("colFac", "layers", "Fakülte ve yüksekokullar", "Birimlerde ara", skeleton(7))}
       ${col("colDep", "grid", "Bölümler", "Bölümlerde ara", `<div class="col-empty">Soldan bir fakülte seçin.</div>`)}
       ${col("colStaff", "users", "Akademisyenler", "Akademisyenlerde ara", `<div class="col-empty">Bir bölüm seçin.</div>`)}</div></div><div id="studentView" role="tabpanel" hidden></div><div id="careerView" role="tabpanel" hidden></div><div id="candidateView" role="tabpanel" hidden></div><div id="universityOverview" role="tabpanel" hidden></div><div id="aiView" role="tabpanel" hidden></div><div id="uniPatents" hidden></div><div id="uniProjects" hidden></div><div id="uniTeknofest" hidden></div>`);
   if (d.data?.name) { $("#uName").dataset.typed = d.data.name; typeText($("#uName"), d.data.name); }
@@ -4044,7 +4047,9 @@ document.addEventListener("click", async (e) => {
 });
 FRESH_ACT.fac = async () => {
   const d = S.uni; if (!d) return;
+  const raw = d.data?.items?.[d.fac]?.raw;
   d.data = await api(`/api/universities/${encodeURIComponent(d.id)}?refresh=1`);
+  if (raw != null) { const at = d.data.items.findIndex((x) => x.raw === raw); d.fac = at < 0 ? null : at; }  // the list may have grown
   if (S.uni === d) renderUni();
 };
 FRESH_ACT.dep = async () => { const d = S.uni; if (d?.fac != null) await selectYokFaculty(d.fac, true); };
@@ -4056,6 +4061,9 @@ FRESH_ACT.atlas = async () => {
   if (S.uni === d) renderCandidateView();
 };
 
+// Unit kinds: [group title, "all of it" label, head of the unit]
+const UNIT_KIND = { fakulte: ["Fakülteler", "Tüm fakülte", "Dekan"], yuksekokul: ["Yüksekokullar", "Tüm yüksekokul", "Müdür"], myo: ["Meslek yüksekokulları", "Tüm meslek yüksekokulu", "Müdür"],
+  konservatuvar: ["Konservatuvarlar", "Tüm konservatuvar", "Müdür"], enstitu: ["Enstitüler", "Tüm enstitü", "Müdür"], diger: ["Merkezler ve diğer birimler", "Tüm birim", "Müdür"] };
 function renderUni() {
   const d = S.uni, items = d.data.items;
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Üniversiteler", href: "#/universiteler" }, { label: d.data.name }]);
@@ -4069,7 +4077,7 @@ function renderUni() {
   $("#uRefresh").onclick = () => { $("#uAct").hidden = true; refreshUniversityModal(d); };
   hydrateIcons($("#uAct"));
   $("#colFacN").textContent = items.length;
-  $("#colFac .col-body").innerHTML = freshChip(d.data.checked_at, "fac", "YÖK") + (items.length ? `<div class="stagger">${items.map((u, i) => `<div class="unit ${d.fac === i ? "active" : ""}" data-unit="yfac" data-i="${i}" style="--i:${Math.min(i, 24)}" data-q="${esc(fold(u.name))}">
+  $("#colFac .col-body").innerHTML = freshChip(d.data.checked_at, "fac", "YÖK") + (items.length ? `<div class="stagger">${items.map((u, i) => `${UNIT_KIND[u.kind] && u.kind !== items[i - 1]?.kind && items.some((x) => x.kind !== u.kind) ? `<div class="unit-group">${UNIT_KIND[u.kind][0]}</div>` : ""}<div class="unit ${d.fac === i ? "active" : ""}" data-unit="yfac" data-i="${i}" style="--i:${Math.min(i, 24)}" data-q="${esc(fold(u.name))}">
       <div class="u-main"><b>${esc(u.name)}</b></div>${icon("chevron")}</div>`).join("")}</div>` : `<div class="col-empty">Bu üniversitenin birimleri YÖK'te listelenmemiş.</div>`);
   hydrateIcons($("#colFac"));
 }
@@ -4090,16 +4098,16 @@ async function selectYokFaculty(i, refresh = false) {
     d.facData = data; renderYokDeps();
     if (!data.people.length) body.insertAdjacentHTML("afterbegin", `<div class="col-empty">Bölümler YÖK'te kayıtlı ama henüz akademisyen kaydı yok (yeni birim olabilir).</div>`);
     if (data.source === "site") body.insertAdjacentHTML("afterbegin", `<div class="col-empty">${esc(data.notice)}</div>`);
-    loadYokRoles(d, fac.raw);  // YÖK'te kayıtlı görev yoksa dekan/bölüm başkanı hazır veri setinden
+    loadYokRoles(d, fac.raw, refresh);  // YÖK'te kayıtlı görev yoksa dekan/bölüm başkanı hazır veri setinden
   } catch (e) { if (active()) body.innerHTML = `<div class="col-empty">${esc(e.message)}</div>`; }
 }
 // Dekan / bölüm başkanı: YÖK "İdari Görevler" (yalnız süren görevler); ilk açılış birkaç saniye, sonra önbellek
-async function loadYokRoles(d, facRaw) {
-  if (d.roles?.fac === facRaw && d.roles.data) return;
+async function loadYokRoles(d, facRaw, refresh = false) {
+  if (!refresh && d.roles?.fac === facRaw && d.roles.data) return;
   d.roles = { fac: facRaw, data: null, loading: true };
-  if ($("#colDep .fac-lead")) renderYokDeps();
+  if (refresh || $("#colDep .fac-lead")) renderYokDeps();
   try {
-    const query = new URLSearchParams({ name: facRaw });
+    const query = new URLSearchParams({ name: facRaw, ...(refresh ? { refresh: "1" } : {}) });
     (d.facData?.departments || []).forEach((x) => query.append("dep", x.name));  // veri setindeki bölüm başkanları için
     const data = await api(`/api/universities/${encodeURIComponent(d.id)}/roles?${query}`, { quiet: true });
     if (d.roles?.fac !== facRaw) return;
@@ -4121,13 +4129,14 @@ function renderYokDeps() {
   $("#colDepN").textContent = f.departments.length;
   const roles = d.roles?.fac === d.data.items[d.fac]?.raw ? d.roles : null, info = roles?.data;
   const head = (name) => { const h = info?.heads?.[name]; return h ? `<span class="u-head">${icon("user")}Bölüm Başkanı: <b>${esc(`${h.title || ""} ${h.name}`.trim())}</b></span>` : ""; };
-  const lead = roles?.loading ? `<div class="fac-lead loading"><span class="spinner"></span>Dekan ve bölüm başkanları YÖK'ten okunuyor…</div>`
-    : info?.dean ? `<div class="fac-lead"><span class="fl-badge">Dekan</span><div><b>${esc(`${info.dean.title || ""} ${info.dean.name}`.trim())}</b><small>${info.dean.since ? `${esc(info.dean.since)}'den beri · YÖK İdari Görevler` : "Hazır veri seti"}</small></div></div>`
-    : info ? `<div class="fac-lead muted">Dekan bilgisi bu fakültenin YÖK profillerinde bulunamadı.</div>` : "";
+  const unitKind = UNIT_KIND[d.data.items[d.fac]?.kind] || UNIT_KIND.fakulte, boss = unitKind[2];
+  const lead = roles?.loading ? `<div class="fac-lead loading"><span class="spinner"></span>${boss} ve bölüm başkanları okunuyor…</div>`
+    : info?.dean ? `<div class="fac-lead"><span class="fl-badge">${boss}</span><div><b>${esc(`${info.dean.title || ""} ${info.dean.name}`.trim())}</b><small>${info.dean.since ? `${esc(info.dean.since)} yılından beri · YÖK İdari Görevler${info.dean.checked_at ? ` · ${esc(new Date(info.dean.checked_at * 1000).toLocaleDateString("tr-TR"))} tarihli bilgi` : ""}` : "Hazır veri seti"}</small></div></div>`
+    : info ? `<div class="fac-lead muted">${info.checked ? `${boss} bilgisi bu birimin YÖK profillerinde bulunamadı.` : `${boss} bilgisi henüz alınmadı. Yenile'ye basınca YÖK'ten okunur.`}</div>` : "";
   const row = (name, n, i, q) => `<div class="unit ${d.dep === i ? "active" : ""}" data-unit="ydep" data-i="${i}" style="--i:${Math.min(i + 1, 24)}" data-q="${esc(q)}">
     <div class="u-main"><b>${esc(name)}</b><span>${n} akademisyen</span>${i >= 0 ? head(name) : ""}</div>
     <div class="u-act"><button class="btn sm" data-yokpapers="${i}" type="button" title="Bu birimin yayınları">${icon("file")}Yayınlar</button></div>${icon("chevron")}</div>`;
-  $("#colDep .col-body").innerHTML = `${f.source === "site" ? "" : freshChip(f.checked_at, "dep", "YÖK")}${lead}<div class="stagger">${row("Tüm fakülte", f.people.length, -1, "tum fakulte")}${f.departments.map((x, i) => row(x.name, x.count, i, fold(x.name))).join("")}</div>`;
+  $("#colDep .col-body").innerHTML = `${f.source === "site" ? "" : freshChip(f.checked_at, "dep", "YÖK")}${lead}<div class="stagger">${row(unitKind[1], f.people.length, -1, "tum fakulte")}${f.departments.map((x, i) => row(x.name, x.count, i, fold(x.name))).join("")}</div>`;
   hydrateIcons($("#colDep"));
 }
 
@@ -4562,7 +4571,7 @@ function renderProfile(r, chat) {
     ["more", "Projeler", (sec.projects || []).length + trProjects.length],
     ["collab", "İş birlikleri", (y.collaborators || []).length + (r.industry || []).length],
     ["patents", "Patentler", patentCount(r.patents)],
-    ["score", "Doçentlik ve teşvik puanı", ""], ["interests", "Ekstra bilgi", ""], ["chat", "Asistan", ""],
+    ["score", "Puan sistemi", ""], ["interests", "Ekstra bilgi", ""], ["chat", "Asistan", ""],
   ];
   // Patentler kendi sekmesinde, ödüller Ekstra bilgi'de; burada projeler (YÖK + TR Dizin TÜBİTAK), üyelikler, sanat.
   const otherSections = [["projects", "Projeler", "briefcase"], ["memberships", "Üyelikler", "users"], ["art", "Sanatsal faaliyetler", "sparkle"]];
@@ -5509,13 +5518,14 @@ const SCORE_KEYS = { toplam_asgari: "Toplam asgari puan", doktora_sonrasi_asgari
   ders_basina: "Ders başına puan", doktora: "Doktora tezi", yuksek_lisans: "Yüksek lisans tezi", q1: "Q1", q2: "Q2", q3: "Q3", q4: "Q4", sci_noq: "SCI · çeyrek bilinmiyor", sci: "SCI/SSCI/AHCI",
   intl_other: "ESCI / Scopus / alan endeksi", intl_hakemli: "Diğer uluslararası hakemli", trdizin: "TR Dizin", ulusal_other: "Diğer ulusal hakemli", book_intl: "Uluslararası kitap",
   book_nat: "Ulusal kitap", chapter_intl: "Uluslararası kitap bölümü", chapter_nat: "Ulusal kitap bölümü", conf_intl: "Uluslararası bildiri", conf_nat: "Ulusal bildiri",
-  "1": "1 yazar", "2": "2 yazar", "3": "3 yazar", "4": "4+ yazar" };
+  "1": "1 yazar", "2": "2 yazar", "3": "3 yazar", "4": "4+ yazar", agirlik: "Ağırlık (100 üzerinden)", yillik_hedef: "Tam puan için yıllık ham puan", hedef_kat: "Tam puan için alan ortalamasının katı",
+  atif_en_az_yayin: "Tam atıf etkisi için en az yayın", atif_yayin_tavani: "Bir yayın en çok kaç kat sayılır", ilk: "1. yazar / tek yazar", sorumlu: "Sorumlu yazar", son: "Son yazar", ikinci: "2. yazar", yurutucu: "Proje yürütücüsü", ekip: "Proje ekip üyesi", patent: "Patent", ders: "Ders" };
 async function scoreSettingsCard() {
   const card = $("#scoreCard");
   let cfg = null;
   try { cfg = await api("/api/tools/score-criteria"); } catch { if (card) card.innerHTML = `<p class="muted">Puan tablosu okunamadı.</p>`; return; }
   if (!card?.isConnected) return;
-  let tab = "docentlik";
+  let tab = "performans";
   const input = (path, value) => `<label class="sc-field"><span>${esc(SCORE_KEYS[path.at(-1)] || path.at(-1))}</span><input type="number" step="any" min="0" value="${esc(String(value))}" data-sc-path="${esc(path.join("."))}"></label>`;
   const numbers = (obj, path) => Object.entries(obj).filter(([, v]) => typeof v === "number").map(([k, v]) => input([...path, k], v)).join("");
   const block = (title, obj, path) => {
@@ -5525,10 +5535,11 @@ async function scoreSettingsCard() {
   const draw = (message = "") => {
     const root = cfg[tab] || {};
     const general = tab === "docentlik" ? block("Genel eşikler", Object.fromEntries(Object.entries(root).filter(([, v]) => typeof v === "number")), [tab]) + block("Yazar payı (yazar sayısına göre katsayı)", cfg.yazar_payi || {}, ["yazar_payi"])
+      : tab === "performans" ? block("Genel", { atif_en_az_yayin: root.atif_en_az_yayin, atif_yayin_tavani: root.atif_yayin_tavani }, [tab]) + block("Yazar sırası (pay; diğer yazarlar 1 / yazar sayısı alır)", root.yazar_sirasi || {}, [tab, "yazar_sirasi"])
       : block("Genel eşikler", Object.fromEntries(Object.entries(root).filter(([, v]) => typeof v === "number")), [tab]) + block("Çeyrek katsayıları", root.q_katsayi || {}, [tab, "q_katsayi"]);
-    card.innerHTML = `<div class="card-title">${icon("award")}Doçentlik ve akademik teşvik puan tablosu<span class="spacer"></span>
-        <div class="t-seg" role="tablist"><button type="button" data-sc-tab="docentlik" aria-selected="${tab === "docentlik"}">Doçentlik</button><button type="button" data-sc-tab="tesvik" aria-selected="${tab === "tesvik"}">Akademik teşvik</button></div></div>
-      <p class="muted" style="margin:0 0 14px">Profillerdeki puan hesabı bu tabloyu kullanır. ${cfg.dogrulandi ? "" : "Tablo taslaktır; kendi temel alanının resmî ÜAK / teşvik tablosuna göre düzelt."}</p>
+    card.innerHTML = `<div class="card-title">${icon("award")}Puan sistemi tablosu<span class="spacer"></span>
+        <div class="t-seg" role="tablist"><button type="button" data-sc-tab="performans" aria-selected="${tab === "performans"}">Performans</button><button type="button" data-sc-tab="docentlik" aria-selected="${tab === "docentlik"}">Doçentlik</button><button type="button" data-sc-tab="tesvik" aria-selected="${tab === "tesvik"}">Akademik teşvik</button></div></div>
+      <p class="muted" style="margin:0 0 14px">Profillerdeki puan hesabı bu tabloyu kullanır. ${tab === "performans" ? "Ağırlıklar ve puanlar öneridir; üniversitenin yönergesine göre değiştir." : cfg.dogrulandi ? "" : "Tablo taslaktır; kendi temel alanının resmî ÜAK / teşvik tablosuna göre düzelt."}</p>
       <div class="sc-grid">${general}${Object.entries(root.kalemler || {}).map(([k, v]) => block(v.ad || k, v, [tab, "kalemler", k])).join("")}</div>
       <div class="actions" style="margin-top:14px"><button class="btn primary sm" type="button" data-sc-save>Kaydet</button><span class="muted" data-sc-status role="status">${esc(message)}</span></div>`;
     hydrateIcons(card);

@@ -150,7 +150,7 @@
 
     { pre: tab("patents"), sel: '.tabs .tab[data-tab="patents"]', side: "bottom", title: "Patentler", text: "Buluş sahibi olarak adının geçtiği patentler. Sıfır yazıyorsa kayıtlı patenti bulunamamıştır." },
 
-    { pre: tab("score"), sel: '.tabs .tab[data-tab="score"]', side: "bottom", title: "Doçentlik ve teşvik puanı", text: "Yayın ve çalışmalarından, doçentlik başvurusu ve akademik teşvik için yaklaşık puan hesaplanır." },
+    { pre: tab("score"), sel: '.tabs .tab[data-tab="score"]', side: "bottom", title: "Puan sistemi", text: "Yayın, atıf, proje ve derslerden performans puanı; ayrıca doçentlik ve akademik teşvik için yaklaşık puan hesaplanır." },
     { sel: "#scoreBox", side: "top", wait: 7000, title: "Puan hesabı", text: "Her yayın türü için puan ve toplam gösterilir. Bu hesap <b>bilgi amaçlıdır</b>; resmî puan değildir, başvuruda kurumun hesabı geçerlidir." },
 
     { pre: tab("interests"), sel: '.tabs .tab[data-tab="interests"]', side: "bottom", title: "Ekstra bilgi", text: "Yayınların dergi kalitesine, kaynağa ve türe göre dağılımı ile YÖK'teki ek bilgiler." },
@@ -285,7 +285,7 @@
     { sel: "#searchCard", side: "top", wait: 7000, title: "Arama servisleri", text: "Serper.dev ya da Google Custom Search anahtarı girerseniz, veri setinde olmayan üniversitelerin ders planı çok daha hızlı bulunur. Anahtarı girip <b>Dene</b> düğmesiyle çalıştığını kontrol edebilirsiniz." },
     { sel: "#notifyCard", side: "top", wait: 7000, title: "WhatsApp bildirimi", text: "Veri tarifi kontrollerinin ve site taramasının sonucu seçtiğiniz kişilere ya da gruplara WhatsApp'tan gelir. Bu bilgisayar, WhatsApp Web gibi bağlı cihaz olarak eklenir; ekrandaki kodu telefonla okutmanız yeterli." },
     { sel: "#mailCard", side: "top", wait: 7000, title: "E-posta (Gmail)", text: "Gmail adresinizi ve uygulama şifrenizi girerseniz uygulama sizin adınıza mail gönderebilir. Örneğin bir yayının ayrıntısındaki <b>Bu yayını teze dönüştür</b> ile hazırlanan mesaj, akademisyene buradan gider. Şifre yalnızca bu bilgisayarda saklanır." },
-    { sel: "#scoreCard", side: "top", title: "Puan ayarları", text: "Doçentlik ve teşvik puanı hesabında kullanılan ölçütler." },
+    { sel: "#scoreCard", side: "top", title: "Puan ayarları", text: "Performans, doçentlik ve teşvik puanı hesabında kullanılan ölçütler." },
     { sel: "#sysState", side: "top", wait: 7000, title: "Durum", text: "Uygulamanın parçalarının hazır olup olmadığı: yapay zekâ, tarayıcı, REA ve patent servisi. Kırmızı görünen satır o parçanın kurulu olmadığını söyler." },
     { sel: "[data-recipes]", side: "top", title: "Öğrenilen tarifler", text: "Uygulama bir sitede bilgiyi nasıl bulduğunu \"tarif\" olarak kaydeder ve bir sonraki sefer aynı yoldan hızlıca gider. Bu düğme öğrenilen tarifleri listeler." },
     { sel: "[data-scan]", side: "top", title: "Değişiklikleri tara", text: "Sitelerde yapı değişikliği olup olmadığını kontrol eder; değişen sitelerin tarifi yeniden öğrenilir." },

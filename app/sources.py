@@ -713,6 +713,11 @@ async def yok_profile_api(name: str, institution: str, link: str, emit, sections
 
     sec = {}
     if "admin" in data:
+        try:
+            from . import uni_facts
+            uni_facts.remember_roles(guid, data["admin"], clean((prof.get("path") or [""])[0]))
+        except (OSError, ValueError, KeyError):
+            pass  # only a side record; the profile itself must not fail
         sec["admin"] = [_tl(r.get("baslangicTarihi"), r.get("bitisTarihi"), r.get("gorevAdi"), r.get("yerAdi") or r.get("unvBirimAdi"),
                             _units(r.get("fakulteBilgisi"), r.get("bolumBilgisi"))) for r in data["admin"]]
     if "experience" in data:

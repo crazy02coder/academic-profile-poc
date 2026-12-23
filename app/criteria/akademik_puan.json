@@ -22,5 +22,16 @@
       "yayin": {"ad": "Yayın", "tavan": 30, "puan": {"sci": 30, "intl_other": 15, "intl_hakemli": 10, "trdizin": 10, "ulusal_other": 5, "book_intl": 30, "book_nat": 15, "chapter_intl": 10, "chapter_nat": 5}},
       "teblig": {"ad": "Tebliğ", "tavan": 20, "puan": {"conf_intl": 6, "conf_nat": 3}}
     }
+  },
+  "performans": {
+    "atif_en_az_yayin": 3,
+    "atif_yayin_tavani": 5,
+    "yazar_sirasi": {"ilk": 1.0, "sorumlu": 1.0, "son": 0.8, "ikinci": 0.6},
+    "kalemler": {
+      "yayin": {"ad": "Yayın kalitesi", "agirlik": 40, "yillik_hedef": 4, "puan": {"q1": 4, "q2": 3, "q3": 2, "q4": 1, "sci_noq": 1, "intl_other": 1, "intl_hakemli": 0.5, "trdizin": 1, "ulusal_other": 0.5, "book_intl": 3, "book_nat": 2, "chapter_intl": 1, "chapter_nat": 0.5, "conf_intl": 0.5, "conf_nat": 0.25}},
+      "atif": {"ad": "Atıf etkisi", "agirlik": 25, "hedef_kat": 2},
+      "proje": {"ad": "Proje ve patent", "agirlik": 20, "yillik_hedef": 1, "puan": {"yurutucu": 2, "ekip": 1, "patent": 3}},
+      "egitim": {"ad": "Eğitim", "agirlik": 15, "yillik_hedef": 2, "puan": {"doktora": 2, "yuksek_lisans": 1, "ders": 0.25}}
+    }
   }
 }

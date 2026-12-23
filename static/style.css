@@ -4411,3 +4411,17 @@ button.out-tr { animation: outRise .45s cubic-bezier(.2, .8, .2, 1) both; animat
 .li-empty svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
 .li-empty p { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .li-row, .li-track i { animation: none; } }
+
+/* University page: unit groups in the first column; the head line keeps its icon on the same row */
+.unit-group { padding: 14px 12px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.unit-group:first-child { padding-top: 4px; }
+.unit .u-main .u-head { display: flex; white-space: normal; }
+.unit .u-main .u-head b { display: inline; font-size: inherit; }
+
+/* Narrow staff column: full-width name search, one row per person */
+.staff-filters.compact { grid-template-columns: minmax(0, 1fr); }
+.staff-filters.compact .input { width: 100%; max-width: none; }
+.staff-person.compact { flex-wrap: nowrap; align-items: center; }
+.staff-person.compact .p-main { flex: 1 1 0; }
+.staff-person.compact .p-act { flex: none; margin-left: 0; }
+.staff-person.compact .p-act .btn { white-space: nowrap; }

@@ -475,6 +475,27 @@ def uni_type(uni: dict, uid: str = "") -> str:
     return "vakıf" if "vakif" in kind else "devlet" if "devlet" in kind else ""
 
 
+# Order of the unit list: faculties, schools, vocational schools, institutes; research centres last.
+UNIT_KINDS = (("fakulte", "FAKÜLTE"), ("myo", "MESLEK YÜKSEKOKUL"), ("yuksekokul", "YÜKSEKOKUL"), ("konservatuvar", "KONSERVATU"),
+              ("enstitu", "ENSTİTÜ"))
+UNIT_ORDER = {"fakulte": 0, "yuksekokul": 1, "myo": 2, "konservatuvar": 3, "enstitu": 4, "diger": 5}
+
+
+def unit_kind(name: str) -> str:
+    upper = _upper_tr(name)
+    if re.search(r"MERE?KE?Z", upper):  # YÖK also has the spelling "MEREKZİ"
+        return "diger"
+    return next((kind for kind, word in UNIT_KINDS if word in upper), "diger")
+
+
+def _all_units(uid: str, names: list[str]) -> list[str]:
+    """The saved unit list plus the schools, vocational schools and institutes known from the newer id list (units3):
+    an older record may hold only the faculties. Sorted by kind. No network."""
+    have = {_key(n) for n in names}
+    extra = [n for n in _stale(f"units3-{uid}") or {} if _key(n) not in have and unit_kind(n) != "diger"]
+    return sorted([*names, *extra], key=lambda n: (UNIT_ORDER[unit_kind(n)], fold(n)))
+
+
 async def university_detail(uid: str, refresh: bool = False) -> dict | None:
     """Üniversite: {"id", "name", "raw", "home", "type", "yok_error", "items": fakülteler}. Sonuç 7 gün saklanır."""
     uni = await _university(uid)
@@ -507,7 +528,7 @@ async def _university_detail(uid: str, uni: dict, refresh: bool = False) -> dict
                          "YÖK Akademik'e şu an ulaşılamıyor; fakülte listesi alınamadı. Öğrenci Danışmanı'ndaki üniversite geneli konular çalışır.")
         home = await _home_of(client, uni) or _stale(f"home-{uid}") or ""
     return {"id": uid, "name": uni["name"], "raw": uni["raw"], "home": home, "yok_error": error, "type": uni_type(uni, uid),
-            "items": [{"name": display_uni(f), "raw": f} for f in items], "checked_at": stamp(f"fac2-{uid}")}
+            "items": [{"name": display_uni(f), "raw": f, "kind": unit_kind(f)} for f in _all_units(uid, items)], "checked_at": stamp(f"fac2-{uid}")}
 
 
 async def _faculty_units(uid: str, faculty_raw: str, refresh: bool = False, urgent: bool = True) -> dict[str, str] | None:

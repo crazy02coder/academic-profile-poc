@@ -5,7 +5,7 @@ import re
 import time
 import httpx
 from fastapi import APIRouter, HTTPException, Query
-from . import academic_score, advisors, history, library, yok_rate, yokdir
+from . import academic_score, advisors, history, library, performance, quartiles, yok_rate, yokdir
 from .text import fold, STOP
 from .llm import LLM
 
@@ -22,6 +22,18 @@ async def score(job_id: str, year: int | None = Query(None, ge=2015, le=2100)):
     prof = result.get("profile") or {}
     return {"person": {k: prof.get(k) or "" for k in ("name", "title", "institution", "department")},
             "docentlik": academic_score.docentlik(result), "tesvik": academic_score.tesvik(result, year)}
+
+
+@router.get("/performance/{job_id}")
+async def performance_score(job_id: str, years: int = Query(5, ge=1, le=10)):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", job_id):
+        raise HTTPException(404)
+    result = await asyncio.to_thread(history.load_result, job_id)
+    if not result:
+        raise HTTPException(404, "Profil kaydı bulunamadı.")
+    await asyncio.to_thread(quartiles.annotate, result.get("publications") or [])
+    works, complete = await performance.enrich(job_id, result, time.localtime().tm_year - years + 1)
+    return await asyncio.to_thread(performance.score, result, works, years, complete)
 
 
 @router.get("/score-criteria")

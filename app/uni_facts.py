@@ -297,6 +297,8 @@ def _firms(openalex_name: str) -> list[dict]:
 # ------------------------------------------------------------------ künye
 async def facts(uid: str, refresh: bool = False) -> dict | None:
     key = f"facts-{uid}"
+    if refresh and await asyncio.to_thread(shared_cache.recent, yokdir._cache(key)):
+        refresh = False  # another computer refreshed it recently: its copy was taken from git
     cached = None if refresh else yokdir._load(key, TTL)
     if cached and cached.get("v") == VERSION:
         cached["firms"] = _firms((cached.get("research") or {}).get("name", ""))
@@ -434,16 +436,9 @@ def _roles_cached(person: dict) -> bool:
     return yokdir._load(f"role2-{person['yok_id']}", ROLE_TTL) is not None
 
 
-async def _person_roles(client, person: dict, university: str) -> list[dict]:
-    """YÖK idari görevleri (API). Bitiş tarihi olmayan görev sürüyor sayılır; yalnız bu üniversitedeki görevler."""
-    yok_id = person["yok_id"]
-    key = f"role2-{yok_id}"
-    cached = yokdir._load(key, ROLE_TTL)
-    if cached is not None:
-        return cached
-    d = await yokdir.api(client, "/deneyim/idari/gorev", authorGuidId=yok_id, page=1, length=50)
+def _current_roles(rows: list[dict], university: str) -> list[dict]:
     uni, roles = fold(university), []
-    for x in (d or {}).get("data") or []:
+    for x in rows:
         place = clean(x.get("unvBirimAdi") or x.get("yerAdi") or x.get("yurticiBirimAdi") or "")
         if x.get("bitisTarihi") or (place and fold(place) != uni):
             continue
@@ -452,13 +447,43 @@ async def _person_roles(client, person: dict, university: str) -> list[dict]:
         role = clean(x.get("gorevAdi") or "")
         if role and year:
             roles.append({"role": role, "unit": unit, "since": year.group(0)})
+    return roles
+
+
+def remember_roles(yok_id: str, rows: list[dict], university: str) -> None:
+    """A profile just read from YÖK also updates the dean / head shown on the university page."""
+    if yok_id and university:
+        yokdir._save(f"role2-{yok_id}", _current_roles(rows, university))
+
+
+async def _person_roles(client, person: dict, university: str, refresh: bool = False) -> list[dict]:
+    """YÖK idari görevleri (API). Bitiş tarihi olmayan görev sürüyor sayılır; yalnız bu üniversitedeki görevler."""
+    yok_id = person["yok_id"]
+    key = f"role2-{yok_id}"
+    cached = yokdir._load(key, ROLE_TTL)
+    if cached is not None and not refresh:
+        return cached
+    try:
+        d = await yokdir.api(client, "/deneyim/idari/gorev", authorGuidId=yok_id, page=1, length=50)
+    except (httpx.HTTPError, ValueError):
+        if cached is not None:
+            return cached  # YÖK did not answer: the saved role stays
+        raise
+    if not isinstance(d, dict) or not isinstance(d.get("data"), list):
+        return cached or []  # unexpected reply: do not overwrite the saved role with an empty one
+    roles = _current_roles(d["data"], university)
     yokdir._save(key, roles)
     return roles
 
 
-async def faculty_roles(uid: str, faculty_raw: str, fetch: bool = False) -> dict | None:
+LEAD_RE = re.compile(r"^dekan\b|(?:yuksekokul\w*|enstitu\w*|konservatu\w*) mudur")  # head of the unit itself
+REFRESH_PEOPLE = 40
+
+
+async def faculty_roles(uid: str, faculty_raw: str, fetch: bool = False, refresh: bool = False) -> dict | None:
     """Fakültenin önbellekteki kadrosu için süren idari görevler. Varsayılan yalnız kayıtlı görevler (YÖK'e istek
-    atılmaz); fetch=True kullanıcı açıkça isteyince en çok 20 kişi, tek tek ve sırayla sorulur."""
+    atılmaz); fetch=True kullanıcı açıkça isteyince en çok 20 kişi, tek tek ve sırayla sorulur.
+    refresh=True (Yenile): the people with a saved lead role and then the highest titles are asked again, one by one."""
     uni = await yokdir._university(uid)
     if not uni:
         return None
@@ -466,28 +491,43 @@ async def faculty_roles(uid: str, faculty_raw: str, fetch: bool = False) -> dict
     if not people:
         return {"roles": {}, "dean": None, "heads": {}, "checked": 0, "cached": False}
     rank = {"Prof. Dr.": 0, "Doç. Dr.": 1, "Dr. Öğr. Üyesi": 2}
+    if yokdir.unit_kind(faculty_raw) != "fakulte":  # vocational schools are often run by lecturers
+        rank["Öğr. Gör."] = 3
     pool = sorted((p for p in people if p.get("yok_id") and p.get("url") and p.get("title") in rank),
-                  key=lambda p: rank[p["title"]])[:20 if fetch else 80]
+                  key=lambda p: rank[p["title"]])[:20 if fetch and not refresh else 80]
     roles: dict[str, list[dict]] = {}
     queue = list(pool)
     # Kayıtlı görevler başka bilgisayarda çekilmiş olabilir: git'teki kopyalar önce paralel ve arka planda alınır
     # (yoksa her kişi için sırayla indirilir ve sunucu o sırada başka isteğe cevap veremez).
     await asyncio.to_thread(shared_cache.prefetch, [yokdir._cache(f"role2-{p['yok_id']}") for p in pool])
 
+    ask: set[str] = set()
+    if refresh:
+        def leads(p):
+            return any(re.search(r"dekan|baskan|mudur|rektor", fold(x["role"])) for x in yokdir._load(f"role2-{p['yok_id']}", ROLE_TTL) or [])
+        chosen = [p["yok_id"] for p in sorted(pool, key=lambda p: (not leads(p), rank[p["title"]]))[:REFRESH_PEOPLE]]
+
+        # Same rule as every other Yenile: a newer copy in git (at most 30 days old) is taken and YÖK is not asked.
+        def from_git():
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=12) as threads:
+                return list(threads.map(lambda yid: shared_cache.recent(yokdir._cache(f"role2-{yid}")), chosen))
+        ask = {yid for yid, fresh in zip(chosen, await asyncio.to_thread(from_git)) if not fresh}
+
     async def worker():
         async with yokdir._client() as client:
             while queue:
                 p = queue.pop(0)
-                if not fetch and not _roles_cached(p):
+                if not fetch and p["yok_id"] not in ask and not _roles_cached(p):
                     continue
                 try:
-                    found = await _person_roles(client, p, uni["raw"])
+                    found = await _person_roles(client, p, uni["raw"], p["yok_id"] in ask)
                 except (httpx.HTTPError, ValueError):
                     continue
                 found = [x for x in found if ROLE_RE.search(fold(x["role"]))]
                 if found:
                     roles[p["yok_id"]] = found
-    await asyncio.gather(*(worker() for _ in range(1 if fetch else 4)))
+    await asyncio.gather(*(worker() for _ in range(1 if fetch or refresh else 4)))
     by_id = {p["yok_id"]: p for p in pool}
     dean, heads = None, {}
     fac_key = fold(faculty_raw)
@@ -495,14 +535,16 @@ async def faculty_roles(uid: str, faculty_raw: str, fetch: bool = False) -> dict
         p = by_id[yid]
         for x in items:
             role, unit = fold(x["role"]), fold(x["unit"])
-            if role.startswith("dekan") and "yardimci" not in role and fac_key in unit:
+            # The unit text starts with the faculty; "contains" would mix "Meslek Yüksekokulu" with "Bilişim … Meslek Yüksekokulu".
+            if LEAD_RE.search(role) and "yardimci" not in role and unit.startswith(fac_key):
                 if not dean or x["since"] > dean["since"]:  # YÖK eski görevi kapatmamış olabilir: en yenisi
-                    dean = {"yok_id": yid, "name": p["name"], "title": p["title"], "since": x["since"]}
+                    dean = {"yok_id": yid, "name": p["name"], "title": p["title"], "since": x["since"],
+                            "checked_at": yokdir.stamp(f"role2-{yid}")}
             elif "bolum baskan" in role and "yardimci" not in role:
                 dep = re.sub(r"\s*B[ÖO]L[ÜU]M[ÜU]$", "", p.get("department") or "")
-                if not dep or fold(dep) not in unit:
+                if not dep or fold(dep) not in unit or not unit.startswith(fac_key):
                     continue
                 name = yokdir.display_uni(dep)
                 if name not in heads or x["since"] > heads[name]["since"]:
                     heads[name] = {"yok_id": yid, "name": p["name"], "title": p["title"], "since": x["since"]}
-    return {"roles": roles, "dean": dean, "heads": heads, "checked": len(pool), "cached": True}
+    return {"roles": roles, "dean": dean, "heads": heads, "checked": sum(_roles_cached(p) for p in pool), "cached": True}

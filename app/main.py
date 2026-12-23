@@ -2568,12 +2568,12 @@ async def university_staff_counts(uid: str, refresh: bool = False):
 
 
 @app.get("/api/universities/{uid}/roles")
-async def university_roles(uid: str, name: str = "", fetch: bool = False, dep: list[str] = Query(default=[])):
+async def university_roles(uid: str, name: str = "", fetch: bool = False, refresh: bool = False, dep: list[str] = Query(default=[])):
     """Fakültede süren idari görevler (dekan, bölüm başkanı); yalnız önbellekteki kadro için. YÖK kaydında olmayan
     dekan ve bölüm başkanları hazır veri setinden (data/poc) tamamlanır; dep: fakültenin bölüm adları."""
     if not re.fullmatch(r"[a-z0-9-]{1,120}", uid) or not name or len(name) > 200:
         raise HTTPException(422, "Geçersiz istek.")
-    d = await uni_facts.faculty_roles(uid, name, fetch)  # varsayılan: yalnız kayıtlı görevler, YÖK'e istek yok
+    d = await uni_facts.faculty_roles(uid, name, fetch, refresh)  # varsayılan: yalnız kayıtlı görevler, YÖK'e istek yok
     if d is None:
         raise HTTPException(404, "Üniversite YÖK listesinde bulunamadı.")
     try:
