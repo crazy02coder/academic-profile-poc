@@ -14,9 +14,9 @@ from .sources import crossref_works, openalex_by_doi, openalex_works, orcid_work
 from .text import doi_key, fold, title_key
 
 SECTIONS = {"profile", "institution", "publications", "career", "courses", "theses", "projects", "industry", "patents"}
-SOURCES = {"yok", "openalex", "crossref", "orcid", "scholar", "trdizin", "openaire", "tez", "wos"}
+SOURCES = {"yok", "openalex", "crossref", "orcid", "scholar", "trdizin", "openaire", "tez", "wos", "scopus"}
 SOURCE_NAMES = {"yok": "YÖK", "openalex": "OpenAlex", "crossref": "Crossref", "orcid": "ORCID", "scholar": "Google Scholar",
-                "trdizin": "TR Dizin", "openaire": "OpenAIRE", "tez": "Tez Merkezi", "wos": "Web of Science"}
+                "trdizin": "TR Dizin", "openaire": "OpenAIRE", "tez": "Tez Merkezi", "wos": "Web of Science", "scopus": "Scopus"}
 
 
 def restore_profile(raw: dict) -> Profile:
@@ -57,20 +57,28 @@ def merge_publications(result: dict, incoming: list[dict]):
             if len(matches) == 1:
                 current = matches[0]
         if ambiguous:
-            continue
+            # Keep distinct Scopus records separate when the title alone is ambiguous.
+            eid = (record.get("scopus") or {}).get("eid")
+            if record.get("source") != "scopus" or not eid or any(
+                (paper.get("scopus") or {}).get("eid") == eid for paper in papers
+            ):
+                continue
+            record["match_pending"] = True
         if current is None:
             max_id += 1
             record.update(id=f"P{max_id}", runs_seen=1, is_new=True)
             current = record
             papers.append(current)
         else:
-            for field in ("doi", "venue", "issn", "abstract", "year", "date", "url", "type", "authors", "yok_context", "orgs", "wos", "jcr"):
+            for field in ("doi", "venue", "issn", "abstract", "year", "date", "url", "type", "authors", "yok_context", "orgs", "wos", "jcr", "scopus"):
                 if not current.get(field) and record.get(field):
                     current[field] = record[field]
                     if field == "abstract":
                         current["abstract_source"] = record.get("abstract_source") or record.get("source", "")
                         current["abstract_url"] = record.get("abstract_url") or record.get("url", "")
-            current["sources"] = list(dict.fromkeys([*(current.get("sources") or []), *(record.get("sources") or [])]))
+            current["sources"] = list(dict.fromkeys(s for s in [
+                *(current.get("sources") or [current.get("source")]),
+                *(record.get("sources") or [record.get("source")])] if s))
             for field in ("labels", "languages", "language_names"):
                 current[field] = list(dict.fromkeys([*(current.get(field) or []), *(record.get(field) or [])]))
             variants = current.setdefault("variants", [])
@@ -235,6 +243,23 @@ async def _site_card(p: Profile) -> dict | None:
                         "unit_url": unit_url, "faculty": faculty, "department": department,
                         "interests": info.get("interests") or [], "office": info.get("office") or "", "bio": info.get("bio") or ""}
     return None
+
+
+async def add_scopus(result, log):
+    from . import scopus
+    await log("publications", "running", "Scopus yayın başlıkları alınıyor…")
+    async def preview(token):
+        await log("scopus_preview", "running", token)
+    rows, warning = await scopus.titles(result["profile"], preview=preview, refresh=True, papers=result.get("publications") or [])
+    if rows:
+        merge_publications(result, rows)
+    origins = {r["scopus"]["origin"] for r in rows}
+    note = f"Scopus · {len(rows)} yayın önbellekten alındı." if origins == {"cache"} else ""
+    if origins == {"scopus"} and not warning:
+        note = f"Scopus · {len(rows)} yayın doğrudan yazar profilinden alındı."
+    result["scopus_report"] = {"found": len(rows), "warning": warning, "note": note}
+    await log("publications", "warning" if warning else "done", warning or f"Scopus üzerinden {len(rows)} başlık alındı.")
+    return warning
 
 
 async def collect(old: dict, sections: set[str], sources: set[str], llm, log) -> dict:
@@ -449,6 +474,10 @@ async def collect(old: dict, sections: set[str], sources: set[str], llm, log) ->
             result.update(unique_count=len(kept), by_source=dict(by_source), raw_count=sum(by_source.values()))
             await log("dedup", "running", f"Adaş ayıklama: kişinin diğer yayınlarıyla bağı olmayan {len(dropped)} kayıt profilden çıkarıldı.")
         result["analysis"] = {"mode": "pending", "summary": "", "areas": [], "methods": [], "timeline": []}
+    if "scopus" in selected:
+        warning = await add_scopus(result, log)
+        if warning:
+            warnings.append(warning)
     result.setdefault("recon", {}).setdefault("sources_meta", {}).update(source_meta)
     if "industry" in sections:
         result["industry"] = industry.collaborations(result.get("publications") or [], result["profile"])

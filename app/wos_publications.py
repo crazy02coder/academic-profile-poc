@@ -326,7 +326,17 @@ async def _fetch(session, url: str, action=None, *, recover=None, settle_ms: int
             else:
                 await _wait_record(page)
             if settle_ms:
-                await page.wait_for_timeout(settle_ms)
+                try:
+                    await page.wait_for_function("""() =>
+                      document.querySelector('[data-ta="FullRTa-DOI"]')?.textContent.trim() &&
+                      [...document.querySelectorAll('[data-ta*="-JCR-quartile_"]')]
+                        .some(el => /^Q[1-4]$/.test(el.textContent.trim())) &&
+                      document.querySelector('[data-ta*="-JCR-category-name_"]')?.textContent.trim() &&
+                      document.querySelector('[data-ta*="-JCR-year"],[data-ta*="-JIF-year"]')?.textContent.trim()
+                    """, timeout=settle_ms)
+                except Exception as exc:
+                    if type(exc).__name__ != 'TimeoutError':
+                        raise
             if await _verify(page):
                 if action and recover:
                     await recover(page)
@@ -393,10 +403,72 @@ async def _expand_results(page, limit: int = 50):
         if not await placeholders.count():
             return
         await placeholders.first.scroll_into_view_if_needed(timeout=5000)
-        await _wait_page(page, """previous =>
-          document.querySelectorAll('a[data-ta="summary-record-title-link"]').length > previous ||
-          !document.querySelector('app-record.loading-cover')
-        """, arg=count, timeout=10000)
+        try:
+            await _wait_page(page, """previous =>
+              document.querySelectorAll('a[data-ta="summary-record-title-link"]').length > previous ||
+              !document.querySelector('app-record.loading-cover')
+            """, arg=count, timeout=10000)
+        except asyncio.TimeoutError:
+            if not count:
+                raise
+            # Sonraki kart gecikince görünür sonuçları kaybetme.
+            return
+
+
+class SearchFormUnavailable(Exception):
+    """Aynı taramada her DOI için eksik alan menüsünü yeniden bekleme."""
+
+
+async def _select_search_field(page, criteria, field):
+    # Girdi de combobox olabilir. Alan seçicisini aynı satırdaki komşu
+    # kontrollerden bul ve yalnız tam eşleşen bir seçenekle devam et.
+    find_picker = r"""input => {
+      const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+      const original = [...document.querySelectorAll('button[aria-label^="Select search field"]')].find(visible);
+      if (original) return original;
+      const names = /^(topic|all fields|author|author identifiers|title|doi|publication titles|konu|tüm alanlar|yazar|başlık)$/i;
+      const selector = 'select,mat-select,button,[role="button"],[role="combobox"],[aria-haspopup],.dropdown-toggle,[data-ta*="field"],[class*="dropdown-trigger"]';
+      for (let row=input.parentElement; row && row!==document.body; row=row.parentElement) {
+        const items = [...row.querySelectorAll(selector)].filter(el =>
+          el !== input && !el.contains(input) && visible(el) && !el.matches('input,[data-ta="run-search"]'));
+        const named = items.find(el => /select search field|search.field.dropdown|field.selector|arama alanı/i.test(
+          [el.getAttribute('aria-label'),el.title,el.getAttribute('data-ta')].join(' ')));
+        if (named) return named;
+        const labeled = items.find(el => names.test((el.innerText || '').trim().split('\n')[0].trim()));
+        if (labeled) return labeled;
+        const menus = items.filter(el => el.matches('select,mat-select,[role="combobox"],[aria-haspopup]:not([aria-haspopup="false"]),.dropdown-toggle'));
+        if (menus.length===1 && row.querySelectorAll('input[data-ta="search-criteria-input"]').length===1) return menus[0];
+        if (row.matches('form')) break;
+      }
+      return null;
+    }"""
+    aliases = {'Author': ['Author', 'Yazar'], 'Author Identifiers': ['Author Identifiers', 'Author Identifier', 'Yazar Tanımlayıcıları'],
+               'Topic': ['Topic', 'Konu'], 'Title': ['Title', 'Başlık']}
+    labels = aliases.get(field, [field])
+    exact = re.compile(r'^\s*(?:' + '|'.join(map(re.escape, labels)) + r')\s*$', re.I)
+    try:
+        handle = await page.wait_for_function(find_picker, arg=await criteria.element_handle(timeout=3000), timeout=3500)
+        picker = handle.as_element()
+        if await picker.evaluate("el => el.tagName === 'SELECT'"):
+            for label in labels:
+                if await picker.evaluate("(el, label) => [...el.options].some(o => o.label === label)", label):
+                    await picker.select_option(label=label, timeout=2000)
+                    return
+            raise SearchFormUnavailable("WoS arama alanı seçenekleri değişmiş.")
+        if exact.fullmatch(await picker.inner_text()):
+            return
+        if await picker.get_attribute('aria-expanded') != 'true':
+            await picker.click(timeout=2500)
+        options = page.locator(
+            '[role="option"]:visible, [role="menuitem"]:visible, mat-option:visible, '
+            '.dropdown-menu :is(button,a,li):visible, [role="listbox"] li:visible'
+        ).filter(has_text=exact)
+        target = options.or_(page.get_by_role('option', name=exact)).or_(page.get_by_role('menuitem', name=exact))
+        await target.first.click(timeout=3000)
+    except Exception as exc:
+        if type(exc).__name__ != 'TimeoutError':
+            raise
+        raise SearchFormUnavailable(f"WoS arama alanı seçilemedi ({field}).") from exc
 
 
 async def _search(session, field: str, query: str, max_results: int = 50) -> tuple[str, str]:
@@ -425,21 +497,17 @@ async def _search(session, field: str, query: str, max_results: int = 50) -> tup
     async def search(page):
         nonlocal submitted
         await _wait_page(page, """() =>
-          !!document.querySelector('input[data-ta="search-criteria-input"]')
-        """, timeout=20000)
+          [...document.querySelectorAll('input[data-ta="search-criteria-input"]')]
+            .some(el => el.getClientRects().length && !el.disabled) ||
+          /access denied|sign in to continue|unusual traffic/i.test(document.body.innerText)
+        """, timeout=30000)
+        criteria = page.locator('input[data-ta="search-criteria-input"]:visible').first
+        if not await criteria.count():
+            _checked_page(await page.content(), page.url)
+            raise wos.AccessUnavailable('WoS arama formuna erişilemedi.')
         await _dismiss_cookies(page)
-        for attempt in range(2):
-            try:
-                dropdown = page.locator('button[aria-label^="Select search field"]').first
-                if await dropdown.get_attribute('aria-expanded') != 'true':
-                    await _click(page, dropdown)
-                await page.get_by_role('option', name=field, exact=True).click(timeout=3000)
-                break
-            except Exception:
-                await _dismiss_cookies(page)
-                if attempt:
-                    raise
-        await page.locator('input[data-ta="search-criteria-input"]').first.fill(query)
+        await _select_search_field(page, criteria, field)
+        await criteria.fill(query, timeout=5000)
         # Tıklama olayından sonra kapı açılırsa aynı sorguyu iki kez çalıştırma.
         submitted = True
         clicked = await _click(page, page.locator('button[data-ta="run-search"]'), navigation=True)
@@ -485,143 +553,127 @@ async def _next_page(session, url: str, max_results: int = 50) -> tuple[str, str
     return await _fetch(session, url, next_page, recover=recover)
 
 
-async def collect(profile: dict, existing: list[dict], session, log=None, *, on_record=None, on_progress=None) -> dict:
-    """En çok 80 kayıt/240 çalışma saniyesi; insan doğrulaması bekleme süresi hariç.
+async def _title_search(session, field, query):
+    try:
+        return await _search(session, field, query)
+    except SearchFormUnavailable:
+        pass
 
-    Kısmi sonuçlar da doğrulanmış kayıtları içerir; bu fonksiyon dosya yazmaz.
-    Her kabul edilen kayıtta kimlik kanıtının türü ``wos.identity_reason`` içindedir.
-    """
-    identity = Identity(profile, existing)
-    report = {'status': 'done', 'records': [], 'matched': 0, 'new': 0, 'rejected': 0, 'reused': 0,
-              'checked': 0, 'candidates': 0, 'truncated': False, 'queries': [], 'errors': []}
-    visited = set()
-    candidates = set()
-    for p in existing:
-        meta = p.get('wos') or {}
-        url = wos.record_url(meta.get('url') or '')
+    # WoS Query Builder, alan menüsünden bağımsız sorgu.
+    tag = {'Author Identifiers': 'AI', 'Author': 'AU'}[field]
+    expression = f'{tag}=({query})'
+
+    async def submit(page):
+        await _dismiss_cookies(page)
+        editor = page.locator('textarea:visible, .cm-content[contenteditable=true]:visible, [role=textbox][contenteditable=true]:visible')
+        if not await editor.count():
+            tab = page.get_by_text(re.compile(r'^(Query Builder|Sorgu Oluşturucu)$', re.I)).first
+            if await tab.count():
+                await tab.click(timeout=2500)
         try:
-            at = datetime.fromisoformat(meta.get('checked_at') or '')
-            age = (datetime.now(timezone.utc) - at).total_seconds()
-        except (ValueError, TypeError):
-            continue
-        if url and 0 <= age < 86400 and meta.get('identity_reason') and \
-                any(_compatible_name(a, identity.name) for a in p.get('authors') or []):
-            visited.add(url)
-            identity.learn(p, meta['identity_reason'], p)
-    report['reused'] = len(visited)
+            await editor.first.wait_for(state='visible', timeout=6000)
+            if await editor.count() != 1:
+                raise SearchFormUnavailable("WoS sorgu kutusu ayırt edilemedi.")
+            await editor.fill(expression, timeout=3000)
+            run = page.locator('button[data-ta="run-search"]:visible')
+            if not await run.count():
+                run = page.get_by_role("button", name=re.compile(r'^(Search|Ara)$', re.I))
+            await run.click(timeout=3500)
+        except Exception as exc:
+            if type(exc).__name__ == 'TimeoutError':
+                raise SearchFormUnavailable("WoS gelişmiş arama formu açılamadı.") from exc
+            raise
+        await _wait_results(page)
+        await _expand_results(page)
 
-    async def notify(callback, *args):
-        if callback:
-            try:
-                value = callback(*args)
-                if inspect.isawaitable(value):
-                    await value
-            except Exception as exc:
-                raise PublicationProgressError('WoS yayın ilerlemesi kaydedilemedi.') from exc
+    return await _fetch(session, BASE + '/wos/woscc/advanced-search', submit, recover=_wait_results)
 
-    async def emit(message):
-        if log:
-            value = log(message)
-            if inspect.isawaitable(value):
-                await value
-        await notify(on_progress, report)
 
-    async def read(url):
-        if url in visited:
-            return
-        if report['checked'] >= MAX_RECORDS:
-            report.update(status='partial', truncated=True, reason='record_limit')
-            return
-        visited.add(url)
-        report['checked'] += 1
-        await notify(on_progress, report)
-        html, final_url = await _fetch(session, url)
-        p = parse_record(html, final_url)
-        if not p:
-            report['rejected'] += 1
-            await notify(on_progress, report)
-            return
-        accepted, reason, matched = identity.decide(p)
-        if not accepted:
-            report['rejected'] += 1
-            await notify(on_progress, report)
-            return
-        p['wos']['identity_reason'] = reason
-        identity.learn(p, reason, matched)
-        report['records'].append(p)
-        report['matched' if matched else 'new'] += 1
-        # Kimlik kanıtı olmayan hiçbir aday kalıcı profile gönderilmez.
-        await notify(on_record, p, report)
-        await notify(on_progress, report)
+async def collect(profile: dict, existing: list[dict], session, log=None, *, on_record=None, on_progress=None) -> dict:
+    """Profil listesi yalnızca sonuç kartlarından oluşturulur. Ayrıntı tıklamayla alınır."""
+    identity = Identity(profile, existing)
+    report = dict(status='done', mode='titles', records=[], matched=0, new=0, rejected=0,
+                  reused=0, checked=0, candidates=0, truncated=False, queries=[], errors=[])
+    known = {}
+    for paper in existing:
+        for key in {title_key(paper.get('title') or ''), *(title_key(v.get('title') or '') for v in paper.get('variants') or [])}:
+            if key:
+                known.setdefault(key, []).append(paper)
+    identifiers = sorted(identity.orcids | identity.rids)
+    queries = [('Author Identifiers', ' OR '.join(identifiers))] if identifiers else []
+    name = fold(identity.name).split()
+    if len(name) >= 2:
+        queries.append(('Author', f'{name[-1]} {name[0][0]}*'))
+    seen = set()
 
     async def run():
-        # Önce kaynaklı mevcut kayıtlar: hedef yazarın RID'sini aynı DOI veya
-        # DOI'siz başlık+yıl+yazar eşleşmesinden öğrenmek aramayı daraltır.
-        hints = []
-        for p in sorted(existing, key=lambda p: not Identity.trusted(p)):
-            values = [(p.get('wos') or {}).get('url'), (p.get('jcr') or {}).get('url'), *wos.known_urls(p)]
-            hints.extend(u for v in values if (u := wos.record_url(v or '')) and u not in hints)
-        for url in hints[:4]:
-            try:
-                await read(url)
-            except (wos.AccessUnavailable, PublicationProgressError):
-                raise
-            except Exception as exc:
-                report['errors'].append(type(exc).__name__)
-
-        identifier_query = ' OR '.join(sorted(identity.orcids) + sorted(identity.rids))
-        queries = [('Author Identifiers', identifier_query)] if identifier_query else []
-        name = fold(identity.name).split()
-        if len(name) >= 2:
-            queries.append(('Author', f'{name[-1]} {name[0][0]}*'))
-        if not queries:
-            report.update(status='error', reason='profile_identity_missing')
-            return
         for field, query in queries:
-            result_pages = set()
-            query_meta = {'field': field, 'query': query, 'total': None, 'discovered': 0}
-            report['queries'].append(query_meta)
-            query_candidates = set()
-            await emit(f'WoS: {field} alanında yayınlar aranıyor.')
+            info = dict(field=field, query=query, total=None, discovered=0)
+            report['queries'].append(info)
             try:
-                html, page_url = await _search(session, field, query)
-                query_meta['total'] = result_count(html)
+                html, url = await _title_search(session, field, query)
+                info['total'] = result_count(html)
+                pages = set()
                 while True:
-                    links, more = result_links(html, page_url)
-                    signature = tuple(links)
-                    if signature in result_pages:
-                        if more:
-                            report.update(status='partial', truncated=True, reason='pagination_repeated')
+                    links, more = result_links(html, url)
+                    if tuple(links) in pages:
+                        report.update(status='partial', reason='pagination_repeated', truncated=True)
                         break
-                    result_pages.add(signature)
-                    candidates.update(links)
-                    query_candidates.update(links)
-                    query_meta['discovered'] = len(query_candidates)
-                    report['candidates'] = len(candidates)
-                    for url in links:
+                    pages.add(tuple(links))
+                    if not links and info['total'] is None:
+                        text = _checked_page(html, url).get_all_text(separator=' ')
+                        if not re.search('no results found|found no results|no records found|did not return any results|no matching records', text, re.I):
+                            raise ValueError('results_unreadable')
+                    titles = {wos.record_url(urljoin(BASE, a.attrib['href'])): clean(a.get_all_text(separator=' ', strip=True))
+                              for a in Selector(html).css('a[data-ta="summary-record-title-link"][href]')}
+                    info['discovered'] += len(links)
+                    batch = []
+                    for link in links:
+                        if link in seen:
+                            continue
+                        seen.add(link)
+                        report['checked'] = report['candidates'] = len(seen)
+                        title = titles.get(link, '')
+                        key = title_key(title)
+                        matches = known.get(key, [])
+                        # Soyad ve ilk harf tek başına yeni yayın atfetmek için yeterli değildir.
+                        if not key or len(matches) > 1 or (field == 'Author' and not (
+                            len(matches) == 1 and len(key) >= 20 and
+                            any(_compatible_name(a, identity.name) for a in matches[0].get('authors') or []))):
+                            report['rejected'] += 1
+                            continue
+                        accession = link.rsplit('/', 1)[-1]
+                        item = record('wos', source_id=accession, title=title, url=link)
+                        item['wos'] = dict(url=link, accession=accession, title_only=True,
+                            identity_reason='identifier_query' if field == 'Author Identifiers' else 'existing_title_author')
+                        batch.append(item)
+                        report['matched' if matches else 'new'] += 1
+                    report['records'].extend(batch)
+                    if batch and on_record:
                         try:
-                            await read(url)
-                        except (wos.AccessUnavailable, PublicationProgressError):
-                            raise
+                            await on_record(batch, report)
                         except Exception as exc:
-                            report['errors'].append(type(exc).__name__)
-                        if report.get('reason') == 'record_limit':
-                            return
+                            raise PublicationProgressError('WoS başlıkları kaydedilemedi.') from exc
+                    if on_progress:
+                        on_progress(report)
                     if not more:
-                        if query_meta['total'] is not None and len(query_candidates) < query_meta['total']:
-                            report.update(status='partial', truncated=True, reason='results_not_fully_loaded')
+                        if info['total'] and info['discovered'] < info['total']:
+                            report.update(status='partial', reason='results_not_fully_loaded', truncated=True)
                         break
-                    if report['checked'] >= MAX_RECORDS:
-                        report.update(status='partial', truncated=True, reason='record_limit')
-                        return
-                    html, page_url = await _next_page(session, page_url)
+                    html, url = await _next_page(session, url)
+                if field == 'Author Identifiers' and report['records']:
+                    break
             except (wos.AccessUnavailable, PublicationProgressError):
                 raise
             except Exception as exc:
-                report['errors'].append(type(exc).__name__)
-                continue
-        if report['errors']:
-            report.update(status='partial' if report['records'] else 'error', reason='collection_incomplete')
+                info['error'] = type(exc).__name__
+                report['errors'].append(info['error'])
+        if report['errors'] and not report['records']:
+            report.update(status='error', reason='title_search_failed', message='WoS başlıkları alınamadı. Arama tamamlanamadı.')
+        elif report['errors']:
+            report.update(status='partial', reason='collection_incomplete')
+        elif report['rejected'] and not report['records']:
+            report.update(status='partial', reason='unverified', message='WoS sonuçları bu akademisyenle güvenilir biçimde eşleşmedi.')
 
     try:
         async with wos_verification.time_budget(BUDGET_SECONDS):
@@ -631,12 +683,6 @@ async def collect(profile: dict, existing: list[dict], session, log=None, *, on_
     except wos.AccessUnavailable as exc:
         report.update(status='partial' if report['records'] else 'blocked', reason=getattr(exc, 'reason', 'access_unavailable'),
                       message=str(exc), access_detail=getattr(exc, 'access_detail', 'unavailable'))
-    except PublicationProgressError:
-        raise
-    except Exception as exc:
-        report['errors'].append(type(exc).__name__)
-        report.update(status='partial' if report['records'] else 'error', reason='collection_failed')
-    await emit(f"WoS: {len(report['records'])} yayın doğrulandı ({report['new']} yeni, {report['matched']} mevcut).")
     return report
 
 
@@ -702,6 +748,9 @@ async def collect_topic(query: str, session, *, limit: int = 20, budget: float =
             await run()
         if report['errors']:
             report.update(status='partial' if report['records'] else 'error', reason='collection_incomplete')
+    except SearchFormUnavailable as exc:
+        report.update(status='partial' if report['records'] else 'error',
+                      reason='search_form_missing', message=str(exc))
     except asyncio.TimeoutError:
         report.update(status='partial', truncated=True, reason='time_budget')
     except wos.AccessUnavailable as exc:

@@ -99,6 +99,7 @@ class JobIn(BaseModel):
     # Yeni profilde kullanıcının seçtiği bölümler (None: hepsi) ve yayınlar seçiliyse WoS'ta da taransın mı.
     sections: list[str] | None = Field(default=None, max_length=12)
     wos: bool = True
+    scopus: bool = False
 
 
 class ChatIn(BaseModel):
@@ -241,6 +242,9 @@ async def pipeline(job: dict, data: JobIn):
     URGENT.set(not light)  # toplu tarama arka plan işidir: kullanıcının tıkladığı isteklerin önüne geçmez
 
     async def log(step: str, status: str, message: str):
+        if step == "scopus_preview":
+            _emit(job, {"type": "scopus_preview", "token": message})
+            return
         _emit(job, {"type": "log", "step": step, "status": status, "message": message})
 
     async def _nothing():
@@ -416,6 +420,13 @@ async def pipeline(job: dict, data: JobIn):
         if not prev and (same := history_store.find_same(prof)):
             prev = {"job_id": same["job_id"], "chat_id": same["id"]}
             await log("verify", "done", "Bu akademisyenin kaydı zaten vardı; yeni kayıt açılmadı, mevcut kayıt güncellendi.")
+        if prev:
+            previous = history_store.load_result(prev["job_id"]) or {}
+            kept = [p for p in previous.get("publications", []) if p.get("scopus")]
+            if kept:
+                profile_refresh.merge_publications(result, kept)
+        if data.scopus and not light:
+            await profile_refresh.add_scopus(result, log)
         if prev:  # yenileme: kayıt kimliği, sohbet geçmişi ve favori korunur
             result["job_id"] = prev["job_id"]
             result["chat_id"] = history_store.refresh(prev.get("chat_id") or "", prev["job_id"], result)["id"]
@@ -719,6 +730,9 @@ async def _partial_pipeline(job: dict, data: JobIn, sections: set[str]):
     URGENT.set(True)
 
     async def log(step, status, message):
+        if step == "scopus_preview":
+            _emit(job, {"type": "scopus_preview", "token": message})
+            return
         _emit(job, {"type": "log", "step": step, "status": status, "message": message})
 
     try:
@@ -739,6 +753,8 @@ async def _partial_pipeline(job: dict, data: JobIn, sections: set[str]):
         job["llm"] = llm
         await log("scrape", "running", "Seçilen bilgiler toplanıyor: " + ", ".join(sorted(sections)))
         sources = set(profile_refresh.SOURCES) - ({"wos"} if not job.get("wos") else set())
+        if not data.scopus:
+            sources.discard("scopus")
         result = await profile_refresh.collect(base, sections, sources, llm, log)
         if base is skeleton or base.get("partial"):
             result["partial"] = sorted(set(base.get("partial") or []) | sections)  # tam profil istenince yeterli sayılmaz
@@ -831,7 +847,7 @@ async def refresh_job(jid: str, body: RefreshIn | None = None, *, wos: bool = Tr
         raise HTTPException(422, "Bu kayıtta başlangıç bağlantısı yok; akademisyeni yeniden arayın.")
     data = JobIn(url=url, name=inp.get("name") or prof.get("name") or prof.get("query_name") or "", yok_url=yok_url,
                  university=inp.get("university") or "", department=inp.get("department") or "", email=inp.get("email") or "")
-    if newer := await asyncio.to_thread(history_store.recent_profile, old):
+    if not (options and "scopus" in options["sources"] and "publications" in options["sections"]) and (newer := await asyncio.to_thread(history_store.recent_profile, old)):
         # Başka bilgisayar bu profili son 7 günde tazelemiş ve git'teki daha yeni: kaynaklara gitmeden o alınır
         newer["job_id"] = jid
         newer["chat_id"] = history_store.refresh(old.get("chat_id") or "", jid, newer)["id"]
@@ -861,6 +877,9 @@ async def _selective_pipeline(job: dict, options: dict):
     URGENT.set(True)  # profil yenileme de kullanıcının beklediği iş
 
     async def log(step, status, message):
+        if step == "scopus_preview":
+            _emit(job, {"type": "scopus_preview", "token": message})
+            return
         _emit(job, {"type": "log", "step": step, "status": status, "message": message})
 
     jid = job["refresh"]["job_id"]
@@ -1461,6 +1480,12 @@ async def wos_verification_status(request: Request):
     if not wos_verification.same_origin(request, required=False):
         raise HTTPException(403, "Doğrulama paneli yalnız aynı uygulama üzerinden açılabilir.")
     return {**wos_verification.get_active(), **_wos_activity()}
+
+
+@app.websocket("/api/scopus/preview/{token}")
+async def scopus_preview(websocket: WebSocket, token: str):
+    from . import scopus
+    await scopus.stream(websocket, token)
 
 
 @app.websocket("/api/wos/verification/{challenge_id}/stream")
@@ -3312,4 +3337,8 @@ async def paper_any(body: PaperIn):
     item = {"id": library.paper_key(p), "title": p["title"], "doi": p.get("doi") or "", "url": p.get("url") or "",
             "year": p.get("year"), "venue": p.get("venue") or "", "authors": p.get("authors") or [],
             "abstract": p.get("abstract") or "", "source": p.get("source") or "akademik kaynak"}
+    if isinstance(p.get("scopus"), dict):
+        item["scopus"] = {"eid": str(p["scopus"].get("eid") or "")}
+    if isinstance(p.get("wos"), dict) and (url := wos.record_url(p["wos"].get("url"))):
+        item["wos"] = {"url": url}
     return _paper_stream(item, await _llm(), GENERIC_PAPER_CACHE, None, f"yayın {item['id']}")

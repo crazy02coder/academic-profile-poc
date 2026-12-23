@@ -39,7 +39,8 @@ def cached(profile: dict, *, allow_stale: bool = False) -> dict | None:
 
     try:
         entry = json.loads((CACHE / f'{profile_key(profile)}.json').read_text())
-        if not allow_stale and (is_checkpoint(entry) or needs_verification_retry(entry)):
+        old_form_error = entry.get('reason') == 'search_form_missing' and entry.get('mode') != 'titles'
+        if not allow_stale and (old_form_error or is_checkpoint(entry) or needs_verification_retry(entry)):
             return None
         ttl = SUCCESS_TTL if entry.get('status') == 'done' else FAILURE_TTL
         if allow_stale or time.time() - entry['at'] < ttl:
@@ -57,10 +58,13 @@ def save(profile: dict, report: dict):
     previous = cached(profile, allow_stale=True) or {}
     records = {r.get('source_id') or (r.get('wos') or {}).get('url'): r
                for r in previous.get('records') or []}
-    records.update({r.get('source_id') or (r.get('wos') or {}).get('url'): r
-                    for r in report.get('records') or []})
+    for r in report.get('records') or []:
+        key = r.get('source_id') or (r.get('wos') or {}).get('url')
+        if key not in records or not (r.get('wos') or {}).get('title_only'):
+            records[key] = r
     report['records'] = list(records.values())
     report['manual_verification_version'] = MANUAL_VERIFICATION_VERSION
+    report['field_picker_version'] = 2
     CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / f'{profile_key(profile)}.json'
     tmp = path.with_suffix('.tmp')
@@ -108,6 +112,11 @@ def _same_kind(a: dict, b: dict) -> bool:
 def _match(papers: list[dict], record: dict, profile: dict) -> tuple[dict | None, bool]:
     """Önce WoS kimliği/DOI, DOI eksikse başlık+yıl+yazar; belirsiz çifti atla."""
     doi = doi_key(record.get('doi'))
+    eid = (record.get('scopus') or {}).get('eid')
+    if eid:
+        hits = [p for p in papers if (p.get('scopus') or {}).get('eid') == eid]
+        if hits:
+            return (hits[0], False) if len(hits) == 1 else (None, True)
     accession = (record.get('wos') or {}).get('accession') or record.get('source_id')
     if any(accession and accession == (p.get('wos') or {}).get('accession') and
            doi and doi_key(p.get('doi')) and doi != doi_key(p.get('doi')) for p in papers):
@@ -117,6 +126,17 @@ def _match(papers: list[dict], record: dict, profile: dict) -> tuple[dict | None
              (doi and doi_key(p.get('doi')) == doi)]
     if exact:
         return (exact[0], False) if len(exact) == 1 else (None, True)
+    if eid:
+        same = [p for p in papers if title_key(record['title']) in _titles(p)
+                and not (doi and doi_key(p.get('doi')) and doi_key(p['doi']) != doi)]
+        if len(same) == 1 and not same[0].get('scopus'):
+            return same[0], False
+        return None, bool(same)
+    if (record.get('wos') or {}).get('title_only'):
+        same = [p for p in papers if title_key(record['title']) in _titles(p)]
+        if len(same) == 1 and not (same[0].get('wos') or {}).get('accession'):
+            return same[0], False
+        return None, bool(same)
     candidates = []
     for p in papers:
         other_doi = doi_key(p.get('doi'))
@@ -173,7 +193,8 @@ def apply(result: dict, records: list[dict], report: dict | None = None) -> dict
             matched += 1
             current['sources'] = list(dict.fromkeys([*(current.get('sources') or [current.get('source')]), 'wos']))
             current['sources'] = [s for s in current['sources'] if s]
-            current['wos'] = record['wos']
+            if not record['wos'].get('title_only') or not current.get('wos'):
+                current['wos'] = record['wos']
             for key in ('doi', 'venue', 'issn', 'abstract', 'year', 'date', 'url', 'type', 'authors'):
                 if not current.get(key) and record.get(key):
                     current[key] = record[key]

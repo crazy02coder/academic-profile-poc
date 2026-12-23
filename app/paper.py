@@ -325,12 +325,147 @@ async def _publisher(url: str, emit, paper: dict) -> dict:
     return out
 
 
+async def _wos_record(url):
+    from . import wos, wos_publications, wos_verification
+    async with wos_verification.time_budget(50), wos.access_gate(), wos.browser_session() as session:
+        html, final = await wos_publications._fetch(session, url, settle_ms=2000)
+        if wos.record_url(final) != url:
+            raise ValueError("WoS kaydı değişti")
+        result = wos_publications.parse_record(html, final)
+        if not result:
+            raise ValueError("WoS kaydı okunamadı")
+        wos.remember_publication(result)
+        return result
+
+
 async def detail(paper: dict, llm, cache: dict, profile: dict | None = None) -> AsyncIterator[dict]:
     import asyncio
+    from . import wos, scopus
+    url = wos.record_url((paper.get('wos') or {}).get('url') or paper.get('url') or '')
+    eid = str((paper.get("scopus") or {}).get("eid") or "")
+    if not scopus.EID.fullmatch(eid):
+        eid = ""
+    if not url and not eid:
+        async for event in _sources_detail(paper, llm, cache, profile):
+            yield event
+        return
 
-    key = paper["id"]
+    key = ('wos_record', url)
+    queue = asyncio.Queue()
+    saved = _abstract_text(paper.get('abstract'), paper['title'])
+
+    async def fetch_record():
+        try:
+            if key not in cache:
+                cache[key] = await _wos_record(url)
+            await queue.put(('wos', cache[key]))
+            return cache[key]
+        except Exception as exc:
+            await queue.put(('error', type(exc).__name__))
+
+    async def fetch_scopus():
+        try:
+            cache_key = ("scopus_record", eid)
+            if cache_key not in cache:
+                async def preview(token):
+                    await queue.put(("source", {"scopus_preview": token}))
+                cache[cache_key] = await scopus.detail(eid, preview=preview)
+            await queue.put(("scopus", cache[cache_key]))
+            return cache[cache_key]
+        except Exception as exc:
+            message = str(exc) if isinstance(exc, scopus.Unavailable) else "Scopus ayrıntısı alınamadı."
+            await queue.put(("scopus_error", message))
+
+    async def sources():
+        try:
+            async for event in _sources_detail(paper, llm, cache, profile, url, lookup_tasks, eid):
+                await queue.put(('source', event))
+        except Exception as exc:
+            await queue.put(('source', {'error': f'Kaynak okunamadı ({type(exc).__name__}).'}))
+        finally:
+            queue.put_nowait(('end', None))
+
+    lookup_tasks = {}
+    if url:
+        lookup_tasks[asyncio.create_task(fetch_record())] = "WoS"
+    if eid:
+        lookup_tasks[asyncio.create_task(fetch_scopus())] = "Scopus"
+    tasks = [*lookup_tasks, asyncio.create_task(sources())]
+    meta, extra, sc = {}, {}, {}
+    remaining = len(tasks)
+    try:
+        while remaining:
+            kind, value = await queue.get()
+            if kind == 'end':
+                remaining -= 1
+                continue
+            if kind == 'error':
+                remaining -= 1
+                yield {'stage': f'WoS ayrıntısı alınamadı ({value}).'}
+                continue
+            if kind == 'scopus_error':
+                remaining -= 1
+                yield {'stage': value}
+                continue
+            if kind == 'scopus':
+                remaining -= 1
+                sc = value
+            elif kind == 'source':
+                if 'meta' not in value:
+                    yield value
+                    continue
+                meta = value['meta']
+            else:
+                remaining -= 1
+                extra = value
+            combined = dict(meta)
+            if extra:
+                info = dict(meta.get('bibliography') or {})
+                if extra.get('citations') is not None:
+                    info['WoS atıf'] = str(extra['citations'])
+                if extra.get('doi'):
+                    info['DOI'] = extra['doi']
+                if extra['wos'].get('indexes'):
+                    info['WoS indeksleri'] = ', '.join(extra['wos']['indexes'])
+                jcr = extra.get('jcr') or {}
+                if jcr.get('categories'):
+                    info['JCR'] = ', '.join(f"{r['name']} {r['q']}" for r in jcr['categories'])
+                combined.update(bibliography=info, doi=extra.get('doi') or paper.get('doi'),
+                                final_url=url, source_label='WoS kaydına git',
+                                authors=extra.get('authors') or meta.get('authors') or paper.get('authors'),
+                                journal=extra.get('venue') or meta.get('journal') or paper.get('venue'),
+                                date=str(extra.get('year') or meta.get('date') or paper.get('year') or ''))
+                abstract = _abstract_text(extra.get('abstract'), paper['title'])
+                if abstract:
+                    combined.update(abstract=abstract, source_note='Özet WoS kaydından')
+                elif not combined.get('abstract') and saved:
+                    combined.update(abstract=saved, source_note='Kayıtlı özet')
+            if sc:
+                info = dict(combined.get('bibliography') or {})
+                if sc.get('citations') is not None:
+                    info['Scopus atıf'] = str(sc['citations'])
+                if sc.get('doi'):
+                    info.setdefault('DOI', sc['doi'])
+                combined.update(bibliography=info, scopus_url=sc['url'])
+                for field in ('authors', 'journal', 'date', 'doi'):
+                    if not combined.get(field) and sc.get(field):
+                        combined[field] = sc[field]
+                abstract = _abstract_text(sc.get('abstract'), paper['title'])
+                if abstract and not extra.get('abstract'):
+                    combined.update(abstract=abstract, source_note='Özet Scopus kaydından')
+                elif not combined.get('abstract') and saved:
+                    combined.update(abstract=saved, source_note='Kayıtlı özet')
+            yield {'meta': combined}
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _sources_detail(paper, llm, cache, profile, wos_url='', lookup_tasks=None, eid=''):
+    import asyncio
+    key = (paper['id'], wos_url, eid) if lookup_tasks else paper['id']
     if key in cache:
-        yield {"stage": "Önbellekten getirildi."}
         yield {"meta": cache[key]["meta"]}
         yield {"delta": cache[key]["summary"]}
         return
@@ -364,7 +499,7 @@ async def detail(paper: dict, llm, cache: dict, profile: dict | None = None) -> 
             emit({"stage": f"{name}: erişilemedi ({type(exc).__name__})"})
 
     tasks = []
-    if is_yok and "AkademikArama" in profile_url:  # yalnız eski kayıtlar; yeni API kayıtları künyeyi zaten taşır
+    if not (lookup_tasks and saved_abstract) and is_yok and "AkademikArama" in profile_url:  # yalnız eski kayıtlar; yeni API kayıtları künyeyi zaten taşır
         from .sources import yok_detail_sync
 
         loop = asyncio.get_running_loop()
@@ -372,7 +507,7 @@ async def detail(paper: dict, llm, cache: dict, profile: dict | None = None) -> 
             loop.call_soon_threadsafe(emit, {"stage": message})
 
         tasks.append(asyncio.create_task(run("Yayıncı", asyncio.to_thread(yok_detail_sync, paper, profile_url, yok_stage))))
-    elif url and not url.startswith("https://openalex.org"):
+    elif not (lookup_tasks and saved_abstract) and url and url != wos_url and not (eid and urlparse(url).hostname == "www.scopus.com") and not url.startswith("https://openalex.org"):
         emit({"stage": f"Scrapling ile yayıncı sayfası getiriliyor: {url}"})
         tasks.append(asyncio.create_task(run("Yayıncı", _publisher(url, emit, paper))))
     if not doi and not saved_abstract:
@@ -380,11 +515,13 @@ async def detail(paper: dict, llm, cache: dict, profile: dict | None = None) -> 
 
         emit({"stage": "DOI yok: başlıkla TR Dizin ve OpenAIRE (DergiPark, üniversite arşivleri) aranıyor."})
         tasks.append(asyncio.create_task(run("TR kaynakları", abstract_by_title(paper["title"], paper.get("year")))))
-    if doi:
+    if doi and not (lookup_tasks and saved_abstract):
         emit({"stage": "Paralel: Semantic Scholar (özet + TL;DR + atıf) ve Crossref sorgulanıyor."})
         tasks.append(asyncio.create_task(run("Semantic Scholar", _semantic_scholar(doi))))
         tasks.append(asyncio.create_task(run("Crossref", _crossref_abstract(doi))))
     pending = set(tasks)
+    if lookup_tasks and not saved_abstract:
+        pending.update(lookup_tasks)
     getter = None
     # Bekleme üst sınırı: özet zaten varsa ek kaynaklar (yayıncı künyesi, TL;DR) en çok 3 sn beklenir; yoksa 45 sn.
     # Süre dolunca yanıt vermeyen kaynak bırakılır ve eldeki bilgiyle devam edilir.
@@ -404,6 +541,20 @@ async def detail(paper: dict, llm, cache: dict, profile: dict | None = None) -> 
                 getter.cancel()
                 await asyncio.gather(getter, return_exceptions=True)
             pending -= done
+            if lookup_tasks and not saved_abstract:
+                for task in done.intersection(lookup_tasks):
+                    fresh = task.result() or {}
+                    abstract = _abstract_text(fresh.get('abstract'), paper['title'])
+                    if abstract:
+                        meta.update(abstract=abstract, source_note=f'Özet {lookup_tasks[task]} kaydından',
+                                    journal=fresh.get('venue') or meta['journal'], date=str(fresh.get('year') or meta['date']))
+                        pending.clear()
+                        break
+                for source, value in results.items():
+                    text = value if isinstance(value, str) else (value or {}).get('abstract')
+                    if _abstract_text(text, paper['title']):
+                        pending.clear()
+                        break
         while not queue.empty():
             yield queue.get_nowait()
     finally:
@@ -434,7 +585,7 @@ async def detail(paper: dict, llm, cache: dict, profile: dict | None = None) -> 
                   (tr.get("abstract") or "", f"özet {tr.get('source', 'TR Dizin')} kaydından (başlıkla eşleşti)"),
                   (meta["abstract"] or "", meta["source_note"] or "özet OpenAlex'ten")]
     candidates = [(_abstract_text(text, paper["title"]), source) for text, source in candidates]
-    best = max(candidates, key=lambda c: len(c[0]))
+    best = candidates[-1] if meta["source_note"] in ("Özet WoS kaydından", "Özet Scopus kaydından") else max(candidates, key=lambda c: len(c[0]))
     meta["abstract"], meta["source_note"] = (best if best[0] else ("", "erişilen kaynaklarda özet metni bulunamadı"))
     if is_yok and not meta["abstract"]:
         meta["source_note"] = ("YÖK yayın künyesi alındı; bu yanıtta özet metni bulunamadı."

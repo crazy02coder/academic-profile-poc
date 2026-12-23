@@ -740,7 +740,7 @@ function showWelcome() {
   box.onmouseleave = box.onfocusout = () => { timer = setTimeout(close, 5000); box.classList.remove("paused"); };
 }
 
-const PROFILE_SOURCES = ["yok", "openalex", "crossref", "orcid", "scholar", "trdizin", "openaire", "tez", "wos"];
+const PROFILE_SOURCES = ["yok", "openalex", "crossref", "orcid", "scholar", "trdizin", "openaire", "tez", "wos", "scopus"];
 const TOPIC_SOURCES = ["openalex", "crossref", "semantic_scholar", "trdizin", "openaire", "wos"];
 const REFRESH_SECTIONS = [
   ["profile", "YÖK profili", "Kimlik, unvan, kurum ve fotoğraf", "user"],
@@ -755,7 +755,7 @@ const REFRESH_SECTIONS = [
 ];
 const refreshNotices = new Set();
 function sourcePicker(id, available, selected, action = false) {
-  const on = new Set(Array.isArray(selected) ? selected : available);
+  const on = new Set(Array.isArray(selected) ? selected : available.filter(s => s !== "scopus"));
   return `<details class="source-picker" id="${id}"><summary class="btn sm">${icon("layers")}Kaynaklar <span class="source-count">${available.filter((s) => on.has(s)).length}</span>${icon("chevron")}</summary><div class="source-menu"><b>Hangi kaynaklar taransın?</b><p>Seçim, yeni taramada kullanılacak kaynakları belirler.</p><div class="source-options">${available.map((s) => `<label><input type="checkbox" name="scan-source" value="${s}" ${on.has(s) ? "checked" : ""}><span>${esc(SRC_TR[s] || s)}</span></label>`).join("")}</div><div class="source-menu-foot"><button class="link" type="button" data-sources-all>Tümünü seç</button><button class="btn sm primary" type="button" data-sources-apply>${action ? "Seçilenleri tara" : "Uygula"}</button></div></div></details>`;
 }
 function selectedSources(root) { return $$("input[name=scan-source]:checked", root).map((el) => el.value); }
@@ -851,10 +851,13 @@ const TYPE_TR = { article: "Makale", "journal-article": "Makale", proceedings: "
   "posted-content": "Ön baskı", report: "Rapor", editorial: "Editöryal", letter: "Mektup", correction: "Düzeltme", erratum: "Düzeltme",
   retraction: "Geri çekme bildirimi", "peer-review": "Hakem değerlendirmesi", "reference-entry": "Başvuru maddesi", standard: "Standart", other: "Diğer" };
 const SRC_TR = { openalex: "OpenAlex", crossref: "Crossref", orcid: "ORCID", yok: "YÖK", scholar: "Scholar", semantic_scholar: "Semantic Scholar",
-  trdizin: "TR Dizin", openaire: "OpenAIRE", tez: "Tez Merkezi", wos: "WoS" };
+  trdizin: "TR Dizin", openaire: "OpenAIRE", tez: "Tez Merkezi", wos: "WoS", scopus: "Scopus" };
 function sourceBadges(p) {
   const sources = p.sources || (p.source ? [p.source] : []);
   return sources.map((s) => {
+    if (s === "scopus" && safeUrl(p.scopus?.url)) {
+      return `<a class="badge scopus" href="${esc(safeUrl(p.scopus.url))}" target="_blank" rel="noopener">Scopus</a>`;
+    }
     if (s === "wos") {
       const url = safeUrl(p.wos?.url);
       const indexes = (p.wos?.indexes || []).filter(Boolean).join(" · ");
@@ -942,7 +945,7 @@ function fillFilterOptions(select, options, allLabel) {
   select.value = selected;
 }
 function syncPublicationFilters(prefix, papers) {
-  const sources = [...new Set(papers.flatMap(publicationSources))].sort();
+  const sources = [...new Set([...papers.flatMap(publicationSources), "wos", "scopus"])].sort();
   fillFilterOptions($(`#${prefix}Source`), sources.map((s) => [s, SRC_TR[s] || s]), "Tüm kaynaklar");
   const stages = [...new Set(papers.map((p) => p.publication_status?.code || "unknown"))];
   fillFilterOptions($(`#${prefix}Stage`), stages.map((s) => [s, STAGE_TR[s] || s]), "Tüm aşamalar");
@@ -1018,6 +1021,12 @@ function mountPublicationTable(host, prefix, listKey, papers, defaultSort = "yea
     const offset = page * size;
     $$('[data-open]', tbody).forEach((row) => S.registry.delete(row.dataset.open));
     tbody.innerHTML = publicationRows(list.slice(offset, offset + size), sourceFor, prefix, offset);
+    if (!list.length && filters.source === "scopus" && !all.some(p => publicationSources(p).includes("scopus"))) {
+      $("td[colspan]", tbody).innerHTML = emptyState("file", "Kayıtlı Scopus yayını yok", "Üniversite ağındayken Kaynaklar menüsünden Scopus taramasını başlatın.");
+    }
+    if (!list.length && filters.source === "wos" && !all.some(p => publicationSources(p).includes("wos"))) {
+      $("td[colspan]", tbody).innerHTML = emptyState("file", "Kayıtlı WoS yayını yok", "WoS taramasının durumunu kontrol edin veya kaynak filtresini temizleyin.");
+    }
     $(`#${prefix}Count`, host).textContent = list.length ? `${fmtNum(offset + 1)}–${fmtNum(Math.min(offset + size, list.length))} / ${fmtNum(list.length)} yayın${list.length !== all.length ? ` · toplam ${fmtNum(all.length)}` : ""}` : `0 / ${fmtNum(all.length)} yayın`;
     $(`#${prefix}Page`, host).textContent = `${page + 1} / ${pages}`;
     $(`#${prefix}Prev`, host).disabled = page === 0;
@@ -1063,13 +1072,24 @@ function mountPublicationTable(host, prefix, listKey, papers, defaultSort = "yea
   $$("[data-dt-filter]", host).forEach((button) => {
     const popover = $(`#${button.getAttribute("popovertarget")}`, host);
     const position = () => {
-      const rect = button.getBoundingClientRect(), width = popover.offsetWidth, height = popover.offsetHeight;
-      popover.style.left = `${Math.max(8, Math.min(rect.right - width, innerWidth - width - 8))}px`;
-      popover.style.top = `${Math.max(8, rect.bottom + height + 8 < innerHeight ? rect.bottom + 6 : rect.top - height - 6)}px`;
+      if (!popover.matches(":popover-open")) return;
+      const rect = button.getBoundingClientRect(), pad = 12, gap = 6;
+      const below = innerHeight - rect.bottom - gap - pad, above = rect.top - gap - pad;
+      popover.style.maxHeight = "";
+      const down = below >= popover.offsetHeight || below >= above;
+      const space = Math.min(innerHeight - 2 * pad, Math.max(120, down ? below : above));
+      popover.style.maxHeight = `${Math.min(420, space)}px`;
+      const top = down ? rect.bottom + gap : rect.top - gap - popover.offsetHeight;
+      popover.style.left = `${Math.max(pad, Math.min(rect.right - popover.offsetWidth, innerWidth - popover.offsetWidth - pad))}px`;
+      popover.style.top = `${Math.max(pad, Math.min(top, innerHeight - popover.offsetHeight - pad))}px`;
     };
     popover.addEventListener("toggle", (event) => {
       button.setAttribute("aria-expanded", event.newState === "open" ? "true" : "false");
-      if (event.newState === "open") { position(); $("input, select", popover)?.focus({ preventScroll: true }); }
+      if (event.newState === "open") {
+        position();
+        window.addEventListener("resize", position);
+        $("input, select", popover)?.focus({ preventScroll: true });
+      } else window.removeEventListener("resize", position);
     });
     popover.addEventListener("keydown", (event) => {
       if (event.key === "Escape") { event.stopPropagation(); event.preventDefault(); popover.hidePopover(); button.focus({ preventScroll: true }); }
@@ -1259,8 +1279,12 @@ async function loadWos(r, drawPubs) {
     if (scanState) {
       const running = ["running", "pending"].includes(data.status);
       const phases = { queued: "WoS sırası bekleniyor", publications: "WoS yayınları alınıyor", quartiles: "JCR bilgileri kontrol ediliyor" };
+      const report = data.status === "idle" ? r.wos_enrichment : data.publications;
+      const count = (data.publication_update?.publications || r.publications).filter(p => publicationSources(p).includes("wos")).length;
+      const failed = ["partial", "error", "blocked"].includes(data.status) || ["partial", "error", "blocked"].includes(report?.status);
+      const reason = report?.message || data.message || "WoS taraması tamamlanamadı.";
       const label = running ? `${phases[data.phase] || "WoS taranıyor"}${data.total ? ` · ${data.checked || 0}/${data.total}` : ""}`
-        : ["partial", "error", "blocked"].includes(data.status) ? "WoS kısmen tamamlandı · alınan kayıtlar korundu" : "";
+        : failed ? `${reason} · ${count} kayıtlı WoS yayını` : count ? `${count} WoS yayını` : "";
       scanState.innerHTML = `${running ? '<span class="spinner"></span>' : ""}${esc(label)}`;
     }
     const update = data.publication_update;
@@ -1630,6 +1654,35 @@ async function readSse(res, onEvent, signal) {
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
 
+function scopusPreview(host, token) {
+  if (!host || !token) return;
+  const box = document.createElement("details");
+  box.innerHTML = '<summary>Scopus · canlı önizleme</summary><img alt="Scopus tarayıcı görüntüsü" style="width:100%;height:auto" hidden>';
+  host.append(box);
+  const img = $("img", box);
+  let socket, src;
+  const stop = () => {
+    if (socket) { socket.onclose = socket.onmessage = null; socket.close(); socket = null; }
+    if (src) URL.revokeObjectURL(src);
+    img.hidden = true;
+  };
+  box.ontoggle = () => {
+    stop();
+    if (!box.open) return;
+    const url = new URL("/api/scopus/preview/" + encodeURIComponent(token), location.href);
+    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    socket = new WebSocket(url);
+    socket.onmessage = ({data}) => {
+      if (!box.isConnected) return stop();
+      if (src) URL.revokeObjectURL(src);
+      img.src = src = URL.createObjectURL(data);
+      img.hidden = false;
+    };
+    socket.onclose = () => { stop(); box.remove(); };
+  };
+  return () => { stop(); box.remove(); };
+}
+
 async function openPaper(regId) {
   const entry = S.registry.get(regId);
   if (!entry) return;
@@ -1648,8 +1701,12 @@ async function openPaper(regId) {
     <div id="mStages" class="stages"></div><div id="mThesis" class="m-thesis"></div>`);
   if (src.jid) thesisIdeaBox(p);
   const sumEl = $("#mSum"), absEl = $("#mAbs"), stages = $("#mStages"), meta = $("#mMeta"), links = $("#mLinks");
+  if (p.abstract?.trim()) {
+    absEl.textContent = p.abstract;
+    S.paperMeta = { ...p };
+  }
   loadPaperAuthors(p);
-  let text = "", failure = "";
+  let text = "", failure = "", closePreview;
   const timer = setTimeout(() => controller.abort(), 210000);
   try {
     const res = src.jid && src.pid
@@ -1659,6 +1716,7 @@ async function openPaper(regId) {
     if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || `HTTP ${res.status}`); }
     await readSse(res, (m) => {
       if (S.paperRequest !== controller) return false;
+      if (m.scopus_preview) closePreview = scopusPreview(stages, m.scopus_preview);
       if (m.stage) stages.insertAdjacentHTML("beforeend", `<div>› ${esc(m.stage)}</div>`);
       if (m.meta) {
         const d = m.meta; S.paperMeta = { ...d, title: p.title };
@@ -1667,11 +1725,11 @@ async function openPaper(regId) {
           ${Object.entries(d.bibliography || {}).map(([k, v]) => `<div class="faint"><b>${esc(k)}:</b> ${esc(v)}</div>`).join("")}`;
         absEl.innerHTML = `${d.tldr ? `<div class="notice" style="margin-bottom:10px">${icon("sparkle")}<div><b>TL;DR:</b> ${esc(d.tldr)}</div></div>` : ""}${esc(d.abstract || "Bu kayıtta özet metni alınamadı.")}
           <div class="faint" style="margin-top:8px">${esc(d.source_note || "")}</div>`;
-        links.innerHTML = [safeUrl(d.final_url) && `<a class="btn sm" href="${esc(safeUrl(d.final_url))}" target="_blank" rel="noopener">${icon("external")}${esc(d.source_label || "Kaynağa git")}</a>`,
+        links.innerHTML = [safeUrl(d.scopus_url) && d.scopus_url !== d.final_url && `<a class="btn sm" href="${esc(safeUrl(d.scopus_url))}" target="_blank" rel="noopener">Scopus kaydına git</a>`, safeUrl(d.final_url) && `<a class="btn sm" href="${esc(safeUrl(d.final_url))}" target="_blank" rel="noopener">${icon("external")}${esc(d.source_label || "Kaynağa git")}</a>`,
           (safeUrl(d.pdf) || p.doi || d.doi) && `<button class="btn sm primary" type="button" data-pdf="${esc(safeUrl(d.pdf) || "")}" data-doi="${esc(p.doi || d.doi || "")}" data-title="${esc(p.title)}">${icon("book")}PDF oku</button>`].filter(Boolean).join("");
         hydrateIcons($("#modalBody"));
       }
-      if (m.delta) { text += m.delta; sumEl.innerHTML = formatAnswer(text); }
+      if (m.delta) { text += m.delta; sumEl.innerHTML = formatAnswer(text); sumEl.classList.remove("typing"); }
       if (m.error) failure = m.error;
       return m.done ? false : undefined;
     }, controller.signal);
@@ -1682,7 +1740,7 @@ async function openPaper(regId) {
     if (!text) sumEl.textContent = "Yayın ayrıntısı tamamlanamadı.";
     stages.insertAdjacentHTML("beforeend", `<div style="color:var(--warn)">${esc(e.name === "AbortError" ? "Bekleme süresi doldu." : e.message)}</div>`);
   } finally {
-    clearTimeout(timer); sumEl.classList.remove("typing");
+    closePreview?.(); clearTimeout(timer); sumEl.classList.remove("typing");
     if (S.paperRequest === controller) S.paperRequest = null;
   }
 }
@@ -2569,7 +2627,7 @@ function extractProfileModal(p) {
   try { prefs = JSON.parse(localStorage.getItem("extractPrefs") || "{}") || {}; } catch { prefs = {}; }
   const chosen = new Set(prefs.sections || REFRESH_SECTIONS.map(([id]) => id));
   chosen.add("profile");
-  openModal(`<form id="extractForm"><div class="modal-heading"><span class="modal-emblem">${icon("user")}</span><div><h2 id="extractTitle">Neyi çıkarmak istiyorsunuz?</h2><p class="muted">${esc(p.name)}${p.university ? ` · ${esc(p.university)}` : ""} · Yalnız seçtiğin bilgiler toplanır.</p></div></div><div class="pick-all"><button class="link" type="button" data-pick-all>Tümünü seç</button></div><div class="refresh-grid">${REFRESH_SECTIONS.map(([id, title, desc, ic]) => `<label class="refresh-choice"><input type="checkbox" name="section" value="${id}" ${chosen.has(id) ? "checked" : ""} ${id === "profile" ? "disabled" : ""}><span class="choice-icon">${icon(ic)}</span><span><b>${title}</b><small>${id === "profile" ? "Kimlik bilgisi her zaman alınır" : desc}</small></span></label>`).join("")}</div><fieldset class="refresh-sources" id="extractWos"><legend>Web of Science</legend><p class="muted" style="margin:0 0 8px">Yayınlar Web of Science'ta da taransın mı? Daha uzun sürer, bazen doğrulama ister.</p><div class="source-options"><label><input type="radio" name="wos" value="1" ${prefs.wos !== false ? "checked" : ""}><span>Evet, WoS da taransın</span></label><label><input type="radio" name="wos" value="0" ${prefs.wos === false ? "checked" : ""}><span>Hayır, WoS olmasın</span></label></div></fieldset><div class="modal-footer"><button class="btn" type="button" data-close>Vazgeç</button><button class="btn primary" id="extractSubmit" type="submit">${icon("user")}Profili çıkar</button></div></form>`);
+  openModal(`<form id="extractForm"><div class="modal-heading"><span class="modal-emblem">${icon("user")}</span><div><h2 id="extractTitle">Neyi çıkarmak istiyorsunuz?</h2><p class="muted">${esc(p.name)}${p.university ? ` · ${esc(p.university)}` : ""} · Yalnız seçtiğin bilgiler toplanır.</p></div></div><div class="pick-all"><button class="link" type="button" data-pick-all>Tümünü seç</button></div><div class="refresh-grid">${REFRESH_SECTIONS.map(([id, title, desc, ic]) => `<label class="refresh-choice"><input type="checkbox" name="section" value="${id}" ${chosen.has(id) ? "checked" : ""} ${id === "profile" ? "disabled" : ""}><span class="choice-icon">${icon(ic)}</span><span><b>${title}</b><small>${id === "profile" ? "Kimlik bilgisi her zaman alınır" : desc}</small></span></label>`).join("")}</div><fieldset class="refresh-sources" id="extractWos"><legend>Ek yayın kaynakları</legend><label><input type="checkbox" name="scopus" ${prefs.scopus ? "checked" : ""}> Scopus başlıklarını al (üniversite ağı)</label><p class="muted" style="margin:0 0 8px">Yayınlar Web of Science'ta da taransın mı? Daha uzun sürer, bazen doğrulama ister.</p><div class="source-options"><label><input type="radio" name="wos" value="1" ${prefs.wos !== false ? "checked" : ""}><span>Evet, WoS da taransın</span></label><label><input type="radio" name="wos" value="0" ${prefs.wos === false ? "checked" : ""}><span>Hayır, WoS olmasın</span></label></div></fieldset><div class="modal-footer"><button class="btn" type="button" data-close>Vazgeç</button><button class="btn primary" id="extractSubmit" type="submit">${icon("user")}Profili çıkar</button></div></form>`);
   $(".modal-box").setAttribute("aria-labelledby", "extractTitle");
   const form = $("#extractForm"), boxes = $$("[name=section]:not([disabled])", form), picker = $("[data-pick-all]", form);
   const picked = () => ["profile", ...boxes.filter((b) => b.checked).map((b) => b.value)];
@@ -2583,9 +2641,10 @@ function extractProfileModal(p) {
     e.preventDefault();
     const sections = picked(), all = sections.length === REFRESH_SECTIONS.length;
     const wos = sections.includes("publications") && $("[name=wos]:checked", form)?.value === "1";
-    localStorage.setItem("extractPrefs", JSON.stringify({ sections, wos }));
+    const scopus = sections.includes("publications") && $("[name=scopus]", form).checked;
+    localStorage.setItem("extractPrefs", JSON.stringify({ sections, wos, scopus }));
     closeModal();
-    startJob(p.university, p.name, () => post("/api/jobs", { name: p.name, yok_url: p.url, university: p.university, department: p.department || p.faculty || "", email: p.email || "", sections: all ? null : sections, wos }),
+    startJob(p.university, p.name, () => post("/api/jobs", { name: p.name, yok_url: p.url, university: p.university, department: p.department || p.faculty || "", email: p.email || "", sections: all ? null : sections, wos, scopus }),
       "hazırlanıyor", all ? null : sections, wos);
   };
   update();
@@ -2687,6 +2746,7 @@ const PHASE_NOW = { reverse: "Sitenin arka planda kullandığı istekler incelen
   bot: "Sitenin bot koruması aşılıyor…", collect: "YÖK profili, dersler, tezler ve yayınlar toplanıyor…",
   merge: "Tekrarlanan kayıtlar birleştiriliyor, bilgiler kaynaklar arasında doğrulanıyor…", ai: "Araştırma profili çıkarılıyor…" };
 function phaseOf(ev) {
+  if (/Scopus/i.test(ev.message)) return "collect";
   if (/duvar|stealth|cloudflare|turnstile|bot koruma|418|403|429/i.test(ev.message)) return "bot";
   return { rea: "reverse", scrape: "scrape", crawl: "scrape", yok: "collect", publications: "collect", dedup: "merge", verify: "merge", analysis: "ai" }[ev.step] || "scrape";
 }
@@ -2736,8 +2796,15 @@ async function startJob(sub, name, create, verb = "hazırlanıyor", selection = 
   const order = PHASES.map(([k]) => k);
   const es = new EventSource(`/api/jobs/${job.id}/events`);
   S.jobs[job.id].es = es;
+  let closeScopusPreview;
   es.onmessage = (e) => {
     const ev = JSON.parse(e.data);
+    if (ev.type === "scopus_preview") {
+      closeScopusPreview?.();
+      closeScopusPreview = scopusPreview($(".tech", node), ev.token);
+      return;
+    }
+    if (["end", "error", "result"].includes(ev.type)) closeScopusPreview?.();
     if (ev.type === "log") {
       const phase = phaseOf(ev), st = $(`.step[data-phase="${phase}"]`, node);
       if (st) {
@@ -4548,6 +4615,10 @@ function renderProfile(r, chat) {
   // Birlikte çalışılanlar listesinden kişinin kendisi çıkarılır (YÖK kimliği ya da adı aynı olan kayıt).
   const ownId = (String(p.links?.yok || "").match(/authorGuidId=([0-9A-F]{16})|authorId=([0-9A-F]{16})/) || []).slice(1).find(Boolean) || "";
   if (Array.isArray(y.collaborators)) y.collaborators = y.collaborators.filter((c) => !(ownId && c.yok_id === ownId) && fold(c.name || "") !== fold(p.name || ""));
+  const scopusAuthor = String(y.scopus_id || p.scopus_id || "").trim();
+  const hasScopusId = /^\d{6,15}$/.test(scopusAuthor);
+  const scopusWarning = r.scopus_report?.warning || "";
+  const scopusBlocked = hasScopusId && /HTTP 403|Cloudflare/i.test(scopusWarning);
   const key = r.job_id;
   const isFav = !!favPerson(key);
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Akademisyenler", href: "#/akademisyenler" }, { label: p.name }]);
@@ -4623,7 +4694,11 @@ function renderProfile(r, chat) {
     </div></div>
 
     <div class="panel active" data-panel="pubs">
-      <div class="publication-actions"><div class="pub-scan-state" id="profileWosState" role="status"></div>${sourcePicker("profileSourcesPicker", PROFILE_SOURCES, r.refresh_preferences?.sources, true)}</div><div id="profilePublications"></div></div>
+      ${r.scopus_report?.note ? `<p class="muted">${esc(r.scopus_report.note)}</p>` : ""}
+      ${scopusBlocked ? `<div class="notice"><div><b>${esc(scopusWarning)}</b>
+        <p>Mevcut yayınlar korundu. <a class="link" href="https://www.scopus.com/authid/detail.uri?authorId=${scopusAuthor}" target="_blank" rel="noopener">Scopus profilini aç ↗</a></p>
+        </div></div>`
+        : scopusWarning ? `<p class="muted">${esc(scopusWarning)}</p>` : ""}<div class="publication-actions"><div class="pub-scan-state" id="profileWosState" role="status"></div>${sourcePicker("profileSourcesPicker", PROFILE_SOURCES, r.refresh_preferences?.sources, true)}</div><div id="profilePublications"></div></div>
 
     <div class="panel" data-panel="interests">${(p.site?.bio || p.bio) ? `<div class="card card-pad" style="margin-bottom:18px"><div class="card-title">${icon("user")}Özgeçmiş<span class="spacer"></span>${safeUrl(p.site?.url) ? `<a class="source-link" href="${esc(safeUrl(p.site.url))}" target="_blank" rel="noopener">${icon("external")}Kurum sayfası</a>` : ""}</div>
         ${String(p.site?.bio || p.bio).split(/(?<=[.!?])\s+(?=Araştırma alanları|Research interests)/i).map((part) => `<p class="bio-text">${esc(part)}</p>`).join("")}
@@ -4717,7 +4792,8 @@ function renderProfile(r, chat) {
   loadWos(r, drawPubs);
   if (r.refresh_report?.warnings?.length) {
     const reportKey = `${r.job_id}:${r.refresh_report.at}`;
-    if (!refreshNotices.has(reportKey)) { refreshNotices.add(reportKey); toast(esc(r.refresh_report.warnings.join(" ")), 9000); }
+    const warnings = r.refresh_report.warnings.filter(w => w !== scopusWarning);
+    if (warnings.length && !refreshNotices.has(reportKey)) { refreshNotices.add(reportKey); toast(esc(warnings.join(" ")), 9000); }
   }
   void root;
 }

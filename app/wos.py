@@ -37,6 +37,22 @@ _GATE_LOOP = None
 logger = logging.getLogger(__name__)
 
 
+@asynccontextmanager
+async def browser_session():
+    """WoS için önce eski Chromium yapılandırması. Yedek yalnız açılış hatasında."""
+    options = dict(headless=True, network_idle=False, timeout=45000, max_pages=1)
+    async with AsyncExitStack() as stack:
+        try:
+            session = await stack.enter_async_context(AsyncStealthySession(**options))
+        except Exception:
+            fallback = stealth_browser()
+            if not fallback:
+                raise
+            logger.warning("WoS Chromium başlatılamadı, sistem Chrome'u açılıyor.", exc_info=True)
+            session = await stack.enter_async_context(AsyncStealthySession(**options, **fallback))
+        yield session
+
+
 class AccessUnavailable(Exception):
     pass
 
@@ -173,7 +189,7 @@ def parse_record(html: str, url: str, paper: dict) -> dict | None:
             'journal': paper.get('venue', ''), 'checked_at': datetime.now(timezone.utc).isoformat()}
 
 
-async def lookup(p: dict, session) -> dict:
+async def lookup(p: dict, session, *, allow_search=True) -> dict:
     """Aynı WoS oturumunda önce DOI, ardından başlıkla kayıt keşfet.
 
     Çağıran _run arama + sayfa okumalarını insan doğrulaması hariç 90 saniyeyle sınırlar.
@@ -217,6 +233,9 @@ async def lookup(p: dict, session) -> dict:
         if value := await read(url):
             return value
 
+    if not allow_search:
+        raise wos_publications.SearchFormUnavailable("WoS arama alanı menüsü bulunamadı.")
+
     # WoS çift tırnakla exact phrase arar; iç tırnağın backslash ile kaçırılması
     # belgelenmemiştir. Başlıktaki tırnak/wildcard işaretlerini sorguya taşımayız.
     special = '"“”„‟«»\\*?$'
@@ -240,7 +259,7 @@ async def lookup(p: dict, session) -> dict:
             if not urls and not empty:
                 search_unavailable = True
                 continue
-        except AccessUnavailable:
+        except (AccessUnavailable, wos_publications.SearchFormUnavailable):
             raise
         except Exception:
             logger.exception('WoS doğrudan %s araması tamamlanamadı', field)
@@ -310,7 +329,6 @@ async def _run(result: dict, retry: bool, on_publications=None):
 
     jid = result['job_id']
     state = RUNS[jid]
-    papers = sorted((p for p in result.get('publications', []) if eligible(p)), key=lambda p: not bool(known_urls(p)))
     applied_records = set()
     merge_totals = {'added': 0, 'matched': 0, 'merge_rejected': 0}
 
@@ -344,13 +362,13 @@ async def _run(result: dict, retry: bool, on_publications=None):
             merge_totals[field] = current.get(field, merge_totals[field])
         applied_records.update(record_key(record) for record in records)
 
-    async def checkpoint(record, report):
+    async def checkpoint(batch, report):
         saved = {**report, 'records': list(report['records']), 'status': 'partial',
                  'reason': 'interrupted_checkpoint', 'complete': False}
         # Süreç burada kesilse bile doğrulanmış yayın diskte kalır. Profil
         # güncellemesi başarısızsa sonraki açılış bu kayıtları geri yükleyebilir.
         wos_enrichment.save(result['profile'], saved)
-        await publish([record], saved)
+        await publish(batch, saved)
         progress(report)
 
     try:
@@ -370,8 +388,7 @@ async def _run(result: dict, retry: bool, on_publications=None):
                         if previous.get('records'):
                             await publish(previous['records'], {**previous, 'complete': False})
                         progress({'checked': 0, 'candidates': 0, 'matched': 0, 'new': 0, 'rejected': 0})
-                        session = await stack.enter_async_context(AsyncStealthySession(**stealth_browser(), 
-                            headless=True, network_idle=False, timeout=45000, max_pages=1))
+                        session = await stack.enter_async_context(browser_session())
                         try:
                             async with wos_verification.time_budget(300):
                                 report = await wos_publications.collect(result['profile'],
@@ -406,51 +423,10 @@ async def _run(result: dict, retry: bool, on_publications=None):
                                      reason=report.get('reason', 'access_unavailable'),
                                      access_detail=report.get('access_detail', 'unavailable'))
                         return
-                    papers = sorted((p for p in result.get('publications', []) if eligible(p)),
-                                    key=lambda p: not bool(known_urls(p)))
-                    state.update(total=len(papers), checked=0, phase='quartiles')
-                consecutive_errors = 0
-                for p in papers:
-                    entry = cached(p)
-                    if entry is None or retry and entry.get('status') != 'ok':
-                        try:
-                            if session is None:
-                                session = await stack.enter_async_context(AsyncStealthySession(**stealth_browser(), 
-                                    headless=True, network_idle=False, timeout=45000, max_pages=1))
-                            async with wos_verification.time_budget(90):
-                                entry = await lookup(p, session)
-                        except AccessUnavailable as exc:
-                            entry = {'status': 'blocked', 'message': str(exc),
-                                     'reason': getattr(exc, 'reason', 'access_unavailable'),
-                                     'access_detail': getattr(exc, 'access_detail', 'unavailable')}
-                            save(p, entry)
-                            state.update(entry)
-                            return
-                        except Exception:
-                            logger.exception('WoS kontrolü tamamlanamadı: %s', doi_key(p.get('doi')))
-                            entry = {'status': 'error'}
-                        save(p, entry)
-                        await asyncio.sleep(0.5)
-                    if entry.get('status') == 'blocked':
-                        state.update(status='blocked',
-                                     message=entry.get('message') or 'WoS erişimi sağlanamadı. Ağ/oturum değiştiyse tekrar deneyin.',
-                                     reason=entry.get('reason', 'access_unavailable'),
-                                     access_detail=entry.get('access_detail', 'unavailable'))
-                        return
-                    state['checked'] += 1
-                    if entry.get('status') == 'error':
-                        state['errors'] += 1
-                        consecutive_errors += 1
-                    else:
-                        consecutive_errors = 0
-                    if consecutive_errors >= 3:
-                        state.update(status='partial', reason='repeated_errors',
-                                     message='WoS art arda yanıt vermedi; alınan yayınlar korundu. Yenile ile yeniden deneyebilirsiniz.')
-                        return
-                report_status = (state.get('publications') or {}).get('status')
-                state['status'] = 'partial' if state['errors'] or report_status in ('error', 'partial') else 'done'
-                if state['status'] == 'partial':
-                    state['reason'] = (state.get('publications') or {}).get('reason') or 'incomplete_checks'
+                    state.update(status=report['status'], reason=report.get('reason'), message=report.get('message'),
+                                 checked=report.get('checked', 0), total=report.get('candidates', 0))
+                else:
+                    state.update(status='error', reason='profile_identity_missing')
     except asyncio.TimeoutError:
         queued = state.get('phase') == 'queued'
         state.update(status='error' if queued else 'partial', reason='queue_timeout' if queued else 'time_budget',
@@ -480,7 +456,7 @@ def start(result: dict, retry: bool = False, on_publications=None) -> dict:
         RUNS[jid] = {'status': 'running', 'checked': 0, 'errors': 0,
                      'manual_verification_version': MANUAL_VERIFICATION_VERSION,
                      'started_at': time.time(), 'phase': 'queued',
-                     'total': sum(eligible(p) for p in result.get('publications', []))}
+                     'total': 0}
         TASKS[jid] = asyncio.create_task(_run(result, retry, on_publications))
     return snapshot(result)
 

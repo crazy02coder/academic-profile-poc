@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ostim-yerel",
+      "runtimeExecutable": "/bin/zsh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/admin/Desktop/Project/ostim-sistem && OSTIM_DATA=/Users/admin/Desktop/Project/ostim-sistem/data-yerel OSTIM_ISLER=0 OSTIM_WA=0 exec /Users/admin/.pyenv/versions/3.11.9/bin/python3 -m uvicorn api.main:app --host 127.0.0.1 --port 8077"
+      ],
+      "port": 8077
+    }
+  ]
+}
