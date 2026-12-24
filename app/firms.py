@@ -534,10 +534,49 @@ async def firm_teydeb(fid: str, refresh: bool = False) -> dict | None:
 
 # ------------------------------------------------------------------ AB projeleri (CORDIS açık verisi)
 CORDIS = "https://cordis.europa.eu/search"
+CORDIS_V = 2  # saved records without this version were read with the old response format and wrongly say "0 projects"
+CORDIS_PAGE = 50  # CORDIS silently falls back to 10 rows for unsupported sizes such as 100
 
 
 def _as_list(value) -> list:
     return value if isinstance(value, list) else [value] if value else []
+
+
+def _cordis_page(payload: dict) -> tuple[list[dict], int]:
+    """(projects, total) of one CORDIS answer. Since late 2026 the rows are under content.hits[].source; the older
+    hits.hit[].project form is still read. An unknown form raises, so that it is never saved as "no projects"."""
+    content = payload.get("content")
+    if isinstance(content, dict) and isinstance(content.get("header"), dict):
+        rows = [h.get("source") or {} for h in _as_list(content.get("hits")) if isinstance(h, dict)]
+        return rows, int(content["header"].get("total") or 0)
+    if isinstance(payload.get("hits"), dict) or isinstance(payload.get("result"), dict):
+        hits = _as_list((payload.get("hits") or {}).get("hit"))
+        total = ((payload.get("result") or {}).get("header") or {}).get("totalHits") or len(hits)
+        return [h.get("project") or {} for h in hits if isinstance(h, dict)], int(total)
+    raise ValueError("unknown CORDIS response")
+
+
+def _cordis_orgs(project: dict) -> list[dict]:
+    links = (project.get("relations") or {}).get("associations") or {}
+    rows = _as_list(links.get("organization")) if isinstance(links, dict) else [x for x in links if isinstance(x, dict) and x.get("contenttype") == "organization"]
+    return [x for x in rows if isinstance(x, dict)]
+
+
+def _cordis_attrs(org: dict) -> dict:
+    return org.get("attributes") or org.get("@attributes") or {}
+
+
+async def _cordis_search(client: httpx.AsyncClient, term: str, pages: int) -> dict[str, dict]:
+    """{project id: project} for an exact phrase (an organisation name or its EU number), all pages up to the limit."""
+    async def page(n: int) -> tuple[list[dict], int]:
+        r = await client.get(CORDIS, params={"q": f"contenttype='project' AND '{term}'", "p": n, "num": CORDIS_PAGE, "format": "json"})
+        r.raise_for_status()
+        return _cordis_page(r.json())
+
+    rows, total = await page(1)
+    for n in range(2, min(pages, -(-total // CORDIS_PAGE)) + 1):
+        rows = rows + (await page(n))[0]
+    return {str(p["id"]): p for p in rows if p.get("id")}
 
 
 async def _cordis(g: dict) -> tuple[list[dict], str]:
@@ -548,22 +587,16 @@ async def _cordis(g: dict) -> tuple[list[dict], str]:
         async with httpx.AsyncClient(timeout=30, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}) as client:
             for name in _names(g)[:3]:
                 quoted = name.replace("'", " ")
-                r = await client.get(CORDIS, params={"q": f"contenttype='project' AND '{quoted}'", "p": 1, "num": 50, "format": "json"})
-                if r.status_code != 200:
-                    return [], f"CORDIS {r.status_code}"
-                for hit in _as_list(((r.json().get("hits") or {}).get("hit"))):
-                    project = (hit or {}).get("project") or {}
-                    if project.get("id"):
-                        hits[str(project["id"])] = project
+                hits |= await _cordis_search(client, quoted, 4)
     except (httpx.HTTPError, ValueError) as exc:
         return [], f"CORDIS: {type(exc).__name__}"
     out = []
     for pid, project in hits.items():
-        orgs = _as_list((((project.get("relations") or {}).get("associations") or {}).get("organization")))
-        own = next((o for o in orgs if isinstance(o, dict) and industry.match(clean(o.get("legalName") or "")) is g), None)
+        orgs = _cordis_orgs(project)
+        own = next((o for o in orgs if industry.match(clean(o.get("legalName") or "")) is g), None)
         if not own:
             continue
-        attrs = own.get("@attributes") or {}
+        attrs = _cordis_attrs(own)
 
         def money(value):
             try:
@@ -571,7 +604,7 @@ async def _cordis(g: dict) -> tuple[list[dict], str]:
             except (TypeError, ValueError):
                 return None
         partners = [{"name": clean(o.get("legalName") or ""), "country": ((o.get("address") or {}).get("country") or ""),
-                     "role": (o.get("@attributes") or {}).get("type") or ""} for o in orgs if isinstance(o, dict) and o is not own and o.get("legalName")]
+                     "role": _cordis_attrs(o).get("type") or ""} for o in orgs if o is not own and o.get("legalName")]
         out.append({"id": pid, "acronym": clean(project.get("acronym") or ""), "title": clean(project.get("title") or ""),
                     "start": (project.get("startDate") or "")[:10], "end": (project.get("endDate") or "")[:10],
                     "status": clean(project.get("status") or ""), "role": "Koordinatör" if attrs.get("type") == "coordinator" else "Katılımcı",
@@ -587,12 +620,12 @@ async def firm_cordis(fid: str, refresh: bool = False) -> dict | None:
     if not g:
         return None
     cached = _cached(fid, "cordis") if not refresh or shared_cache.recent(_path(fid, "cordis")) else None
-    if cached:
+    if cached and cached.get("cv") == CORDIS_V:
         return {"projects": cached["projects"], "error": ""}
     projects, error = await _cordis(g)
     if not error:
         FIRMS_DIR.mkdir(parents=True, exist_ok=True)
-        _path(fid, "cordis").write_text(json.dumps({"v": CACHE_V, "ts": time.time(), "projects": projects}, ensure_ascii=False))
+        _path(fid, "cordis").write_text(json.dumps({"v": CACHE_V, "cv": CORDIS_V, "ts": time.time(), "projects": projects}, ensure_ascii=False))
         shared_cache.wrote(_path(fid, "cordis"))
     return {"projects": projects, "error": error}
 
@@ -649,36 +682,44 @@ async def firm_patents(fid: str, refresh: bool = False) -> dict | None:
 
 # ------------------------------------------------------------------ üniversitenin AB projeleri (CORDIS)
 async def university_cordis(uid: str, name: str, refresh: bool = False) -> dict:
-    """Üniversitenin katılımcı ya da koordinatör olduğu AB projeleri (Horizon, FP7…). Kayıt yalnız katılımcı kuruluşlardan
-    birinin adı üniversitenin adıyla eşleşiyorsa alınır. Yenile'ye kadar saklanır."""
+    """Üniversitenin katılımcı ya da koordinatör olduğu AB projeleri (Horizon, FP7…). Yenile'ye kadar saklanır.
+
+    CORDIS lists many universities under an English name (METU), so the EU organisation number (PIC) from the HEI
+    register is searched first; the Turkish and English names cover records without it."""
     path = ROOT / "data" / "cordis-uni" / f"{uid}.json"
     if (not refresh or await asyncio.to_thread(shared_cache.recent, path)) and await asyncio.to_thread(shared_cache.local, path):  # yerel, yoksa ortak depo; tazelemek için Yenile
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
-            return {**saved["data"], "checked_at": saved.get("ts")}
-        except (OSError, ValueError, KeyError, TypeError):
+            if saved["data"].get("v") == CORDIS_V:
+                return {**saved["data"], "checked_at": saved.get("ts")}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass
-    want = fold(name)
+    from . import uni_extra, yokdir
+    try:
+        hei = await uni_extra.erasmus(uid) or {}
+    except Exception:  # noqa: BLE001 - the register only helps; the names still work
+        hei = {}
+    pic, uni = str(hei.get("pic") or ""), await yokdir._university(uid) or {}
+    names = {k: v for v in (name, uni.get("name_en") or "", hei.get("label") or "") if len((k := fold(v)).split()) > 1}
     hits: dict[str, dict] = {}
     try:
         async with httpx.AsyncClient(timeout=30, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}) as client:
-            for query in dict.fromkeys((want.upper(), clean(name))):  # CORDIS'te Türk kurum adları çoğunlukla Türkçe harfsiz yazılır
-                r = await client.get(CORDIS, params={"q": f"contenttype='project' AND '{query}'", "p": 1, "num": 100, "format": "json"})
-                if r.status_code != 200:
-                    return {"projects": [], "error": f"CORDIS {r.status_code}", "fetched": ""}
-                for hit in _as_list(((r.json().get("hits") or {}).get("hit"))):
-                    project = (hit or {}).get("project") or {}
-                    if project.get("id"):
-                        hits[str(project["id"])] = project
+            for term in ([pic] if pic else []) + [k.upper() for k in names]:  # CORDIS'te Türk kurum adları çoğunlukla Türkçe harfsiz yazılır
+                hits |= await _cordis_search(client, term, 12)
     except (httpx.HTTPError, ValueError) as exc:
         return {"projects": [], "error": f"CORDIS: {type(exc).__name__}", "fetched": ""}
+
+    def is_own(o: dict) -> bool:
+        return bool(pic and str(o.get("id") or "") == pic) or (
+            (o.get("address") or {}).get("country") == "TR" and fold(clean(o.get("legalName") or "")) in names)
+
     out = []
     for pid, project in hits.items():
-        orgs = _as_list((((project.get("relations") or {}).get("associations") or {}).get("organization")))
-        own = next((o for o in orgs if isinstance(o, dict) and fold(clean(o.get("legalName") or "")) == want), None)
+        orgs = _cordis_orgs(project)
+        own = next((o for o in orgs if is_own(o)), None)
         if not own:
             continue
-        attrs = own.get("@attributes") or {}
+        attrs = _cordis_attrs(own)
         try:
             grant = round(float(attrs.get("ecContribution"))) or None
         except (TypeError, ValueError):
@@ -686,9 +727,9 @@ async def university_cordis(uid: str, name: str, refresh: bool = False) -> dict:
         out.append({"id": pid, "acronym": clean(project.get("acronym") or ""), "title": clean(project.get("title") or ""),
                     "start": (project.get("startDate") or "")[:10], "end": (project.get("endDate") or "")[:10],
                     "role": "Koordinatör" if attrs.get("type") == "coordinator" else "Katılımcı", "grant": grant,
-                    "partners": sum(1 for o in orgs if isinstance(o, dict) and o is not own),
+                    "partners": sum(1 for o in orgs if o is not own),
                     "url": f"https://cordis.europa.eu/project/id/{pid}"})
-    data = {"projects": sorted(out, key=lambda x: x["start"], reverse=True), "error": "", "fetched": time.strftime("%Y-%m-%d")}
+    data = {"v": CORDIS_V, "projects": sorted(out, key=lambda x: x["start"], reverse=True), "error": "", "fetched": time.strftime("%Y-%m-%d")}
     path.parent.mkdir(parents=True, exist_ok=True)
     stamp = time.time()
     path.write_text(json.dumps({"ts": stamp, "data": data}, ensure_ascii=False), encoding="utf-8")

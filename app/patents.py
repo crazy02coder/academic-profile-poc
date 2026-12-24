@@ -309,6 +309,21 @@ async def university_patents(name: str) -> dict:
     return {"items": sorted(out, key=lambda f: f["year"], reverse=True), "total": total}
 
 
+async def only_own(items: list[dict], name: str) -> list[dict]:
+    """Drops patents whose matching applicant is another university with a longer name: the words of "Ankara
+    Üniversitesi" are also in "Ankara Medipol Üniversitesi". An applicant that names no known university is kept."""
+    unis = await _universities()
+    mine = _university_of(name, unis)
+    words = {w for w in _norm(name).split() if len(w) > 1 and not w.startswith("univers")}
+    if not mine:
+        return items
+
+    def own(x: dict) -> bool:
+        found = {_university_of(a, unis) for a in x.get("applicants") or [] if words <= set(_norm(a).split())}
+        return not found or mine in found or None in found
+    return [x for x in items if own(x)]
+
+
 # ------------------------------------------------------------------ açıklama (isteğe bağlı, tek patent)
 async def description(numbers: list[str]) -> dict:
     """Patent ailesinin açıklama metni: EP/WO yayınından (OPS tam metin). TR yayınlarında tam metin yoktur.

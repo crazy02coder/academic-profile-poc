@@ -658,6 +658,21 @@ async def _yok_publications(client, guid: str, profile_url: str, emit, fast: boo
     return out
 
 
+async def _yok_service(client, guid: str) -> list[dict]:
+    """Editorial and peer-review records. YÖK keeps them in the publication list under their own main types; they are not
+    publications, so they become a profile section. Any failed request fails the whole section: a partial list must not
+    replace a saved one."""
+    if not _YOK_TYPES_CACHE["rows"] or time.time() - _YOK_TYPES_CACHE["at"] > 24 * 3600:
+        _YOK_TYPES_CACHE.update(rows=await _yok_rows(client, "/yayin/ana/tur/list"), at=time.time())
+    wanted = [(t["value"], "Editörlük" if "editor" in fold(t.get("label") or "") else "Hakemlik") for t in _YOK_TYPES_CACHE["rows"]
+              if re.search(r"editor|hakemli[kg]", fold(t.get("label") or ""))]
+    if not wanted:
+        raise ValueError("no editorial or review type in the YÖK type list")
+    lists = await asyncio.gather(*[_yok_rows(client, "/yayin/list", authorGuidId=guid, yayinAnaTurId=v, page=1, length=1000)
+                                   for v, _kind in wanted])
+    return [{**r, "_kind": kind} for (_v, kind), rows in zip(wanted, lists) for r in rows]
+
+
 async def yok_profile_api(name: str, institution: str, link: str, emit, sections: set[str] | None = None,
                           publications: bool = True, fast: bool = False) -> dict:
     """YÖK Akademik'in herkese açık JSON API'si: kimlik, görev/öğrenim, bölümler, birlikte çalışılanlar ve yayınlar.
@@ -698,6 +713,9 @@ async def yok_profile_api(name: str, institution: str, link: str, emit, sections
         if want("industry"):
             jobs["collaborators"] = (f"/akademisyen/birlikte/calisanlar/{guid}", {})
         tasks = [_yok_rows(client, path, **params) for path, params in jobs.values()]
+        if want("career"):
+            jobs["service"] = None  # read by its own function, in the same order as the tasks
+            tasks.append(_yok_service(client, guid))
         if publications:
             tasks.append(_yok_publications(client, guid, url, emit, fast))
         got = await asyncio.gather(*tasks, return_exceptions=True)
@@ -723,6 +741,16 @@ async def yok_profile_api(name: str, institution: str, link: str, emit, sections
     if "experience" in data:
         sec["experience"] = [_tl(r.get("baslangicTarihi"), r.get("bitisTarihi"), r.get("gorevAdi"), r.get("kurulusAdi") or r.get("kurumAdi"),
                                  r.get("isyeriTuruAdi"), r.get("isTanimi")) for r in data["experience"]]
+    if "service" in data:
+        rows = []
+        for r in sorted(data["service"], key=lambda r: str(r.get("yil") or ""), reverse=True):
+            title, venue = clean(r.get("yayinAdi") or ""), clean(r.get("yayinYeri") or "")
+            subtype = _cap(r.get("yayinTuruAdi"))
+            rows.append({"labels": _labels(r["_kind"], subtype if fold(subtype) != fold(r["_kind"]) else "",
+                                           "Uluslararası" if str(r.get("kapsam")) == "1" else ""),
+                         "title": title or venue, "detail": venue if title and fold(venue) != fold(title) else "",
+                         "extra": clean(str(r.get("yil") or ""))})
+        sec["service"] = [x for x in rows if x["title"]]
     if "projects" in data:
         sec["projects"] = [{"labels": _labels(r.get("projeTuruAd"), r.get("projeDurumuAd")), "title": clean(r.get("projeAdi") or ""),
                             "detail": _join(f"{r.get('butcesi')} {r.get('paraBirimi')}" if str(r.get("butcesi") or "0") != "0" else "",

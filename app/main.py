@@ -29,7 +29,7 @@ import os
 from urllib.parse import unquote, urlparse, urlsplit
 
 from .config import ROOT, RUNS_DIR, chromium_executable, redact
-from .text import detect_title, fold, word_match
+from .text import detect_title, fold, word_match, name_score
 from .dedup import resolve
 from .discover import Profile, llm_enrich, locate, registrable
 from . import ai_settings
@@ -458,6 +458,19 @@ async def pipeline(job: dict, data: JobIn):
     finally:
         job["done"] = True
         _emit(job, {"type": "end"})
+
+
+@app.get("/sw.js", include_in_schema=False)
+async def no_service_worker():
+    """This app has no service worker. Another project opened earlier on the same address may have left one that keeps
+    serving its own old files; the browser asks for this file, and the answer removes that leftover."""
+    script = """self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil((async () => {
+  for (const key of await caches.keys()) await caches.delete(key);
+  await self.registration.unregister();
+  for (const c of await self.clients.matchAll({ type: "window" })) c.navigate(c.url);
+})()));"""
+    return Response(script, media_type="text/javascript", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/")
@@ -1658,6 +1671,16 @@ async def yok_stats(jid: str, refresh: bool = False):
     return data or {"wos_yearly": [], "types": [], "totals": {}}
 
 
+@app.get("/api/jobs/{jid}/rank")
+async def person_rank(jid: str, refresh: bool = False):
+    """Approximate rank of the academic among researchers in Turkey with the same field and topics (OpenAlex)."""
+    from . import rankings
+    result = _result_for(jid)
+    if not result:
+        raise HTTPException(404)
+    return await rankings.person_rank(result.get("profile") or {}, _llm, refresh)
+
+
 @app.get("/api/jobs/{jid}/yok-record")
 async def yok_record(jid: str, kind: str = Query(pattern="^(project|patent)$"), title: str = Query(min_length=2, max_length=600)):
     """Profildeki bir YÖK projesinin / patentinin ayrıntısı (konu, tam ekip; buluş özeti). Kayda tıklanınca istenir."""
@@ -2301,6 +2324,22 @@ async def teknofest_search(uni: str = Query(default="", max_length=160), person:
         raise HTTPException(502, f"teknofest.org'a ulaşılamadı ({type(exc).__name__}).") from None
 
 
+class JournalIn(BaseModel):
+    title: str = Field(min_length=3, max_length=500)
+    abstract: str = Field(default="", max_length=8000)
+    keywords: list[str] = Field(default_factory=list, max_length=30)
+    doi: str = Field(default="", max_length=200)
+    venue: str = Field(default="", max_length=300)
+    refresh: bool = False
+
+
+@app.post("/api/journal-suggestions")
+async def journal_suggestions(body: JournalIn):
+    """Journals that published the most similar work in recent years, with SJR quartile and open access details."""
+    from . import journals
+    return await journals.suggest(body.title, body.abstract, body.keywords, body.doi, body.venue, _llm, body.refresh)
+
+
 class ThesisIdeaIn(BaseModel):
     title: str = Field(min_length=3, max_length=500)
     abstract: str = Field(default="", max_length=8000)
@@ -2722,6 +2761,34 @@ async def university_projects(uid: str, refresh: bool = False):
     return await firms.university_cordis(uid, uni["name"], refresh)
 
 
+async def _uni_or_404(uid: str) -> dict:
+    uni = await yokdir._university(uid) if re.fullmatch(r"[a-z0-9-]{1,120}", uid) else None
+    if not uni:
+        raise HTTPException(404, "Üniversite bulunamadı.")
+    return uni
+
+
+@app.get("/api/universities/{uid}/urap")
+async def university_urap(uid: str, refresh: bool = False):
+    """URAP Türkiye rank of the university; Refresh looks for a newer edition on the URAP page."""
+    from . import rankings
+    return await rankings.urap((await _uni_or_404(uid))["name"], refresh)
+
+
+@app.get("/api/universities/{uid}/quality")
+async def university_quality(uid: str, refresh: bool = False):
+    """YÖKAK indicators for the whole university from OpenAlex; never sends a request to YÖK."""
+    from . import uni_quality
+    return await uni_quality.indicators(await _uni_or_404(uid), refresh)
+
+
+@app.get("/api/universities/{uid}/appointment")
+async def university_appointment(uid: str, refresh: bool = False):
+    """Appointment and promotion criteria from the university's own document."""
+    from . import appointment
+    return await appointment.criteria(uid, (await _uni_or_404(uid))["name"], _llm, refresh)
+
+
 @app.get("/api/universities/{uid}/patents")
 async def university_patents(uid: str, refresh: bool = False):
     """Üniversitenin başvuru sahibi olduğu patentler (EPO Open Patent Services); Yenile'ye kadar saklanır."""
@@ -2736,7 +2803,8 @@ async def university_patents(uid: str, refresh: bool = False):
         try:
             saved = json.loads(path.read_text())
             if saved.get("pv") == patents.VERSION and "items" in saved:
-                return {"enabled": True, "items": saved["items"], "total": saved["total"], "error": "", "checked_at": saved.get("ts")}
+                owner = (await yokdir._university(uid) or {}).get("name") or ""
+                return {"enabled": True, "items": await patents.only_own(saved["items"], owner), "total": saved["total"], "error": "", "checked_at": saved.get("ts")}
         except (OSError, ValueError):
             pass
     uni = await yokdir._university(uid)
@@ -2752,7 +2820,7 @@ async def university_patents(uid: str, refresh: bool = False):
     stamp = time.time()
     path.write_text(json.dumps({"ts": stamp, "pv": patents.VERSION, **d}, ensure_ascii=False))
     shared_cache.wrote(path)
-    return {"enabled": True, **d, "error": "", "checked_at": stamp}
+    return {"enabled": True, **d, "items": await patents.only_own(d["items"], uni["name"]), "error": "", "checked_at": stamp}
 
 
 @app.get("/api/universities/{uid}/faculty")
@@ -2781,6 +2849,50 @@ async def university_faculty(uid: str, name: str = "", metrics: bool = True, ref
                     "domain": "", "checked_at": time.time()}
     # Öğrenci dizini için bütün kayıtlı profillerin yayın/atıf metriklerini okumaya gerek yok.
     return {**d, "people": _staff_metrics(d["people"], d["university"]) if metrics else d["people"]}
+
+
+@app.get("/api/compare/{kind}/{oid}")
+async def compare_part(kind: str, oid: str, part: str = Query(max_length=20)):
+    """Karşılaştır sayfası: bir üniversite, akademisyen ya da firmanın tek bölüm rakamları. Bilinmeyen değer 0 değil, boş döner."""
+    from . import compare
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", oid):
+        raise HTTPException(422, "Geçersiz istek.")
+    if kind == "uni":
+        name = await compare.uni_name(oid)
+        if not name:
+            raise HTTPException(404, "Üniversite bulunamadı.")
+
+        async def outlook() -> dict:
+            try:
+                return await career_outlook()
+            except HTTPException:
+                return {}
+        run = {"genel": lambda: compare.uni_general(oid), "proje": lambda: compare.uni_projects(oid, name),
+               "teknofest": lambda: compare.uni_teknofest(name)}.get(part)
+        if part == "patent":
+            return compare._patents(await university_patents(oid))
+        if part == "atlas":
+            return await compare.uni_atlas(oid, name, await outlook())
+        if part == "is":
+            return compare.uni_career(name, await outlook())
+    elif kind == "firma":
+        run = {"genel": lambda: compare.firm_identity(oid), "akademi": lambda: compare.firm_academics(oid), "patent": lambda: compare.firm_patents(oid),
+               "proje": lambda: compare.firm_projects(oid), "teydeb": lambda: compare.firm_teydeb(oid)}.get(part)
+    elif kind == "kisi":
+        if part == "genel":
+            found = await asyncio.to_thread(compare.person_record, oid)
+            if not found:
+                raise HTTPException(404, "Profil kaydı bulunamadı.")
+            return found
+        run = {"puan": lambda: compare.person_score(oid)}.get(part)
+    else:
+        run = None
+    if not run:
+        raise HTTPException(422, "Geçersiz istek.")
+    try:
+        return await run()
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"Kaynağa ulaşılamadı ({type(exc).__name__}).") from None
 
 
 @app.get("/api/universities/{uid}/atlas")
@@ -2931,7 +3043,7 @@ async def university_department_staff(uid: str, faculty: str = Query(default="",
     # Son yedek: OpenAlex'te bu üniversitede bölümün konusunda yayın yapanlar (Danışman bul ile aynı arama; yaklaşık).
     try:
         topic = (student_view.ALIASES.get(fold(department)) or [department])[0]
-        found = await asyncio.wait_for(advisors.find(topic, uid, english=topic), 30)
+        found = await asyncio.wait_for(advisors.find(topic, uid, english=topic, from_staff=False), 30)
     except Exception:
         found = {"items": []}
     people = [{"name": x["name"], "title": x.get("title") or "", "photo": "", "url": f"https://openalex.org/{x['openalex']}",
@@ -3159,12 +3271,22 @@ async def unit_papers_status(job_id: str):
 
 
 @app.get("/api/people/search")
-async def people_search(q: str = ""):
-    """YÖK'te ad araması: aynı adlı kişiler seçim için. Tarayıcı açmaz, ~1-2 sn."""
+async def people_search(q: str = "", uni: str = Query("", max_length=200)):
+    """YÖK'te ad araması: aynı adlı kişiler seçim için. Tarayıcı açmaz, ~1-2 sn.
+    `uni` (üniversite adı): önce kayıtlı kadrolara bakılır; bulunanlar o üniversitedekilerle sınırlanır ("in_uni")."""
     if len(fold(q)) < 3:
         raise HTTPException(422, "En az 3 harf yazın.")
+
+    def here(rows):
+        return [p for p in rows if name_score(q, p["name"]) >= .85 and advisors._same_university(p.get("university") or "", uni)]
+    if uni:
+        saved = here(await advisors._known())
+        if saved:
+            return {"items": saved[:20], "source": "yok", "in_uni": True}
     try:
-        return {"items": await yokdir.search_people(q[:120]), "source": "yok"}
+        found = await yokdir.search_people(q[:120])
+        close = here(found) if uni else []
+        return {"items": close or found, "source": "yok", "in_uni": bool(close)}
     except httpx.HTTPError as exc:
         reason = type(exc).__name__
     # YÖK'e ulaşılamadı: arama durmaz, OpenAlex yazar araması (Türkiye'deki kurumlar önce).

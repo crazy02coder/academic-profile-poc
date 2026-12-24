@@ -295,19 +295,19 @@ def _firms(openalex_name: str) -> list[dict]:
 
 
 # ------------------------------------------------------------------ künye
-async def facts(uid: str, refresh: bool = False) -> dict | None:
+async def facts(uid: str, refresh: bool = False, scan_staff: bool = True) -> dict | None:
     key = f"facts-{uid}"
     if refresh and await asyncio.to_thread(shared_cache.recent, yokdir._cache(key)):
         refresh = False  # another computer refreshed it recently: its copy was taken from git
     cached = None if refresh else yokdir._load(key, TTL)
     if cached and cached.get("v") == VERSION:
         cached["firms"] = _firms((cached.get("research") or {}).get("name", ""))
-        return _with_staff(cached)
+        return _with_staff(cached, scan_staff)
     lock = _LOCKS.setdefault(uid, asyncio.Lock())
     async with lock:
         cached = None if refresh else yokdir._load(key, TTL)
         if cached and cached.get("v") == VERSION:
-            return _with_staff(cached)
+            return _with_staff(cached, scan_staff)
         uni = await yokdir._university(uid)
         if not uni:
             return None
@@ -376,7 +376,7 @@ async def facts(uid: str, refresh: bool = False) -> dict | None:
         if not out["errors"]:
             yokdir._save(key, out)
     out["firms"] = _firms(out["research"].get("name", ""))
-    return _with_staff(out)
+    return _with_staff(out, scan_staff)
 
 
 async def _department_count(uni: dict) -> tuple[int, str]:
@@ -400,7 +400,7 @@ async def _department_count(uni: dict) -> tuple[int, str]:
     return 0, ""
 
 
-def _with_staff(out: dict) -> dict:
+def _with_staff(out: dict, scan_staff: bool = True) -> dict:
     # Öğrenci sayıları: YÖK İstatistik kaydı varsa (ağsız) künyedeki Vikipedi sayılarının yerine geçer — günceldir ve
     # düzeylere göre kırılım içerir.
     try:
@@ -422,7 +422,7 @@ def _with_staff(out: dict) -> dict:
     out["academics"] = staff
     if staff:
         out["sources"]["academics"] = "YÖK Akademik"
-    elif out["id"] not in _STAFF_TASKS:
+    elif scan_staff and out["id"] not in _STAFF_TASKS:
         task = asyncio.ensure_future(staff_counts(out["id"]))
         task.add_done_callback(lambda t: t.exception())  # hata önyüzde ayrı istekle görünür
     return out

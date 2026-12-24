@@ -4433,3 +4433,12 @@ button.out-tr { animation: outRise .45s cubic-bezier(.2, .8, .2, 1) both; animat
 .staff-person.compact .p-main { flex: 1 1 0; }
 .staff-person.compact .p-act { flex: none; margin-left: 0; }
 .staff-person.compact .p-act .btn { white-space: nowrap; }
+
+/* University overview: ranking bars and the folding criteria / indicator tables */
+.score-bar { display: block; width: 100%; min-width: 80px; max-width: 220px; height: 8px; margin-top: 6px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.score-bar i { display: block; height: 100%; border-radius: 4px; background: var(--brand); }
+.crit { border-top: 1px solid var(--line); padding: 10px 0; }
+.crit summary { cursor: pointer; padding: 4px 0; }
+.crit ul { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 10px; }
+.crit li small { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+.crit .tbl-wrap { margin-top: 8px; }

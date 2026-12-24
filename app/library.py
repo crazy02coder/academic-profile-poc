@@ -194,8 +194,9 @@ async def _semantic(client, q: str, n: int) -> list[dict]:
     return out
 
 
-async def _translate(q: str, llm) -> str:
-    if llm is None or not llm.available or q.isascii():
+async def _translate(q: str, llm, any_text: bool = False) -> str:
+    """`any_text`: also translate plain ASCII text ("makine arizasi"); English input comes back unchanged and gives ""."""
+    if llm is None or not llm.available or (q.isascii() and not any_text):
         return ""
     data = await llm.json(
         f"Akademik literatür araması için şu Türkçe konuyu kısa bir İngilizce arama ifadesine çevir: {q}",

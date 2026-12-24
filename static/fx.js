@@ -35,7 +35,7 @@
     [".uni-grid", "deep"], [".timeline", "side"], [".co-list", "rise"], [".proj-list", "rise"], [".place-list", "rise"], [".campus-btns", "rise"],
     [".kpis", "rise"], [".t-score-grid, .sc-grid, .t-cards", "rise"], [".student-term-courses", "drop"], [".section-list", "drop"], [".pat-list", "rise"],
     [".collabs", "rise"], [".home-tiles, .tile-row", "deep"], [".settings-pane.on", "rise"], [".aday-list", "drop"], [".lp-grid", "rise"],
-    ["#unitStaff, .staff-list, .people-list", "rise"], ["tbody", "drop"], [".col-body", "side"],
+    ["#unitStaff, .staff-list, .people-list", "rise"], ["table:not(.cmp-table) > tbody", "drop"], [".col-body", "side"],
   ];
   const FROM = {
     deep: { opacity: 0, transform: "translateY(10px)" },

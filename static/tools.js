@@ -107,7 +107,7 @@ async function viewAdvisor(params) {
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Danışman bul" }]);
   let own = ""; try { own = localStorage.getItem("own-uni") || ""; } catch { /* tercih */ }
   const q = params.get("q") || "", mode = params.get("mode") === "2209" ? "2209" : "tez", uni = params.has("uni") ? params.get("uni") : (mode === "2209" ? own : "");
-  setView(`<div class="section-head"><div><h1>Danışman bul</h1><p>Konunu ya da proje fikrini yaz; o alanda son 5 yılda yayın yapan, tez yönetmiş ve hâlâ aktif akademisyenleri sıralayalım.</p></div>
+  setView(`<div class="section-head"><div><h1>Danışman bul</h1><p>Konunu ya da proje fikrini yaz; uygun akademisyenleri sıralayalım. Okul seçersen o okulun kadrosuna bakılır.</p></div>
       <div class="t-seg" role="tablist"><button type="button" data-mode="tez" aria-selected="${mode === "tez"}">Tez danışmanı</button><button type="button" data-mode="2209" aria-selected="${mode === "2209"}">TÜBİTAK 2209-A</button></div></div>
     <form id="aForm" class="card t-form"><textarea id="aQ" rows="3" maxlength="400" placeholder="${mode === "2209" ? "Proje fikrini yaz: ör. tarım arazilerinde drone görüntüsünden hastalık tespiti" : "Tez konunu yaz: ör. deprem sonrası hasar tespiti için derin öğrenme"}">${esc(q)}</textarea>
       <div class="t-form-row"><div class="t-uni">${icon("building")}<select id="aUni" class="select" aria-label="Üniversite"><option value="">${mode === "2209" ? "Kendi üniversiteni seç" : "Tüm üniversiteler"}</option></select></div>
@@ -132,7 +132,7 @@ async function viewAdvisor(params) {
   }).catch(() => {});
   const box = $("#aResults");
   if (q.length < 3) {
-    box.innerHTML = `<div class="t-steps">${[["search", "Konunu yaz", "Türkçe yazabilirsin; İngilizce karşılığıyla birlikte aranır."], ["users", "Adaylar sıralanır", "Son 5 yıldaki konu yayınları, atıflar ve güncellik birlikte puanlanır."], ["cap", "YÖK bilgisi eklenir", "Daha önce bakılanlar hemen görünür; diğerleri için karttaki düğmeyle YÖK’ten istenir."]].map(([ic, t, d], i) => `<div class="card t-step"><span>${i + 1}</span>${icon(ic)}<b>${t}</b><small>${d}</small></div>`).join("")}</div>`;
+    box.innerHTML = `<div class="t-steps">${[["search", "Konunu yaz", "Türkçe yazabilirsin; İngilizce karşılığıyla birlikte aranır."], ["users", "Adaylar sıralanır", "Okul seçiliyse kadrosunun uzmanlık alanları ve bütün yayınları, değilse son 5 yılın konu yayınları puanlanır."], ["cap", "YÖK bilgisi eklenir", "Daha önce bakılanlar hemen görünür; diğerleri için karttaki düğmeyle YÖK’ten istenir."]].map(([ic, t, d], i) => `<div class="card t-step"><span>${i + 1}</span>${icon(ic)}<b>${t}</b><small>${d}</small></div>`).join("")}</div>`;
     hydrateIcons(box); return;
   }
   box.innerHTML = `<div class="loading-line" role="status"><span class="spinner"></span>Konuya uygun danışmanlar aranıyor…</div>${skeleton(4)}`;
@@ -141,23 +141,29 @@ async function viewAdvisor(params) {
   catch (e) { if (location.hash === hash) { box.innerHTML = `<div class="notice err"><div>${esc(e.message)}</div></div>`; } return; }
   if (location.hash !== hash) return;
   const items = r.items || [];
-  box.innerHTML = `<div class="src-status"><span class="chip teal">${fmtNum(r.works)} yayın tarandı</span>${r.english ? `<span class="chip blue">EN: ${esc(r.english)}</span>` : ""}${r.university ? `<span class="chip">${esc(r.university)}</span>` : ""}<span class="chip">son ${r.years || 5} yıl</span><span class="faint" data-yok-note></span></div>`
+  box.innerHTML = `<div class="src-status"><span class="chip teal">${fmtNum(r.works)} yayın tarandı</span>${r.english ? `<span class="chip blue">EN: ${esc(r.english)}</span>` : ""}${r.university ? `<span class="chip">${esc(r.university)}</span>` : ""}${r.staff ? `<span class="chip">Kadrodan ${fmtNum(r.staff)} öğretim üyesine bakıldı</span>` : ""}<span class="chip">${r.years ? `son ${r.years} yıl` : "bütün yıllar"}</span><span class="faint" data-yok-note></span></div>${r.note ? `<div class="notice warn">${icon("info")}<div>${esc(r.note)}</div></div>` : ""}`
     + (items.length ? `<div class="t-advisors">${items.map((a, i) => `<article class="card t-adv" ${yokAttrs(a)}>
         <div class="t-adv-rank">${i + 1}</div>${avatar(a.name, a.job_id ? `/api/jobs/${encodeURIComponent(a.job_id)}/photo?v=2` : "")}
         <div class="t-adv-main"><div class="t-adv-head"><div>${yokTitle(a)}<h3>${esc(a.name)}</h3>
               <p class="t-adv-unit">${esc([a.institution, a.department].filter(Boolean).join(" · "))}</p></div>
             <div class="t-match"><b>%${a.match}</b><span>uyum</span>${tBar(a.match, 100)}</div></div>
-          <div class="chips t-adv-chips">${a.active ? `<span class="chip teal">Aktif · son yayın ${a.last_year}</span>` : `<span class="chip gold">Son yayın ${a.last_year}</span>`}
-            <span class="chip">${fmtNum(a.works)} konu yayını</span><span class="chip">${fmtNum(a.citations)} atıf</span>
+          <div class="chips t-adv-chips">${a.works ? `${a.active ? `<span class="chip teal">Aktif · son konu yayını ${a.last_year}</span>` : `<span class="chip gold">Son konu yayını ${a.last_year}</span>`}
+            <span class="chip">${fmtNum(a.works)} konu yayını</span><span class="chip">${fmtNum(a.citations)} atıf</span>` : `<span class="chip gold">Bu konuda yayını bulunmadı</span>`}
+            ${(a.expertise || []).slice(0, 3).map((x) => `<span class="chip blue">Uzmanlık: ${esc(x)}</span>`).join("")}
             ${thesisChip(a)}
             ${mode === "2209" && a.eligible ? `<span class="chip teal">2209-A danışmanı olabilir</span>` : ""}</div>
           ${a.samples?.length ? `<ul class="t-adv-works">${a.samples.map((w) => `<li>${w.doi ? `<a href="https://doi.org/${esc(w.doi)}" target="_blank" rel="noopener">${esc(w.title)}</a>` : esc(w.title)}<small>${w.year}${w.citations ? ` · ${fmtNum(w.citations)} atıf` : ""}</small></li>`).join("")}</ul>` : ""}
           <p class="t-adv-thesis" ${a.thesis_titles?.length ? "" : "hidden"}>${a.thesis_titles?.length ? `<b>Yönettiği son tezler:</b> ${a.thesis_titles.map(esc).join(" · ")}` : ""}</p>
-          <div class="t-adv-actions"><a class="btn sm primary" href="${a.chat_id ? `#/profil/${encodeURIComponent(a.chat_id)}` : `#/akademisyenler?q=${encodeURIComponent(a.name)}`}">${icon("user")}${a.chat_id ? "Profili aç" : "Profili incele"}</a>
+          <div class="t-adv-actions">${a.chat_id ? `<a class="btn sm primary" href="#/profil/${encodeURIComponent(a.chat_id)}">${icon("user")}Profili aç</a>` : `<button class="btn sm primary" type="button" data-adv-open="${i}">${icon("user")}Profili incele</button>`}
             ${yokButtons(a)}
             ${a.orcid ? `<a class="btn sm ghost" href="https://orcid.org/${esc(a.orcid)}" target="_blank" rel="noopener">ORCID</a>` : ""}</div></div></article>`).join("")}</div>`
       : `<div class="card">${emptyState("users", "Aday bulunamadı", esc(r.message || "Konuyu daha genel yaz ya da üniversite filtresini kaldır."))}</div>`);
   hydrateIcons(box);
+  $$("[data-adv-open]", box).forEach((b) => b.onclick = () => {
+    const a = items[+b.dataset.advOpen];
+    if (a.yok_url) startFromYok({ name: a.name, url: a.yok_url, university: a.institution, faculty: a.faculty, department: a.department, source: "yok" });
+    else openAcademic(a.name, a.institution, b);
+  });
   const list = $(".t-advisors", box);
   if (list) tPager(list, 10, () => enrichYok(box));
 }

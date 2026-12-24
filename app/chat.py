@@ -91,7 +91,7 @@ class Knowledge:
         sec = yok.get("sections") or {}
         out = [f"YÖK GÖREV GEÇMİŞİ: {timeline(yok.get('career') or [])}",
                f"YÖK ÖĞRENİM: {timeline(yok.get('education') or [])}"]
-        for key, label in (("admin", "İDARİ GÖREVLER"), ("courses", "VERDİĞİ DERSLER"), ("theses", "YÖNETTİĞİ TEZLER"),
+        for key, label in (("admin", "İDARİ GÖREVLER"), ("service", "EDİTÖRLÜK VE HAKEMLİK"), ("courses", "VERDİĞİ DERSLER"), ("theses", "YÖNETTİĞİ TEZLER"),
                            ("projects", "PROJELER"), ("awards", "ÖDÜLLER"), ("patents", "PATENTLER"),
                            ("memberships", "ÜYELİKLER"), ("experience", "ÜNİVERSİTE DIŞI DENEYİM"), ("art", "SANATSAL")):
             if sec.get(key):

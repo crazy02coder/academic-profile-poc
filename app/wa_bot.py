@@ -40,6 +40,7 @@ _WORDS = {"pubs": "yayin yayinlar yayinlari makale makaleler makaleleri bildiri 
           "awards": "odul oduller odulleri tesvik",
           "memberships": "uyelik uyelikler uyelikleri dernek",
           "admin": "gorev gorevler gorevleri idari",
+          "service": "editorluk editorlukler editorlukleri editor hakemlik hakemlikler hakemlikleri hakem",
           "experience": "deneyim deneyimler deneyimi tecrube",
           "art": "sanat sanatsal",
           "education": "egitim ogrenim mezuniyet okul",
@@ -47,7 +48,7 @@ _WORDS = {"pubs": "yayin yayinlar yayinlari makale makaleler makaleleri bildiri 
 ASKS = {w: kind for kind, words in _WORDS.items() for w in words.split()}
 LABELS = {"career": "Akademik geçmiş", "courses": "Dersler", "theses": "Yönettiği tezler", "projects": "Projeler",
           "collab": "İş birlikleri", "patents": "Patentler", "extra": "Ekstra bilgi", "awards": "Ödüller",
-          "memberships": "Üyelikler", "admin": "İdari görevler", "experience": "Deneyim", "art": "Sanatsal faaliyetler",
+          "memberships": "Üyelikler", "admin": "İdari görevler", "service": "Editörlük ve hakemlik", "experience": "Deneyim", "art": "Sanatsal faaliyetler",
           "education": "Eğitim"}
 TABS = "yayınlar, akademik geçmiş, dersler, tezler, projeler, iş birlikleri, patentler, ekstra bilgi"
 HELP = ("Her mesaja @akademikIz ile başla.\n\n"
@@ -331,7 +332,7 @@ def _section(result: dict, kind: str) -> list[str]:
     yok = (result.get("profile") or {}).get("yok") or {}
     if kind == "career":
         return _titled("Kariyer", _part(result, "career")) + _titled("Eğitim", _part(result, "education")) + \
-            _titled("İdari görevler", _part(result, "admin")) + _titled("Deneyim", _part(result, "experience"))
+            _titled("İdari görevler", _part(result, "admin")) + _titled("Editörlük ve hakemlik", _part(result, "service")) + _titled("Deneyim", _part(result, "experience"))
     if kind == "projects":
         rows = _part(result, "projects")
         for x in yok.get("tr_projects") or []:

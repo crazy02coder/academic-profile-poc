@@ -12,6 +12,7 @@ ortam değişkeni ya da `gh auth token`; yoksa kayıt yalnız yerelde kalır. Ki
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -246,6 +247,33 @@ def wrote(path) -> None:
             _WORKER = threading.Thread(target=_run, name="shared-push", daemon=True)
             _WORKER.start()
     _WAKE.set()
+
+
+async def read_record(path, refresh: bool = False) -> dict | None:
+    """Saved {"ts", "data"} record as its data with "checked_at", or None when the caller has to ask the source.
+    Normal view: local, then git. Refresh: only a git copy newer than the local one and within RECENT_DAYS."""
+    path = Path(path)
+    if refresh and not await asyncio.to_thread(recent, path):
+        return None
+    if not await asyncio.to_thread(local, path):
+        return None
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        return {**saved["data"], "checked_at": saved["ts"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def save_record(path, data: dict) -> dict:
+    """Writes what came from the source to the local folder and queues it for git."""
+    path = Path(path)
+    data, stamp = {k: v for k, v in data.items() if k != "checked_at"}, time.time()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps({"ts": stamp, "data": data}, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+    wrote(path)
+    return {**data, "checked_at": stamp}
 
 
 def _token() -> str | None:
