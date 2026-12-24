@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Query
 from . import academic_score, advisors, history, library, performance, quartiles, yok_rate, yokdir
 from .text import fold, STOP
 from .llm import LLM
+from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/api/tools")
 
@@ -176,6 +177,15 @@ async def _openalex_coauthors(names: list[str]) -> tuple[set[str], list[str]]:
     return ids, sorted(p for p in people if p)
 
 
+def _coauthor_names(result: dict) -> list[str]:
+    """Folded names of everybody who shares a publication or a YÖK collaboration with the academic, sorted."""
+    prof = result.get("profile") or {}
+    names = {fold(c.get("name") or "") for c in (prof.get("yok") or {}).get("collaborators") or []}
+    for p in result.get("publications") or []:
+        names.update(fold(str(a)) for a in (p.get("authors") or [])[:12])
+    return sorted(names - {"", fold(prof.get("name") or "")})
+
+
 @router.get("/jury")
 async def jury(job_id: str = Query(..., max_length=64), topic: str = Query(..., min_length=5, max_length=400)):
     """Tez jürisi önerisi: tez konusunda yayın yapan öğretim üyeleri; danışmanın kendi üniversitesinden ve dışından ayrı listelenir."""
@@ -187,11 +197,8 @@ async def jury(job_id: str = Query(..., max_length=64), topic: str = Query(..., 
     prof = result.get("profile") or {}
     name, institution = prof.get("name") or "", prof.get("institution") or ""
     advisor = {"name": name, "links": prof.get("links") or {}, "orcid": prof.get("orcid") or ""}
-    coauthors = {fold(c.get("name") or "") for c in (prof.get("yok") or {}).get("collaborators") or []}
-    for p in result.get("publications") or []:
-        coauthors.update(fold(str(a)) for a in (p.get("authors") or [])[:12])
-    coauthors.discard(""); coauthors.discard(fold(name))
-    coauthor_list = sorted(coauthors)  # sıralı ve sınırsız: sonuç her çalışmada aynı
+    coauthor_list = _coauthor_names(result)
+    coauthors = set(coauthor_list)
     try:
         uni = next((u for u in await yokdir.university_list() if fold(u["name"]) == fold(institution)), None)
     except httpx.HTTPError:
@@ -239,3 +246,119 @@ async def reviewers(q: str = Query(..., min_length=10, max_length=400), exclude:
     items.sort(key=lambda a: (a["coauthor"], a["same_institution"]))  # çıkar çatışması olası adaylar sona
     return {"items": items[:20], "english": found.get("english", ""), "works": found.get("works", 0), "excluded": names,
             "coauthors_checked": bool(co_ids)}
+
+
+# ------------------------------------------------------------------ ortak bul (hiç ortak yayını olmayanlar) ve ekip
+async def _result_or_404(job_id: str) -> dict:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,64}", job_id):
+        raise HTTPException(404)
+    result = await asyncio.to_thread(history.load_result, job_id)
+    if not result:
+        raise HTTPException(404, "Profil kaydı bulunamadı.")
+    return result
+
+
+async def _coauthor_ids(profile: dict) -> set[str] | None:
+    """OpenAlex ids of the academic and of the co-authors; None when the academic cannot be matched or asked."""
+    from . import rankings, reading
+    try:
+        async with reading._client() as client:
+            me = await rankings._author(client, profile.get("name") or "", profile.get("orcid") or "", profile.get("institution") or "")
+            if not me:
+                return None
+            own = me["id"].rsplit("/", 1)[-1]
+            rows = (await rankings.oa_get(client, "/works", filter=f"author.id:{own}", group_by="authorships.author.id")).get("group_by") or []
+    except (httpx.HTTPError, ValueError, KeyError):
+        return None
+    return {own.upper(), *(str(g["key"]).rsplit("/", 1)[-1].upper() for g in rows)}
+
+
+@router.get("/partners")
+async def partners(job_id: str = Query(..., max_length=64), q: str = Query(..., min_length=3, max_length=400), uni: str = Query("", max_length=80)):
+    """Academics who work on the topic and have no joint publication with the person."""
+    result = await _result_or_404(job_id)
+    prof = result.get("profile") or {}
+    english = ""
+    try:
+        english = await asyncio.wait_for(library._translate(q, await LLM().probe(), any_text=True), 25)
+    except Exception:  # noqa: BLE001 - without a translation the Turkish text is searched
+        pass
+    try:
+        found = await advisors.find(q, uni, "tez", english)
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"Kaynağa ulaşılamadı ({type(exc).__name__}).") from None
+    ids, names = await _coauthor_ids(prof), _coauthor_names(result)
+    me = {"name": prof.get("name") or "", "links": prof.get("links") or {}, "orcid": prof.get("orcid") or ""}
+    items, known = [], 0
+    for a in found.get("items") or []:
+        if _same(a, me):
+            continue
+        if str(a.get("openalex") or "").upper() in (ids or ()) or any(_same_name(a["name"], n) for n in names):
+            known += 1
+            continue
+        items.append(a | {"same_institution": advisors._same_university(a.get("institution") or "", (prof.get("institution") or "").split("/")[0])})
+    note = found.get("note") or ""
+    if ids is None:
+        note = (note + " Ortak yayın kontrolü yalnız profildeki yayınlardan yapıldı.").strip()
+    return {"items": items[:20], "known": known, "works": found.get("works", 0), "english": found.get("english", ""), "university": found.get("university", ""), "note": note}
+
+
+class TeamPerson(BaseModel):
+    department: str = Field(default="", max_length=200)
+    topics: list[str] = Field(default_factory=list, max_length=8)
+    works: list[str] = Field(default_factory=list, max_length=3)
+
+
+class TeamIn(BaseModel):
+    q: str = Field(min_length=3, max_length=400)
+    me: TeamPerson
+    people: list[TeamPerson] = Field(min_length=1, max_length=20)
+
+
+@router.post("/team")
+async def team(body: TeamIn):
+    """Up to four candidates whose expertise completes the academic's for a joint call. Sent to the model without names."""
+    line = lambda p: f"{p.department or 'birim bilinmiyor'}; konular: {', '.join(p.topics)[:300]}; yayınlar: {' | '.join(w[:140] for w in p.works)}"
+    schema = {"type": "object", "required": ["members"], "properties": {"members": {"type": "array", "items": {
+        "type": "object", "required": ["i", "role", "reason"], "properties": {"i": {"type": "integer"}, "role": {"type": "string"}, "reason": {"type": "string"}}}}}}
+    llm = await LLM().probe()
+    found = await llm.json(
+        f"Ortak proje konusu: {body.q}\nYürütücü: {line(body.me)}\n\nAdaylar:\n" + "\n".join(f"{i}. {line(p)}" for i, p in enumerate(body.people))
+        + "\n\nYürütücünün eksik kaldığı uzmanlıkları tamamlayan 2-4 aday seç; birbirinin aynısı olanları seçme. role: projedeki görevi (en çok 6 kelime). "
+          "reason: neden, yalnız yukarıdaki bilgiye dayanan tek kısa cümle. Türkçe yaz.", schema, timeout=40, fast=True) if llm.available else None
+    out, seen = [], set()
+    for m in (found or {}).get("members") or []:
+        i = m.get("i")
+        if isinstance(i, int) and 0 <= i < len(body.people) and i not in seen:
+            seen.add(i)
+            out.append({"i": i, "role": str(m.get("role") or "")[:80], "reason": str(m.get("reason") or "")[:300]})
+    if out:
+        return {"members": out[:4], "ai": True}
+    for i, p in enumerate(body.people):  # without a model: the best match of each different department
+        if len(out) < 3 and fold(p.department) not in seen:
+            seen.add(fold(p.department))
+            out.append({"i": i, "role": "", "reason": ""})
+    return {"members": out, "ai": False}
+
+
+# ------------------------------------------------------------------ kadro uygunluğu
+@router.get("/eligibility-universities")
+async def eligibility_universities():
+    """Universities whose appointment document is known."""
+    from . import appointment, compare
+    table = {k: 1 for k, v in appointment._catalog().items() if v["docs"]}
+    return {"items": [{"id": u["id"], "name": u["name"]} for u in await yokdir.university_list() if compare.uni_key(table, u["name"])]}
+
+
+@router.get("/eligibility/{job_id}")
+async def eligibility_check(job_id: str, uni: str = Query(..., pattern=r"^[a-z0-9-]{1,120}$"), title: str = Query("", max_length=8), refresh: bool = False):
+    """The profile against the appointment criteria of one university."""
+    from . import eligibility
+    result = await _result_or_404(job_id)
+    found = await yokdir._university(uni)
+    if not found:
+        raise HTTPException(404, "Üniversite bulunamadı.")
+
+    async def llm():
+        return await LLM().probe()
+    return await eligibility.check(result, uni, found["name"], title, llm, refresh)

@@ -13,10 +13,49 @@ function mountScore(host, jobId) {
   if (!host || !jobId || host.dataset.job === jobId) return;
   host.dataset.job = jobId;
   host.innerHTML = `<div class="t-score-head"><div><h3>Puan sistemi</h3><p class="muted">Bu profildeki yayınlar, dergi çeyrekleri, atıflar, projeler, yönetilen tezler ve derslerden hesaplanır.</p></div>
-      <div class="t-seg" role="tablist"><button type="button" data-tab-score="perf" aria-selected="true">Performans</button><button type="button" data-tab-score="doc" aria-selected="false">Doçentlik</button><button type="button" data-tab-score="tes" aria-selected="false">Akademik teşvik</button></div></div>
+      <div class="t-seg" role="tablist"><button type="button" data-tab-score="perf" aria-selected="true">Performans</button><button type="button" data-tab-score="doc" aria-selected="false">Doçentlik</button><button type="button" data-tab-score="tes" aria-selected="false">Akademik teşvik</button><button type="button" data-tab-score="elig" aria-selected="false">Kadro uygunluğu</button></div></div>
     <div class="t-body">${skeleton(4)}</div>`;
   const box = $(".t-body", host);
   let data, perf, tab = "perf";
+  const elig = { unis: null, uni: "", title: "", data: null, error: "", no: 0 };
+  const ELIG_GROUPS = [["miss", "Eksik", "no"], ["check", "Elle bakılacak", ""], ["ok", "Tamam", "ok"], ["skip", "Bölümünüz için geçerli değil", ""]];
+  const drawElig = () => {
+    const d = elig.data, c = d?.counts;
+    const row = (x) => `<li><div>${esc(x.text)}</div>${x.parts.map((p) => `<div class="t-elig-part ${p.status}"><span>${esc(p.label)}</span><b>${fmtNum(p.have)} / ${fmtNum(p.need)}${p.status === "miss" ? ` · ${fmtNum(p.need - p.have)} eksik` : ""}</b></div>${p.note ? `<small class="faint">${esc(p.note)}</small>` : ""}`).join("")}
+      ${x.note ? `<small class="faint">${esc(x.note)}</small>` : ""}${x.quote !== x.text ? `<small class="faint">Belgede: “${esc(x.quote)}”</small>` : ""}</li>`;
+    box.innerHTML = `<form class="card t-form" data-elig-form><div class="t-form-row"><div class="t-uni">${icon("building")}<select class="select" data-elig-uni aria-label="Üniversite"><option value="">Üniversite seçin</option>${(elig.unis || []).map((u) => `<option value="${esc(u.id)}" ${u.id === elig.uni ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select></div>
+        <select class="select" data-elig-title aria-label="Kadro"><option value="">Kadro: bir üst unvan</option>${CRITERIA_TITLES.map(([k, l]) => `<option value="${k}" ${k === elig.title ? "selected" : ""}>${l}</option>`).join("")}</select><span class="spacer"></span>
+        <button class="btn primary" type="submit">${icon("search")}Karşılaştır</button></div>
+        <p class="faint t-hint">Üniversitenin kendi atama belgesi bu profille karşılaştırılır. Şimdilik belgesi bulunan ${elig.unis?.length ? fmtNum(elig.unis.length) : ""} üniversite var.</p></form>`
+      + (elig.error ? `<div class="notice err"><div>${esc(elig.error)}</div></div>` : "")
+      + (elig.busy ? `<div class="loading-line" role="status"><span class="spinner"></span>Belge okunuyor ve profille karşılaştırılıyor…</div>${skeleton(3)}` : "")
+      + (d && !elig.busy ? (d.items.length ? `<section class="card t-hero ${c.miss ? "" : "ok"}"><div class="t-verdict"><span class="t-badge ${c.miss ? "no" : "ok"}">${c.miss ? T_CROSS : T_CHECK}${c.miss ? `${c.miss} koşul eksik` : "Sayılabilen koşullarda eksik yok"}</span>
+            <h2>${esc(d.university)}, ${esc(d.title_label)}</h2>
+            <p class="muted">${c.ok} koşul tamam, ${c.miss} eksik, ${c.check} koşula elle bakılacak.${d.place ? ` Birim: ${esc(d.place)}.` : ""}</p>
+            ${d.url ? `<a class="source-link" href="${esc(safeUrl(d.url))}" target="_blank" rel="noopener">${icon("external")}${esc(d.document || "Belge")}</a>` : ""}</div></section>
+          ${d.warning ? `<div class="notice warn">${icon("info")}<div>${esc(d.warning)}</div></div>` : ""}
+          ${ELIG_GROUPS.map(([k, l, cls]) => { const rows = d.items.filter((x) => x.status === k); return rows.length ? `<details class="card card-pad crit t-elig" ${k === "skip" ? "" : "open"}><summary><b>${l}</b> <span class="t-state ${cls}">${rows.length}</span></summary><ul>${rows.map(row).join("")}</ul></details>` : ""; }).join("")}
+          <div class="notice warn">${icon("info")}<div><b>Resmî değerlendirme değildir.</b> Sayılar profilde bulunan kayıtlardan gelir; profilde olmayan bir yayın eksik görünebilir. Koşullar belgeden yapay zekâ ile çıkarıldı, başvurudan önce belgeyi okuyun.${d.note ? ` ${esc(d.note)}` : ""}</div></div>`
+        : `<div class="card">${emptyState("info", "Karşılaştırılamadı", esc(d.error))}</div>`) : "");
+    hydrateIcons(box);
+    const form = $("[data-elig-form]", box);
+    $("[data-elig-uni]", form).onchange = (e) => { elig.uni = e.target.value; };
+    $("[data-elig-title]", form).onchange = (e) => { elig.title = e.target.value; };
+    form.onsubmit = (e) => { e.preventDefault(); if (elig.uni) checkElig(); else toast("Önce üniversite seçin."); };
+  };
+  async function checkElig() {
+    const no = ++elig.no;
+    Object.assign(elig, { busy: true, error: "", data: null }); drawElig();
+    try { const d = await api(`/api/tools/eligibility/${encodeURIComponent(jobId)}?uni=${encodeURIComponent(elig.uni)}&title=${elig.title}`); if (no !== elig.no) return; elig.data = d; }
+    catch (e) { if (no !== elig.no) return; elig.error = e.message; }
+    elig.busy = false;
+    if (tab === "elig" && box.isConnected) drawElig();
+  }
+  async function loadEligUnis() {
+    try { elig.unis = (await api("/api/tools/eligibility-universities")).items; elig.error = ""; }
+    catch (e) { elig.error = e.message; }
+    if (tab === "elig" && box.isConnected) drawElig();
+  }
   const rowsHtml = (rows) => rows.length ? `<div class="t-rows">${rows.slice(0, 40).map((r) => `<div class="t-row"><span class="t-pts">${tNum(r.points)}</span><span class="t-row-main"><b>${esc(r.title)}</b><small>${esc([r.cat_label, r.year || "", `${r.authors} yazar · pay ${String(r.share).replace(".", ",")}`, r.after_phd === false ? "doktora öncesi" : ""].filter(Boolean).join(" · "))}</small></span></div>`).join("")}${rows.length > 40 ? `<p class="faint">+${rows.length - 40} kayıt daha</p>` : ""}</div>` : "";
   const itemCard = (it, i) => `<button type="button" class="card t-item ${it.ok === false ? "miss" : ""}" data-item="${i}" ${it.rows?.length ? "" : "data-empty tabindex=\"-1\""}>
       <div class="t-item-top"><span class="t-item-name">${esc(it.label)}</span>${it.min != null ? `<span class="t-state ${it.ok ? "ok" : "no"}">${it.ok ? T_CHECK : T_CROSS}en az ${tNum(it.min)}</span>` : ""}</div>
@@ -55,6 +94,7 @@ function mountScore(host, jobId) {
     if (!box.isConnected) return;
     $$("[data-tab-score]", host).forEach((b) => b.setAttribute("aria-selected", b.dataset.tabScore === tab));
     if (tab === "perf") return drawPerf();
+    if (tab === "elig") return drawElig();
     if (!data) { box.innerHTML = skeleton(4); return; }
     if (tab === "doc") {
       const d = data.docentlik, miss = d.missing.length;
@@ -82,7 +122,7 @@ function mountScore(host, jobId) {
   };
   async function load(year) {
     try { data = await api(`/api/tools/score/${encodeURIComponent(jobId)}${year ? `?year=${year}` : ""}`); draw(); }
-    catch (e) { if (box.isConnected) { host.dataset.job = ""; box.innerHTML = `<div class="card">${emptyState("info", "Puan hesaplanamadı", esc(e.message))}</div>`; hydrateIcons(box); } }
+    catch (e) { if (box.isConnected && tab !== "elig" && tab !== "perf") { host.dataset.job = ""; box.innerHTML = `<div class="card">${emptyState("info", "Puan hesaplanamadı", esc(e.message))}</div>`; hydrateIcons(box); } }
   }
   let perfNo = 0;
   async function loadPerf(years = 5) {
@@ -92,7 +132,7 @@ function mountScore(host, jobId) {
     try { const d = await api(`/api/tools/performance/${encodeURIComponent(jobId)}?years=${years}`); if (no === perfNo) { perf = d; if (tab === "perf") draw(); } }
     catch (e) { if (no === perfNo && tab === "perf" && box.isConnected) { host.dataset.job = ""; box.innerHTML = `<div class="card">${emptyState("info", "Puan hesaplanamadı", esc(e.message))}</div>`; hydrateIcons(box); } }
   }
-  $$("[data-tab-score]", host).forEach((b) => b.onclick = () => { tab = b.dataset.tabScore; draw(); if (tab === "perf" ? !perf : !data) tab === "perf" ? loadPerf() : load(); });
+  $$("[data-tab-score]", host).forEach((b) => b.onclick = () => { tab = b.dataset.tabScore; draw(); if (tab === "elig") { if (!elig.unis) loadEligUnis(); } else if (tab === "perf" ? !perf : !data) tab === "perf" ? loadPerf() : load(); });
   loadPerf();
 }
 // Sekme ilk açıldığında hesaplanır; profil yenilenince kutu yeniden çizildiği için tekrar yüklenir.
@@ -108,7 +148,7 @@ async function viewAdvisor(params) {
   let own = ""; try { own = localStorage.getItem("own-uni") || ""; } catch { /* tercih */ }
   const q = params.get("q") || "", mode = params.get("mode") === "2209" ? "2209" : "tez", uni = params.has("uni") ? params.get("uni") : (mode === "2209" ? own : "");
   setView(`<div class="section-head"><div><h1>Danışman bul</h1><p>Konunu ya da proje fikrini yaz; uygun akademisyenleri sıralayalım. Okul seçersen o okulun kadrosuna bakılır.</p></div>
-      <div class="t-seg" role="tablist"><button type="button" data-mode="tez" aria-selected="${mode === "tez"}">Tez danışmanı</button><button type="button" data-mode="2209" aria-selected="${mode === "2209"}">TÜBİTAK 2209-A</button></div></div>
+      <div class="t-seg" role="tablist"><button type="button" data-mode="tez" aria-selected="${mode === "tez"}">Tez danışmanı</button><button type="button" data-mode="2209" aria-selected="${mode === "2209"}">TÜBİTAK 2209-A</button><button type="button" data-partner aria-selected="false">Proje ortağı</button></div></div>
     <form id="aForm" class="card t-form"><textarea id="aQ" rows="3" maxlength="400" placeholder="${mode === "2209" ? "Proje fikrini yaz: ör. tarım arazilerinde drone görüntüsünden hastalık tespiti" : "Tez konunu yaz: ör. deprem sonrası hasar tespiti için derin öğrenme"}">${esc(q)}</textarea>
       <div class="t-form-row"><div class="t-uni">${icon("building")}<select id="aUni" class="select" aria-label="Üniversite"><option value="">${mode === "2209" ? "Kendi üniversiteni seç" : "Tüm üniversiteler"}</option></select></div>
         <label class="t-own"><input type="checkbox" id="aOwn" ${uni && uni === own ? "checked" : ""}>Kendi üniversitem olarak hatırla</label><span class="spacer"></span>
@@ -125,6 +165,7 @@ async function viewAdvisor(params) {
   $("#aForm").onsubmit = (e) => { e.preventDefault(); if ($("#aQ").value.trim().length >= 3) go(); };
   $("#aQ").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#aForm").requestSubmit(); } };
   $$(".t-seg [data-mode]").forEach((b) => b.onclick = () => go(b.dataset.mode));
+  $("[data-partner]").onclick = () => { location.hash = `#/ortak${$("#aQ").value.trim() ? `?q=${encodeURIComponent($("#aQ").value.trim())}` : ""}`; };
   const hash = location.hash;
   api("/api/universities").then((r) => {
     const sel = $("#aUni"); if (!sel || location.hash !== hash) return;
@@ -400,4 +441,83 @@ async function viewReviewer(params) {
   hydrateIcons(out);
   const list = $(".t-advisors", out);
   if (list) tPager(list, 10, () => enrichYok(out));
+}
+
+// ------------------------------------------------------------------ ortak bul: aynı konuda çalışan, hiç ortak yayını olmayan akademisyenler ve ekip
+async function viewPartners(params) {
+  setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Danışman bul", href: "#/danisman" }, { label: "Proje ortağı" }]);
+  const hash = location.hash;
+  if (!S.chats.length) await loadChats();
+  if (location.hash !== hash) return;
+  const people = S.chats.filter((c) => c.job_id), job = params.get("job") || "", uni = params.get("uni") || "", q = params.get("q") || "";
+  const topicsOf = (id) => { const c = people.find((x) => x.job_id === id); return c ? chatInterests(c).slice(0, 8) : []; };
+  setView(`<div class="section-head"><div><h1>Proje ortağı bul</h1><p>Aynı konuda çalışan ama seçtiğin akademisyenle hiç ortak yayını olmayan kişiler listelenir. Beğendiklerini ekibe ekle.</p></div>
+      <div class="t-seg" role="tablist"><button type="button" data-go="tez" aria-selected="false">Tez danışmanı</button><button type="button" data-go="2209" aria-selected="false">TÜBİTAK 2209-A</button><button type="button" aria-selected="true">Proje ortağı</button></div></div>
+    <form id="oForm" class="card t-form"><div class="t-form-row"><div class="t-uni">${icon("user")}<select id="oJob" class="select" aria-label="Akademisyen"><option value="">Kimin için?</option>${people.map((c) => `<option value="${esc(c.job_id)}" ${c.job_id === job ? "selected" : ""}>${esc([c.title, c.name].filter(Boolean).join(" "))}</option>`).join("")}</select></div>
+        <div class="t-uni">${icon("building")}<select id="oUni" class="select" aria-label="Üniversite"><option value="">Tüm üniversiteler</option></select></div></div>
+      <textarea id="oQ" rows="2" maxlength="400" aria-label="Proje konusu" placeholder="Proje ya da çağrı konusunu yaz: ör. enerji verimli binalar için yapay zekâ">${esc(q)}</textarea>
+      <div class="chips" id="oTopics"></div>
+      <div class="t-form-row"><span class="spacer"></span><button class="btn primary" type="submit">${icon("search")}Ortak ara</button></div></form>
+    <div id="oTeam"></div><div id="oResults"></div>`);
+  hydrateIcons($("#oForm"));
+  $$("[data-go]").forEach((b) => b.onclick = () => { location.hash = `#/danisman?mode=${b.dataset.go}`; });
+  const drawTopics = () => {
+    $("#oTopics").innerHTML = topicsOf($("#oJob").value).map((t) => `<button type="button" class="chip" data-topic="${esc(t)}">${esc(t)}</button>`).join("");
+    $$("[data-topic]", $("#oTopics")).forEach((b) => b.onclick = () => { $("#oQ").value = b.dataset.topic; $("#oQ").focus(); });
+  };
+  $("#oJob").onchange = drawTopics; drawTopics();
+  $("#oForm").onsubmit = (e) => {
+    e.preventDefault();
+    const j = $("#oJob").value, text = $("#oQ").value.trim();
+    if (!j) { toast("Önce akademisyeni seç."); $("#oJob").focus(); return; }
+    if (text.length < 3) { toast("Proje konusunu yaz."); $("#oQ").focus(); return; }
+    const next = `#/ortak?job=${encodeURIComponent(j)}&uni=${encodeURIComponent($("#oUni").value)}&q=${encodeURIComponent(text)}`;
+    if (location.hash === next) viewPartners(new URLSearchParams(next.split("?")[1])); else location.hash = next;
+  };
+  api("/api/universities").then((r) => {
+    const sel = $("#oUni"); if (!sel || location.hash !== hash) return;
+    sel.insertAdjacentHTML("beforeend", (r.items || []).map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join("")); sel.value = uni;
+  }).catch(() => {});
+  const box = $("#oResults"), teamBox = $("#oTeam");
+  if (!people.length) { box.innerHTML = `<div class="card">${emptyState("users", "Önce bir profil gerekli", "Akademisyenler sayfasından ortak arayacağın kişinin profilini çıkar.")}</div>`; hydrateIcons(box); return; }
+  if (q.length < 3 || !job) return;
+  box.innerHTML = `<div class="loading-line" role="status"><span class="spinner"></span>Ortak yayını olmayan akademisyenler aranıyor…</div>${skeleton(4)}`;
+  let r;
+  try { r = await api(`/api/tools/partners?job_id=${encodeURIComponent(job)}&q=${encodeURIComponent(q)}&uni=${encodeURIComponent(uni)}`); }
+  catch (e) { if (location.hash === hash && box.isConnected) box.innerHTML = `<div class="notice err"><div>${esc(e.message)}</div></div>`; return; }
+  if (location.hash !== hash || !box.isConnected) return;
+  const me = people.find((c) => c.job_id === job), items = r.items, team = new Map();
+  box.innerHTML = `<div class="src-status"><span class="chip teal">${fmtNum(r.works)} yayın tarandı</span>${r.english ? `<span class="chip blue">EN: ${esc(r.english)}</span>` : ""}${r.university ? `<span class="chip">${esc(r.university)}</span>` : ""}${r.known ? `<span class="chip">${fmtNum(r.known)} kişi daha önce birlikte çalıştığı için çıkarıldı</span>` : ""}<span class="faint" data-yok-note></span></div>${r.note ? `<div class="notice warn"><div>${esc(r.note)}</div></div>` : ""}`
+    + (items.length ? `<div class="t-advisors">${items.map((a, i) => expertCard(a, i, a.same_institution ? `<span class="chip blue">Aynı üniversite</span>` : "")).join("")}</div>`
+      : `<div class="card">${emptyState("users", "Aday bulunamadı", "Konuyu daha genel yaz ya da üniversite filtresini kaldır.")}</div>`);
+  const cards = $$(".t-adv", box);
+  cards.forEach((card, i) => $(".t-adv-actions", card).insertAdjacentHTML("afterbegin", `<button class="btn sm" type="button" data-team="${i}" aria-pressed="false">${icon("plus")}Ekibe ekle</button>`));
+  const drawTeam = () => {
+    $$("[data-team]", box).forEach((b) => { const on = team.has(+b.dataset.team); b.setAttribute("aria-pressed", on); b.innerHTML = `${icon(on ? "check" : "plus")}${on ? "Ekipte" : "Ekibe ekle"}`; });
+    const list = [...team];
+    teamBox.innerHTML = items.length ? `<section class="card card-pad t-team"><div class="card-title">${icon("users")}Proje ekibi<span class="spacer"></span><span class="count">${list.length + 1}</span></div>
+      <ul><li><b>${esc([me?.title, me?.name].filter(Boolean).join(" "))}</b><small>Yürütücü</small></li>${list.map(([i, m]) => `<li><b>${esc([items[i].title, items[i].name].filter(Boolean).join(" "))}</b><small>${esc([items[i].institution, m.role].filter(Boolean).join(" · "))}</small>${m.reason ? `<small>${esc(m.reason)}</small>` : ""}<button class="btn sm ghost" type="button" data-team-out="${i}">Çıkar</button></li>`).join("")}</ul>
+      <div class="t-form-row"><button class="btn sm primary" type="button" data-team-ai>${icon("sparkle")}Ekip öner</button>${list.length ? `<button class="btn sm" type="button" data-team-copy>${icon("file")}Listeyi kopyala</button>` : ""}</div></section>` : "";
+    hydrateIcons(box); hydrateIcons(teamBox);
+    $$("[data-team-out]", teamBox).forEach((b) => b.onclick = () => { team.delete(+b.dataset.teamOut); drawTeam(); });
+    const ai = $("[data-team-ai]", teamBox), copy = $("[data-team-copy]", teamBox);
+    if (ai) ai.onclick = async () => {
+      ai.disabled = true; ai.innerHTML = `<span class="spinner"></span>Ekip kuruluyor…`;
+      try {
+        const d = await post("/api/tools/team", { q, me: { topics: topicsOf(job).map((t) => t.slice(0, 120)) }, people: items.map((a) => ({ department: String(a.department || "").slice(0, 200), topics: (a.topics || a.expertise || []).map(String).slice(0, 8), works: (a.samples || []).slice(0, 3).map((w) => String(w.title || "")) })) });
+        if (!teamBox.isConnected) return;
+        team.clear(); d.members.forEach((m) => team.set(m.i, m));
+        toast(d.ai ? "Ekip önerildi; istediğini çıkarabilirsin." : "Yapay zekâ kapalı; farklı bölümlerden en uygun kişiler seçildi.");
+      } catch (e) { toast(e.message); }
+      if (teamBox.isConnected) drawTeam();
+    };
+    if (copy) copy.onclick = async () => {
+      const text = [`Proje konusu: ${q}`, `Yürütücü: ${[me?.title, me?.name, me?.institution].filter(Boolean).join(", ")}`, ...list.map(([i, m]) => `- ${[items[i].title, items[i].name, items[i].institution, items[i].department, m.role].filter(Boolean).join(", ")}`)].join("\n");
+      try { await navigator.clipboard.writeText(text); toast("Ekip listesi kopyalandı."); } catch { toast("Kopyalanamadı."); }
+    };
+  };
+  box.onclick = (e) => { const b = e.target.closest("[data-team]"); if (!b) return; const i = +b.dataset.team; if (team.has(i)) team.delete(i); else team.set(i, {}); drawTeam(); };
+  drawTeam();
+  const list = $(".t-advisors", box);
+  if (list) tPager(list, 10, () => enrichYok(box));
 }

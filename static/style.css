@@ -3805,7 +3805,7 @@ a { color: var(--link); }
 .omni .input { height: 56px; border-radius: var(--r-lg); box-shadow: var(--shadow); border-color: var(--line-2); }
 
 /* ---- sekme: alt çizgili, sayı küçük rozet */
-.tabs { gap: var(--sp-1); padding: 0; border-bottom: 1px solid var(--line); background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.tabs { gap: var(--sp-1); padding: 0; border-bottom: 1px solid var(--line); background: var(--bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .tab { padding: 12px 14px; border-radius: 0; color: var(--muted); font-weight: 600; background: none; border-bottom: 2px solid transparent; margin-bottom: -1px;
   transition: color var(--dur-1) ease, border-color var(--dur-1) ease; }
 .tab:hover { color: var(--text); }

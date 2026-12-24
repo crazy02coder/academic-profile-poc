@@ -4812,7 +4812,7 @@ function renderProfile(r, chat) {
       ${["memberships", "art"].filter((k) => (sec[k] || []).length).length ? `<div class="grid-2">${[["memberships", "Üyelikler", "users"], ["art", "Sanatsal faaliyetler", "sparkle"]].filter(([k]) => (sec[k] || []).length).map(([k, l, ic]) => `<div class="card card-pad"><div class="card-title">${icon(ic)}${l}<span class="spacer"></span><span class="count">${sec[k].length}</span><span class="badge yok">YÖK</span></div>${sectionView(sec[k])}</div>`).join("")}</div>` : ""}
     </div></div>
 
-    <div class="panel" data-panel="collab"><div class="stack"><div id="industryBox">${industryHtml(r.industry)}</div>${(y.collaborators || []).length ? collabCardsHtml(y.collaborators, r.publications || [])
+    <div class="panel" data-panel="collab"><div class="stack">${r.job_id ? `<div class="card card-pad"><div class="card-title">${icon("users")}Yeni proje ortağı<span class="spacer"></span><a class="btn sm primary" href="#/ortak?job=${encodeURIComponent(r.job_id)}">${icon("search")}Ortak bul</a></div><p class="muted" style="margin:0">Aynı konuda çalışan ama henüz ortak yayını olmayan akademisyenleri bulur, proje ekibi kurar.</p></div>` : ""}<div id="industryBox">${industryHtml(r.industry)}</div>${(y.collaborators || []).length ? collabCardsHtml(y.collaborators, r.publications || [])
       : `<div class="card">${emptyState("users", "İş birliği bilgisi yok", "YÖK'te birlikte çalıştığı kişi kaydı bulunamadı ya da profil eski sürümle hazırlandı.")}</div>`}</div></div>
 
     <div class="panel" data-panel="patents"><div class="stack">${(sec.patents || []).length ? `<div class="card card-pad" data-yok-patents><div class="card-title">${icon("file")}Patentler<span class="spacer"></span><span class="count">${sec.patents.length}</span><span class="badge yok">YÖK</span></div>
@@ -6857,7 +6857,7 @@ function route() {
     location.replace(`#/kutuphane?tab=${parts[0] === "favori-makaleler" ? "papers" : "people"}`); return undefined;
   }
   setNav({ akademisyenler: "akademisyenler", profil: "akademisyenler", is: "akademisyenler", universiteler: "universiteler", universite: "universiteler", kurum: "universiteler",
-    firmalar: "firmalar", firma: "firmalar", ara: "ara", kutuphane: "kutuphane", sistem: "sistem", danisman: "danisman", karsilastir: "karsilastir", hakem: "ara" }[parts[0]] || (parts.length ? "" : "home"));
+    firmalar: "firmalar", firma: "firmalar", ara: "ara", kutuphane: "kutuphane", sistem: "sistem", danisman: "danisman", ortak: "danisman", karsilastir: "karsilastir", hakem: "ara" }[parts[0]] || (parts.length ? "" : "home"));
   switch (parts[0]) {
     case "ara": return viewSearch(params.get("q") || "", params.get("sources") || "");
     case "kurum": return viewDirectory(params.get("u") || "");
@@ -6872,6 +6872,7 @@ function route() {
     case "firma": return viewFirm(parts[1]);
     case "puan": location.replace(parts[1] ? `#/profil/${parts[1]}` : "#/akademisyenler"); return undefined;
     case "danisman": return viewAdvisor(params);
+    case "ortak": return viewPartners(params);
     case "karsilastir": return viewCompare(params);
     case "hakem": return viewReviewer(params);
     default: return viewHome();
