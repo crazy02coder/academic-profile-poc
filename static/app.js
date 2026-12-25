@@ -52,6 +52,7 @@ const ICONS = {
   message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   send: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
   trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  panelToggle: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m7-11-3 3 3 3"/>',
   menu: '<line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
   info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
@@ -78,7 +79,7 @@ function hydrateIcons(root = document) {
 // ------------------------------------------------------------------- durum
 const S = {
   fav: { papers: [], people: [], universities: [], firms: [] }, chats: [],
-  result: null, jobId: null, chatId: null, chatRequest: null, paperRequest: null,
+  result: null, jobId: null, chatId: null, paperRequest: null,
   jobs: {},            // iş id → { node, es, name, done }
   dir: null,           // kurum sitesi dizini durumu
   uni: null,           // YÖK üniversite dizini durumu
@@ -101,6 +102,7 @@ function setView(html, cls = "") {
   S.staffRegistry.clear();
   const v = view();
   v.innerHTML = `<div class="enter ${cls}">${html}</div>`;
+  window.decorateWorkspace?.(v.firstElementChild);
   hydrateIcons(v);
   animateCounts(v);
   v.scrollTop = 0;
@@ -110,13 +112,6 @@ function setView(html, cls = "") {
 // ------------------------------------------------------------------- hareket
 const calmMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const EASE = "cubic-bezier(.2,.7,.2,1)";
-// Geçiş grameri: her etkileşim türünün kendi ekran geçişi var, karışmaz.
-//   cube        → sayfalama (akademisyen/üniversite listeleri)
-//   box         → menüler arası sayfa geçişi (CSS: html.tx-box)
-//   perspective → listeden detaya gidiş, geri dönüşte ters (CSS: html.tx-perspective)
-//   windmill    → firma önizleme modalı
-//   squeeze     → yana açılan detay paneli (yayın özeti)
-//   flip        → okuma köşesi: raftaki kitap/dergi kapağı
 const TX = {
   cubeFrame(angle, r) { return `translateZ(${-r}px) rotateY(${angle}deg) translateZ(${r}px)`; },
   cube(el, dir, phase) {
@@ -125,28 +120,6 @@ const TX = {
       { transform: TX.cubeFrame(a, r), filter: `brightness(${phase === "in" ? .72 : 1})` },
       { transform: TX.cubeFrame(b, r), filter: `brightness(${phase === "in" ? 1 : .72})` },
     ], { duration: 620, easing: "cubic-bezier(.65,0,.35,1)" });
-  },
-  windmill(el) {
-    const o = "50% 240%";
-    return el.animate([
-      { transformOrigin: o, transform: "rotate(-26deg)", opacity: 0 },
-      { transformOrigin: o, transform: "rotate(2.5deg)", opacity: 1, offset: .7 },
-      { transformOrigin: o, transform: "rotate(-.6deg)", opacity: 1, offset: .88 },
-      { transformOrigin: o, transform: "none", opacity: 1 },
-    ], { duration: 680, easing: "cubic-bezier(.2,.8,.25,1)" });
-  },
-  windmillOut(el) {
-    return el.animate([{ transformOrigin: "50% 240%", transform: "none", opacity: 1 }, { transformOrigin: "50% 240%", transform: "rotate(20deg)", opacity: 0 }],
-      { duration: 320, easing: "cubic-bezier(.5,0,.9,.4)", fill: "forwards" });
-  },
-  // Yeni panel kenarından genişler; yanındaki alan aynı anda sıkışır (FLIP genişlik oranıyla)
-  squeeze(el, { origin = "100% 50%", delay = 0, from = .08 } = {}) {
-    return el.animate([{ transformOrigin: origin, transform: `scaleX(${from})`, opacity: 0, filter: "blur(2px)" },
-      { transformOrigin: origin, transform: "scaleX(1.02)", opacity: 1, filter: "none", offset: .8 }, { transformOrigin: origin, transform: "none", opacity: 1 }],
-      { duration: 520, delay, easing: "cubic-bezier(.3,.9,.3,1)", fill: "backwards" });
-  },
-  squeezeFrom(el, ratio, origin = "0% 50%") {
-    return el.animate([{ transformOrigin: origin, transform: `scaleX(${ratio})` }, { transformOrigin: origin, transform: "none" }], { duration: 520, easing: "cubic-bezier(.3,.9,.3,1)" });
   },
   // Okuma köşesi için: kapak sol kenarından menteşe gibi açılır
   flip(el, { delay = 0 } = {}) {
@@ -164,6 +137,7 @@ function animateCounts(root = document) {
     if (end < 2) return;
     const start = performance.now(), ms = Math.min(1900, 1000 + end * 3);
     const tick = (now) => {
+      if (!el.isConnected) return;
       const t = Math.min(1, (now - start) / ms);
       el.textContent = fmtNum(Math.round(end * (1 - (1 - t) ** 3)));
       if (t < 1) requestAnimationFrame(tick);
@@ -172,21 +146,80 @@ function animateCounts(root = document) {
     requestAnimationFrame(tick);
   });
 }
-// Sekme değişimi: alt çizgi eski sekmeden yeni sekmeye kayar, içerik gidiş yönünden gelir.
+const uiMotions = new WeakMap();
+function uiMotion(el, frames, duration = 220) {
+  if (!el) return;
+  uiMotions.get(el)?.cancel();
+  if (!calmMotion()) uiMotions.set(el, el.animate(frames, {duration, easing:"cubic-bezier(.2,.76,.26,1)"}));
+}
+// Start after the first paint so building the dialog cannot consume the entrance.
+const cardMotions = new WeakMap();
+function moveCard(card, closing, backdrop, done, side = false) {
+  const previous = cardMotions.get(card);
+  if (previous?.closing && closing) return;
+  const reduced = calmMotion();
+  const start = closing || previous ? getComputedStyle(card) : null;
+  const opacity = start?.opacity || "0";
+  const transform = start?.transform || (side ? "translateX(-34px) scale(.96)" : "translateY(42px) scale(.91)");
+  const shade = backdrop && (closing || previous) ? getComputedStyle(backdrop).opacity : "0";
+  previous?.cancel();
+  if (!card.animate || document.hidden) { done?.(); return; }
+  const duration = reduced ? 170 : closing ? 265 : 440;
+  const frames = reduced ? [{opacity},{opacity:closing ? 0 : 1}] : closing ? [
+    {opacity,transform},
+    {opacity:0,transform:side ? "translateX(-26px) scale(.96)" : "translateY(32px) scale(.935)"}
+  ] : [
+    {opacity,transform,easing:"cubic-bezier(.15,.65,.25,1)"},
+    {opacity:1,transform:side ? "translateX(4px) scale(1.006)" : "translateY(-5px) scale(1.012)",offset:.68,easing:"ease-in-out"},
+    {opacity:1,transform:"none"}
+  ];
+  const animations = [card.animate(frames, {duration,fill:"both",easing:closing ? "cubic-bezier(.4,0,.75,.5)" : "linear"})];
+  if (backdrop) animations.push(backdrop.animate([{opacity:shade},{opacity:closing ? 0 : 1}],
+    {duration:closing ? duration : Math.min(230,duration),fill:"both",easing:closing ? "ease-in" : "ease-out"}));
+  let frame;
+  const motion = {closing,cancel() {
+    cancelAnimationFrame(frame);
+    cardMotions.delete(card);
+    animations.forEach(a => a.cancel());
+  }};
+  cardMotions.set(card,motion);
+  Promise.all(animations.map(a => a.finished)).then(() => {
+    if (cardMotions.get(card) !== motion) return;
+    motion.cancel();
+    done?.();
+  }, () => {}); // Reopening replaces a pending dismissal.
+  if (!closing) {
+    animations.forEach(a => { a.pause(); a.currentTime = 0; });
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => animations.forEach(a => a.play()));
+    });
+  }
+}
+function revealCard(card, backdrop, side) { moveCard(card, false, backdrop, null, side); }
+function dismissCard(card, done, backdrop, side) { moveCard(card, true, backdrop, done, side); }
+function revealSection(tab, previous, panel) {
+  if (!tab || !panel || previous === tab) return;
+  const dir = previous && (previous.compareDocumentPosition(tab) & Node.DOCUMENT_POSITION_PRECEDING) ? -1 : 1;
+  const vertical = getComputedStyle(tab.parentElement).flexDirection === "column";
+  const axis = vertical ? "Y" : "X";
+  uiMotion(panel, [{opacity:.35,transform:`translate${axis}(${dir * 12}px)`},{opacity:1,transform:"none"}]);
+  uiMotion(tab, [{transform:"scale(.97)"},{transform:"scale(1.018)",offset:.65},{transform:"none"}],240);
+  const layout = tab.closest(".detail-layout");
+  if (layout && layout.getBoundingClientRect().top < view().getBoundingClientRect().top)
+    layout.scrollIntoView({block:"start",behavior:"instant"});
+}
 function switchTab(tab) {
-  const tabs = $$(".tab", tab.parentElement), prev = tabs.find((x) => x.classList.contains("active"));
+  const tabs = $$(".tab", tab.parentElement), prev = tabs.find(x => x.classList.contains("active"));
   if (prev === tab) return;
-  const from = prev?.getBoundingClientRect(), to = tab.getBoundingClientRect();
-  const dir = tabs.indexOf(tab) > tabs.indexOf(prev) ? 1 : -1;
-  tabs.forEach((x) => x.classList.toggle("active", x === tab));
-  $$(".panel").forEach((x) => {
-    const on = x.dataset.panel === tab.dataset.tab;
-    x.classList.toggle("active", on);
-    if (on) x.style.setProperty("--dir", dir);
+  tabs.forEach(x => {
+    x.classList.toggle("active", x === tab);
+    x.setAttribute("aria-selected", String(x === tab));
   });
-  if (from && !calmMotion()) {
-    tab.animate({ transform: [`translateX(${from.left - to.left}px) scaleX(${from.width / to.width})`, "none"] },
-      { duration: 340, easing: EASE, pseudoElement: "::after" });
+  const host = tab.closest(".detail-layout") || view();
+  for (const panel of $$(".panel", host)) {
+    const on = panel.dataset.panel === tab.dataset.tab;
+    panel.classList.toggle("active", on);
+    if (on) revealSection(tab, prev, panel);
   }
 }
 // Arama kutusunda yazılıp silinen örnekler; kutu odaklanınca ya da sayfa değişince durur.
@@ -235,12 +268,16 @@ function setCrumbs(items) {
     : `<a href="${esc(c.href)}">${esc(c.label)}</a>${icon("chevron")}`)).join("");
 }
 function setNav(key) {
+  const previous = $("#side .active");
   let active = null;
-  $$("[data-nav]").forEach((a) => { const on = a.dataset.nav === key; a.classList.toggle("active", on); if (on) active = a; });
-  const pill = $("#navPill");
-  if (active?.closest("#nav")) {
-    pill.style.opacity = 1; pill.style.height = `${active.offsetHeight}px`; pill.style.transform = `translateY(${active.offsetTop}px)`;
-  } else pill.style.opacity = 0;
+  $$("[data-nav]").forEach((a) => { const on = a.dataset.nav === key; a.classList.toggle("active", on); if (on) { a.setAttribute("aria-current","page"); active = a; } else a.removeAttribute("aria-current"); });
+  if (active && active !== previous) {
+    uiMotion($("i",active), [{transform:"scale(.78)"},{transform:"scale(1.13)",offset:.56},{transform:"none"}],260);
+    // The highlight slides from the previous page's row to the new one.
+    if (!calmMotion() && previous?.parentElement === active.parentElement) active.animate(
+      [{transform:`translateY(${previous.offsetTop - active.offsetTop}px)`},{transform:"none"}],
+      {duration:360,easing:"cubic-bezier(.3,1.2,.4,1)",pseudoElement:"::before"});
+  }
   $("#app").classList.remove("menu-open");
   syncSidebar();
 }
@@ -253,7 +290,13 @@ function askBox({ title, text = "", ok = "Tamam", cancel = "Vazgeç", icon: ic =
     layer.innerHTML = `<div class="ask-box" role="alertdialog" aria-modal="true" aria-label="${esc(title)}"><span class="ask-icon ${danger ? "danger" : ""}">${icon(ic)}</span><h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ""}
       <div class="ask-actions"><button type="button" class="btn" data-no>${esc(cancel)}</button><button type="button" class="btn primary ${danger ? "danger" : ""}" data-yes>${esc(ok)}</button></div></div>`;
     document.body.appendChild(layer); hydrateIcons(layer);
-    const done = (value) => { layer.classList.add("out"); document.removeEventListener("keydown", key); setTimeout(() => layer.remove(), 180); resolve(value); };
+    const card = $(".ask-box", layer);
+    revealCard(card, layer);
+    const done = value => {
+      document.removeEventListener("keydown", key);
+      layer.onclick = null;
+      dismissCard(card, () => { layer.remove(); resolve(value); }, layer);
+    };
     const key = (e) => { if (e.key === "Escape") done(false); if (e.key === "Enter") done(true); };
     document.addEventListener("keydown", key);
     layer.onclick = (e) => { if (e.target === layer || e.target.closest("[data-no]")) done(false); else if (e.target.closest("[data-yes]")) done(true); };
@@ -657,7 +700,12 @@ function applyOrganizationBrand(img) {
   const local = (img.currentSrc || img.src).includes("/static/logos/");
   if (!img.naturalWidth || img.naturalWidth < 8 || (!local && !logoVisible(img))) { img.parentNode?.removeChild(img); return; }
   img.parentElement.classList.add("has-logo");
-  // Renk/filigran yalnız profil ve kurum kapağında hesaplanır (listelerde canvas maliyeti yok)
+  const tile = img.closest(".campus-directory .uni-card, #pList .folder");
+  if (tile) {
+    const tone = organizationColor(img);
+    if (tone) tile.style.setProperty("--campus-tone",tone);
+    return;
+  }
   const card = img.closest(".identity-hero[data-org-brand]");
   if (!card) return;
   const url = new URL(img.currentSrc || img.src, location.href);
@@ -699,32 +747,40 @@ async function toggleOrganization(btn) {
   } catch (e) { toast(esc(e.message)); btn.disabled = false; }
 }
 
+// The side menu is always the narrow icon rail on desktop; on phones it is a drawer opened from the top bar.
 function syncSidebar() {
   const mobile = matchMedia("(max-width: 860px)").matches;
-  const expanded = mobile ? $("#app").classList.contains("menu-open") : !$("#app").classList.contains("side-collapsed");
+  const expanded = mobile && $("#app").classList.contains("menu-open");
   const btn = $("#menuBtn");
   btn.setAttribute("aria-expanded", String(expanded));
-  btn.setAttribute("aria-label", expanded ? "Menüyü daralt" : "Menüyü aç");
-  btn.title = expanded ? "Menüyü daralt" : "Menüyü aç";
+  btn.title = expanded ? "Menüyü kapat" : "Menüyü aç";
+  btn.setAttribute("aria-label", btn.title);
+  $("#railHint").hidden = true;
   $("#side").inert = mobile && !expanded;
-  const active = $("#nav a.active");
-  if (active) { $("#navPill").style.height = `${active.offsetHeight}px`; $("#navPill").style.transform = `translateY(${active.offsetTop}px)`; }
 }
 function toggleSidebar() {
   if (matchMedia("(max-width: 860px)").matches) $("#app").classList.toggle("menu-open");
-  else {
-    const on = $("#app").classList.toggle("side-collapsed");
-    try { localStorage.setItem("sidebar-collapsed", on ? "1" : "0"); } catch { /* tercih */ }
-  }
   syncSidebar();
 }
 function setupSidebar() {
-  try { $("#app").classList.toggle("side-collapsed", localStorage.getItem("sidebar-collapsed") === "1"); } catch { /* tercih */ }
-  $$("[data-nav]").forEach((el) => { el.title = el.querySelector(".nav-label")?.textContent.trim() || el.textContent.trim(); el.setAttribute("aria-label", el.title); });
-  matchMedia("(max-width: 860px)").addEventListener("change", syncSidebar);
-  $("#app").addEventListener("transitionend", (event) => {
-    if (event.target === $("#app") && event.propertyName === "grid-template-columns") syncSidebar();
-  });
+  const hint = $("#railHint");
+  const mobile = matchMedia("(max-width: 860px)");
+  $("#railClose").onclick = () => { toggleSidebar(); $("#menuBtn").focus(); };
+  for (const el of $$("#side [data-nav]")) {
+    const name = $(".nav-label",el)?.textContent.trim() || el.getAttribute("aria-label");
+    el.setAttribute("aria-label", name);
+    const show = () => {
+      if (mobile.matches) return;
+      const rect = el.getBoundingClientRect();
+      hint.textContent = name;
+      hint.style.top = (rect.top + rect.height / 2) + "px";
+      hint.hidden = false;
+    };
+    el.onpointerenter = el.onfocus = show;
+    el.onpointerleave = el.onblur = () => { hint.hidden = true; };
+  }
+  $("#nav").onscroll = () => { hint.hidden = true; };
+  mobile.addEventListener("change", syncSidebar);
   syncSidebar();
 }
 function showWelcome() {
@@ -814,6 +870,7 @@ async function loadEnv() {
 async function loadChats() {
   try { S.chats = await api("/api/chats"); } catch { S.chats = []; }
   $("#cntProfiles").textContent = S.chats.length || "";
+
 }
 
 async function loadFav() {
@@ -1076,6 +1133,12 @@ function mountPublicationTable(host, prefix, listKey, papers, defaultSort = "yea
     const position = () => {
       if (!popover.matches(":popover-open")) return;
       const rect = button.getBoundingClientRect(), pad = 12, gap = 6;
+      if (!button.getClientRects().length) {  // opened from the radial menu: its column heading is hidden
+        popover.style.maxHeight = `${innerHeight - 2 * pad}px`;
+        popover.style.left = `${Math.max(pad, (innerWidth - popover.offsetWidth) / 2)}px`;
+        popover.style.top = `${Math.max(pad, (innerHeight - popover.offsetHeight) / 2.6)}px`;
+        return;
+      }
       const below = innerHeight - rect.bottom - gap - pad, above = rect.top - gap - pad;
       popover.style.maxHeight = "";
       const down = below >= popover.offsetHeight || below >= above;
@@ -1567,45 +1630,23 @@ function exportModal(listKey) {
 
 // ------------------------------------------------------------------- yayın ayrıntısı (modal)
 let modalPreviousFocus = null;
-// Bütün modallar klasör gibi açılır: tıklanan öğenin kutusundan büyür, kapanırken oraya geri küçülür.
-let modalTap = null, modalTapAt = 0, modalOrigin = null;
-document.addEventListener("pointerdown", (e) => {
-  if (e.target.closest("#modal")) return;
-  modalTap = e.target.closest("button, a, [role=button], .card, article, li, tr, .bubble") || null; modalTapAt = performance.now();
-}, true);
-const FOLDER_EASE = "cubic-bezier(.22,.9,.24,1)";
-function folderTransform(from, to) {
-  const sx = Math.max(.04, from.width / to.width), sy = Math.max(.04, from.height / to.height);
-  return `translate(${from.left + from.width / 2 - (to.left + to.width / 2)}px, ${from.top + from.height / 2 - (to.top + to.height / 2)}px) scale(${sx}, ${sy})`;
-}
-function modalGrow(box) {
-  box.style.animation = "none";
-  if (calmMotion()) return;
-  const src = modalTap?.isConnected && performance.now() - modalTapAt < 2500 ? modalTap : null;
-  const rect = src?.getBoundingClientRect();
-  modalOrigin = rect && rect.width > 4 && rect.height > 4 ? src : null;
-  if (!modalOrigin) {
-    box.animate([{ opacity: 0, transform: "translateY(14px) scale(.97)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: FOLDER_EASE });
-    return;
-  }
-  modalOrigin.classList.add("opening");
-  box.animate([{ transform: folderTransform(rect, box.getBoundingClientRect()), borderRadius: "28px", opacity: .6 }, { transform: "none", borderRadius: "20px", opacity: 1 }],
-    { duration: 620, easing: FOLDER_EASE });
-  $("#modalBody").animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 420, delay: 260, easing: FOLDER_EASE, fill: "backwards" });
-}
+// Klasör ve sayfa çevirme hareketleri kendi bileşenlerinde kalır.
 function openModal(html) {
   $(".welcome-toast")?.remove();
-  const modal = $("#modal"), box = $(".modal-box", modal), wasHidden = modal.hidden;
+  const modal = $("#modal"), box = $(".modal-box", modal), wasHidden = modal.hidden || modal.classList.contains("closing");
   if (modal.hidden) modalPreviousFocus = document.activeElement;
   box.classList.remove("modal-full", "modal-wide");
   $("#modalBody").innerHTML = html; hydrateIcons($("#modalBody"));
   box.removeAttribute("aria-labelledby");
-  const title = $("h2", box);
+  const title = $("h2", box) || $("#modalContext");
   if (title) { title.id ||= "modalTitle"; box.setAttribute("aria-labelledby", title.id); }
   modal.classList.remove("closing"); modal.hidden = false;
   $("#app").inert = true;
-  if (wasHidden) modalGrow(box);
-  requestAnimationFrame(() => { if (!modal.hidden) $("input:not([disabled]), button", box)?.focus({ preventScroll: true }); });
+  $("#modalBody").scrollTop = 0;
+  window.decorateDialog?.($("#modalBody"));
+  if (wasHidden) revealCard(box, modal);
+  else uiMotion($("#modalBody"), [{opacity:.25,transform:"translateY(10px)"},{opacity:1,transform:"none"}]);
+  requestAnimationFrame(() => { if (!modal.hidden && !modal.classList.contains("closing")) $("input:not([disabled]), button", box)?.focus({ preventScroll: true }); });
 }
 function closeModal() {
   S.paperRequest?.abort(); S.paperRequest = null;
@@ -1616,21 +1657,8 @@ function closeModal() {
     if (modalPreviousFocus?.isConnected) modalPreviousFocus.focus({ preventScroll: true });
     modalPreviousFocus = null;
   };
-  const origin = modalOrigin; modalOrigin = null;
-  const done = () => { origin?.classList.remove("opening"); finish(); };
-  if (calmMotion()) { done(); return; }
-  const box = $(".modal-box", modal);
-  if (origin?.isConnected && origin.getBoundingClientRect().width > 4) {
-    // Klasör kapanışı: kutu açıldığı öğeye geri küçülür
-    modal.classList.add("closing-folder");
-    modal.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 440, easing: "ease-in", fill: "forwards" });
-    box.animate([{ transform: "none", opacity: 1 }, { transform: folderTransform(origin.getBoundingClientRect(), box.getBoundingClientRect()), borderRadius: "28px", opacity: .3 }],
-      { duration: 460, easing: FOLDER_EASE, fill: "forwards" }).finished
-      .then(() => { modal.getAnimations().forEach((a) => a.cancel()); box.getAnimations().forEach((a) => a.cancel()); modal.classList.remove("closing-folder"); done(); }, done);
-    return;
-  }
   modal.classList.add("closing");
-  setTimeout(() => { if (modal.classList.contains("closing")) done(); }, 170);
+  dismissCard($(".modal-box", modal), finish, modal);
 }
 
 function formatAnswer(text) {
@@ -1700,7 +1728,7 @@ async function openPaper(regId) {
     <div class="m-h">Türkçe özet</div><div id="mSum" class="m-sum typing"></div>
     <div class="m-h">Özet (abstract)</div><div id="mAbs" class="m-abs muted"><div class="loading-line"><span class="spinner"></span>Kaynak okunuyor…</div></div>
     <div id="mLinks" class="chips" style="margin-top:16px"></div>
-    <div id="mStages" class="stages"></div><div id="mJournals" class="m-thesis"></div><div id="mThesis" class="m-thesis"></div>`);
+    <details class="pub-log"><summary>Kaynak sorgulama ayrıntıları</summary><div id="mStages" class="stages"></div></details><div id="mJournals" class="m-thesis"></div><div id="mThesis" class="m-thesis"></div>`);
   journalBox(p);
   if (src.jid) thesisIdeaBox(p);
   const sumEl = $("#mSum"), absEl = $("#mAbs"), stages = $("#mStages"), meta = $("#mMeta"), links = $("#mLinks");
@@ -1741,6 +1769,7 @@ async function openPaper(regId) {
   } catch (e) {
     if (e.name === "AbortError" && S.paperRequest !== controller) return;
     if (!text) sumEl.textContent = "Yayın ayrıntısı tamamlanamadı.";
+    stages.closest("details").open = true;
     stages.insertAdjacentHTML("beforeend", `<div style="color:var(--warn)">${esc(e.name === "AbortError" ? "Bekleme süresi doldu." : e.message)}</div>`);
   } finally {
     closePreview?.(); clearTimeout(timer); sumEl.classList.remove("typing");
@@ -1944,31 +1973,37 @@ function viewHome() {
   const visits = readRecentVisits().filter(v => v.kind !== "person" || known.has(v.id));
   const seen = new Set(visits.map(v => `${v.kind}:${v.id}`));
   const recent = [...visits, ...S.chats.filter(c => !seen.has(`person:${c.id}`)).map(c => ({ kind: "person", id: c.id, name: c.name, at: Date.parse(c.updated || c.created || "") || 0 }))].sort((a, b) => b.at - a.at).slice(0, 10);
-  const entries = [["#/akademisyenler", "users", "Akademisyenler", "cProfiles", "profil incelendi"], ["#/universiteler", "building", "Üniversiteler", "cUnis", "üniversite, YÖK'ten"],
+  const entries = [["#/akademisyenler", "users", "Akademisyenler", "cProfiles", "incelenen profil"], ["#/universiteler", "building", "Üniversiteler", "cUnis", "üniversite"],
     ["#/firmalar", "briefcase", "Firmalar", "cFirms", "Ar-Ge ve tasarım firması"]];
   // İkinci satır: araçlar (konu araması ve danışman bulucu).
   const tools = [["#/ara", "compass", "Konu bul", "Bir alanda yazılmış yayınlar ve o alanda çalışanlar"], ["#/danisman", "cap", "Danışman bul", "Tez ya da TÜBİTAK 2209 için konuna uygun, aktif akademisyenler"],
     ["#/karsilastir", "scale", "Karşılaştır", "Üniversiteleri, akademisyenleri ya da firmaları yan yana koy"]];
   setView(`
-    <section class="hero">
-      <div class="hero-bg" aria-hidden="true"><span></span><span></span><canvas class="hero-3d" data-hero3d></canvas></div>
-      <h1 class="rise" style="--i:0">Akademisyen, üniversite, firma ya da konu.<br>Hepsi tek aramada.</h1>
-      <p class="lead rise" style="--i:1">YÖK, TR Dizin, OpenAlex, TÜBİTAK ve patent kayıtları kanıtlarıyla bir arada.</p>
-      <div class="omni rise" id="omni" style="--i:2">
-        <div class="input">${icon("search")}<input id="omniQ" autocomplete="off" aria-label="Ara" spellcheck="false"></div>
-        <div class="omni-pop" id="omniPop" hidden></div>
-      </div>
-      <div class="hero-try rise" style="--i:3"><span>Dene:</span>${["Şimşek Demir", "TED Üniversitesi", "Aselsan", "derin öğrenme"].map((x) => `<button class="chip" type="button" data-try="${esc(x)}">${esc(x)}</button>`).join("")}</div>
-    </section>
-    <div class="entry-grid stagger">${entries.map(([href, ic, title, id, sub], i) => `<a class="card entry" href="${href}" style="--i:${i + 3}">
+    <section class="hero atlas">
+      <div class="atlas-art" aria-hidden="true">${bookPlate()}</div>
+      <div class="atlas-copy">
+      <div class="atlas-label">${icon("compass")} Akademik keşif</div>
+      <h1>Araştırmaya <em>nereden başlayalım?</em></h1>
+      ${searchBox()}
+      <div class="hero-try rise" style="--i:3"><span>Örnekler</span>${["Şimşek Demir", "TED Üniversitesi", "Aselsan", "derin öğrenme"].map((x) => `<button class="chip" type="button" data-try="${esc(x)}">${esc(x)}</button>`).join("")}</div>
+    </div></section>
+    <div class="entry-grid atlas-index stagger">${entries.map(([href, ic, title, id, sub], i) => `<a class="card entry" href="${href}" style="--i:${i + 3}">
       <span class="fi">${icon(ic)}</span><b>${title}</b><span class="e-sub">${id ? `<span id="${id}">—</span> ` : ""}${sub}</span><span class="e-go">${icon("arrow")}</span></a>`).join("")}</div>
-    <div class="entry-grid stagger">${tools.map(([href, ic, title, sub], i) => `<a class="card entry" href="${href}" style="--i:${i + 6}">
+    <div class="entry-grid atlas-tools stagger">${tools.map(([href, ic, title, sub], i) => `<a class="card entry" href="${href}" style="--i:${i + 6}">
       <span class="fi">${icon(ic)}</span><b>${title}</b><span class="e-sub">${sub}</span><span class="e-go">${icon("arrow")}</span></a>`).join("")}</div>
-    ${recent.length ? `<div class="card list-card" style="margin-top:18px">
-      <div class="lc-head"><h3>Son incelenenler</h3><span class="faint">Akademisyen · Üniversite · Firma · Konu</span></div>
+    ${recent.length ? `<div class="atlas-recents">
+      <div class="lc-head"><h3>Son incelenenler</h3></div>
       <div class="stagger profile-card-list">${recent.map((entry, i) => recentVisitHtml(entry, i + 6)).join("")}</div></div>` : ""}`);
   setupOmni();
-  hero3d();
+  const art = $(".atlas-art");
+  if (!calmMotion() && matchMedia("(hover:hover)").matches) {
+    art.onpointermove = e => {
+      const b = art.getBoundingClientRect();
+      art.style.setProperty("--tilt", ((e.clientX-b.left)/b.width-.5)*16+"deg");
+      art.style.setProperty("--pitch", (.5-(e.clientY-b.top)/b.height)*12+"deg");
+    };
+    art.onpointerleave = () => { art.style.removeProperty("--tilt"); art.style.removeProperty("--pitch"); };
+  }
   api("/api/overview").then((o) => {
     [["cProfiles", o.profiles], ["cUnis", o.universities], ["cFirms", o.firms]].forEach(([id, n]) => {
       const el = document.getElementById(id);
@@ -1977,33 +2012,95 @@ function viewHome() {
   }).catch(() => {});
 }
 
-// Ana sayfa başlığının arkasında noktalardan bir küre (three.js): kendi ekseninde döner, fareye doğru eğilir.
-async function hero3d() {
-  const c = $("[data-hero3d]");
-  if (!c || calmMotion()) return;
-  const T = await import("/static/vendor/three.module.min.js").catch(() => null);
-  if (!T || !c.isConnected) return;
-  const r = new T.WebGLRenderer({ canvas: c, alpha: true, antialias: true }), scene = new T.Scene(), cam = new T.PerspectiveCamera(40, 1, .1, 50), globe = new T.Group();
-  const color = getComputedStyle(document.documentElement).getPropertyValue("--iris").trim() || "#4a3cf5";
-  globe.add(new T.Points(new T.IcosahedronGeometry(3, 5), new T.PointsMaterial({ color, size: .04, transparent: true, opacity: .85 })));
-  globe.add(new T.LineSegments(new T.WireframeGeometry(new T.IcosahedronGeometry(3, 2)), new T.LineBasicMaterial({ color, transparent: true, opacity: .14 })));
-  scene.add(globe); cam.position.z = 7.4;
-  let mx = 0, my = 0;
-  c.closest(".hero").addEventListener("pointermove", (e) => { mx = e.clientX / innerWidth - .5; my = e.clientY / innerHeight - .5; }, { passive: true });
-  const tick = (t) => {
-    if (!c.isConnected) { r.dispose(); return; }
-    const w = c.clientWidth, h = c.clientHeight;
-    if (c.width !== w || c.height !== h) { r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
-    globe.rotation.y += (t / 9000 + mx * .8 - globe.rotation.y) * .06; globe.rotation.x += (my * .5 - globe.rotation.x) * .06;
-    r.render(scene, cam); requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
+// Çizgiler kitabın sırtında birleşiyor. Hareket yalnızca işaretçiyi izler.
+function bookPlate() {
+  const pages = Array.from({length: 32}, (_, i) => {
+    const t = i / 31;
+    return `<path d="M0 ${46+t*60} C55 ${-58+148*t} 120 ${-41+92*t} ${174+51*t} ${-126+169*t} L${218+15*t} ${-24+89*t} Q120 ${-2+78*t} 0 ${46+t*60}" opacity="${.94-t*.65}"/>`;
+  }).join("");
+  return `<svg viewBox="0 0 540 400" class="book-plate" aria-hidden="true" fill="none">
+    <defs>
+      <linearGradient id="inkPages" x2=".8" y2=".6"><stop stop-color="#fff"/><stop offset=".45" stop-color="#bcb0ff"/><stop offset="1" stop-color="#73e5f8"/></linearGradient>
+      <path id="inkStar" d="M0-14Q1-1 12 0Q1 1 0 14Q-1 1-12 0Q-1-1 0-14" fill="#fff"/>
+      <g id="inkLeaf" stroke="url(#inkPages)" stroke-width="1.1">${pages}</g>
+    </defs>
+    <g stroke="#cfc9ff" stroke-opacity=".35" stroke-width=".8">
+      <circle cx="270" cy="200" r="165" stroke-dasharray="2 6"/>
+      <circle cx="270" cy="200" r="122"/>
+      <ellipse cx="270" cy="200" rx="266" ry="90" transform="rotate(-26 270 200)"/>
+      <path d="M270 34V242M146 92l124 150L387 79" stroke-dasharray="3 5"/>
+    </g>
+    <g transform="translate(270 206)"><use href="#inkLeaf"/><use href="#inkLeaf" transform="scale(-1 1)"/></g>
+    <use href="#inkStar" transform="translate(270 80) scale(1.4)"/>
+    <use href="#inkStar" transform="translate(148 92) scale(.66)"/>
+    <use href="#inkStar" transform="translate(436 260) scale(.8)"/>
+    <g fill="#b1f6ff"><circle cx="387" cy="79" r="4"/><circle cx="63" cy="307" r="4"/><circle cx="270" cy="242" r="5"/></g>
+  </svg>`;
 }
+
+function searchBox() {
+  return `<div class="omni" id="omni">
+    <form class="input" role="search">${icon("search")}<input id="omniQ" autocomplete="off" aria-label="Akademisyen, üniversite, firma veya konu ara" placeholder="Akademisyen, üniversite, firma veya konu ara" spellcheck="false">
+    <button type="submit" aria-label="Ara">${icon("arrow")}</button></form>
+    <div class="omni-pop" id="omniPop" hidden></div>
+  </div>`;
+}
+
+function closeQuickSearch() {
+  const dialog = $("#quickSearch");
+  if (dialog.open) dismissCard(dialog, () => dialog.close());
+}
+$("#quickSearch").oncancel = e => { e.preventDefault(); closeQuickSearch(); };
+function quickSearch() {
+  if (!$("#modal").hidden || $("#app").inert) return;
+  if ($("#quickSearch").open) return;
+  if ($("#omniQ")) {
+    $("#omniQ").scrollIntoView({block:"center"});
+    $("#omniQ").focus();
+    return;
+  }
+  const dialog = $("#quickSearch");
+  dialog.innerHTML = `<header><h2>Hızlı arama</h2><button type="button" class="icon-btn" aria-label="Kapat">${icon("x")}</button></header>
+    ${searchBox()}<nav aria-label="Kısayollar">${$$("#nav a[data-nav]").slice(1).map(a =>
+      `<a href="${a.hash}">${icon($("i",a).dataset.icon)}${esc($(".nav-label",a).textContent)}</a>`).join("")}</nav>`;
+  $("header button",dialog).onclick = closeQuickSearch;
+  setupOmni();
+  dialog.showModal();
+  revealCard(dialog);
+  $("#omniQ").focus();
+}
+$("#quickLaunch").onclick = quickSearch;
+$("#quickLaunch kbd").textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
+$("#quickSearch").onclick = e => {
+  if (e.target.closest("a") || e.target === e.currentTarget) closeQuickSearch();
+};
+$("#quickSearch").onclose = e => { if (!e.target.open) e.target.replaceChildren(); };
+window.addEventListener("hashchange", () => {
+  const d = $("#quickSearch");
+  if (d.open) closeQuickSearch();
+});
+document.addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && !e.altKey && !e.isComposing) {
+    e.preventDefault();
+    quickSearch();
+  }
+  if (e.key === "Escape" && $("#quickSearch").open) {
+    e.preventDefault(); e.stopImmediatePropagation(); closeQuickSearch();
+  }
+}, true);
 
 // Tek arama kutusu: yerel öneriler (profil, üniversite, firma) + "akademisyen ara" ve "konu ara" eylemleri.
 function setupOmni() {
   const input = $("#omniQ"), pop = $("#omniPop");
-  typePlaceholder(input, ["Şimşek Demir", "Orta Doğu Teknik Üniversitesi", "Aselsan", "derin öğrenme", "Ömer Nezih Gerek"]);
+  const narrow = matchMedia("(max-width:600px)");
+  if (narrow.matches) input.placeholder = "Kişi, kurum veya konu ara";
+  input.form.onsubmit = e => {
+    e.preventDefault();
+    if (!input.value.trim()) { input.focus(); return; }
+    const selected = !pop.hidden && $(".omni-item.on", pop);
+    location.hash = selected ? selected.hash : "#/akademisyenler?q=" + encodeURIComponent(input.value.trim());
+    if (input.closest("#quickSearch")) closeQuickSearch();
+  };
   let seq = 0, timer, active = 0;
   const links = () => $$(".omni-item", pop);
   const mark = () => links().forEach((a, i) => a.classList.toggle("on", i === active));
@@ -2029,21 +2126,19 @@ function setupOmni() {
     if (fold(q).length < 2) { pop.hidden = true; return; }
     let d;
     try { d = await api(`/api/lookup?q=${encodeURIComponent(q)}`); } catch { d = { people: [], universities: [], firms: [] }; }
-    if (mine === seq && input.isConnected) draw(q, d);
+    if (mine === seq && input.isConnected && input.value.trim() === q && document.activeElement === input) draw(q, d);
   };
-  input.oninput = () => { clearTimeout(timer); timer = setTimeout(search, 160); };
+  input.oninput = () => { ++seq; pop.hidden = true; pop.replaceChildren(); clearTimeout(timer); timer = setTimeout(search, 160); };
   input.onfocus = () => { if (input.value.trim() && pop.innerHTML) pop.hidden = false; };
   input.onkeydown = (e) => {
     const all = links();
-    if (e.key === "Escape") { pop.hidden = true; return; }
+    if (e.key === "Escape") { ++seq; clearTimeout(timer); pop.hidden = true; return; }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (all.length) { active = (active + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length; mark(); all[active].scrollIntoView({ block: "nearest" }); }
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (!pop.hidden && all[active]) { location.hash = all[active].getAttribute("href"); return; }
-      const q = input.value.trim();
-      if (q) location.hash = `#/akademisyenler?q=${encodeURIComponent(q)}`;
+      input.form.requestSubmit();
     }
   };
   $$("[data-try]").forEach((b) => { b.onclick = () => { input.value = b.dataset.try; input.focus(); search(); }; });
@@ -2087,8 +2182,8 @@ function folderGrid(chats) {
     const ints = [...new Set(g.items.flatMap((c) => chatInterests(c).map(fold)))];
     const preview = g.items.slice(0, g.items.length > 9 ? 8 : 9), more = g.items.length - preview.length;
     return `<button type="button" class="folder" data-folder="${i}" style="--i:${Math.min(i, 16)}" data-q="${esc(fold(`${g.name} ${g.items.map((c) => c.name).join(" ")}`))}" data-ints="${esc(ints.join("|"))}" aria-label="${esc(g.name)}: ${g.items.length} profil">
-      <span class="folder-box"><span class="folder-icons">${preview.map((c) => `<span class="fi-cell">${avatar(c.name, profilePhoto(c))}</span>`).join("")}${more > 0 ? `<span class="fi-cell fi-more">+${more}</span>` : ""}</span></span>
-      <span class="folder-label"><b>${esc(g.name)}</b></span></button>`;
+      <span class="folder-box"><span class="folder-icons" data-size="${g.items.length > 4 ? "s" : g.items.length > 1 ? "m" : "l"}">${preview.map((c) => `<span class="fi-cell">${avatar(c.name, profilePhoto(c))}</span>`).join("")}${more > 0 ? `<span class="fi-cell fi-more">+${more}</span>` : ""}</span></span>
+      <span class="folder-label">${g.key !== "_" ? organizationLogo("universities",g.key,g.name,"folder-logo") : `<span class="folder-logo folder-none">${icon("users")}</span>`}<span><b>${esc(g.name)}</b><small>${fmtNum(g.items.length)} profil</small></span></span></button>`;
   }).join("")}</div>`;
 }
 // Yatay sayfalama: sürükleme iptalinde temel görünüm her zaman geri yüklenir.
@@ -2215,7 +2310,7 @@ document.addEventListener("click", (e) => {
 });
 // Apple Watch ızgarası: petek dizilim; merkeze yakın balon büyük ve öne, kenardakiler küçülüp geriye eğilir
 function mountWatch(body) {
-  const grid = $(".watch-grid", body), baseSize = body.classList.contains("firm-watch") ? 108 : 96;
+  const grid = $(".watch-grid", body);
   let zoom = 1, raf = 0, inertia = 0, items = [], positions = [], columns = 1, visible = new Set();
   body.tabIndex = 0; body.setAttribute("aria-label", "Firma peteği; ok tuşlarıyla gezin, artı ve eksiyle yakınlaştırın");
   const shell = document.createElement("div"); shell.className = "watch-shell"; body.before(shell); shell.appendChild(body);
@@ -2281,6 +2376,9 @@ function mountWatch(body) {
   body.addEventListener("click", event => {
     if (performance.now() < suppressUntil) { event.preventDefault(); event.stopPropagation(); }
   }, true);
+  // Position the centre of each tile, including partially filled rows.
+  const pitch = 148, rowHeight = 156;
+  let offsetX = 0, offsetY = 0;
   const paint = () => {
     if (raf) return;
     raf = requestAnimationFrame(() => {
@@ -2288,55 +2386,64 @@ function mountWatch(body) {
       if (!body.isConnected) return;
       const width = body.clientWidth, height = body.clientHeight;
       const cx = body.scrollLeft + width / 2, cy = body.scrollTop + height / 2;
-      const stepY = (baseSize + 30) * .866 * zoom;
-      const firstRow = Math.max(0, Math.floor((body.scrollTop - 180) / stepY));
-      const lastRow = Math.ceil((body.scrollTop + height + 180) / stepY);
-      const nextVisible = new Set();
-      for (let i = firstRow * columns; i < Math.min(items.length, (lastRow + 1) * columns); i++) {
-        const b = items[i], [x, y] = positions[i];
-        const px = x * zoom, py = y * zoom;
-        if (px < body.scrollLeft - 180 || px > body.scrollLeft + width + 180) continue;
-        nextVisible.add(i);
-        if (!visible.has(i)) b.style.visibility = "visible";
-        const dx = px + baseSize / 2 - cx, dy = py + baseSize / 2 - cy;
-        const d = Math.min(1.4, Math.hypot(dx / Math.max(1, width / 2), dy / Math.max(1, height / 2)));
-        const depth = Math.max(.48, 1 - .28 * d * d);
-        const bend = calmMotion() ? "" : ` perspective(900px) rotateX(${-dy / height * 12}deg) rotateY(${dx / width * 12}deg)`;
-        b.style.transform = `translate3d(${px}px, ${py}px, 0)${bend} scale(${zoom * depth})`;
-        b.style.setProperty("--shade", String(Math.min(.65, d * .38)));
+      const next = new Set();
+      const first = Math.max(0, Math.floor((body.scrollTop-offsetY)/(rowHeight*zoom))-1);
+      const last = Math.ceil((body.scrollTop+height-offsetY)/(rowHeight*zoom))+1;
+      for (let i=first*columns; i<Math.min(items.length,last*columns); i++) {
+        const [x,y] = positions[i], px = offsetX+x*zoom, py = offsetY+y*zoom;
+        if (Math.abs(px-cx) > width/2 + pitch*zoom) continue;
+        const el = items[i];
+        next.add(i);
+        if (!visible.has(i)) el.style.opacity = "1";
+        const dx = (px-cx)/width, dy = (py-cy)/height;
+        const depth = 1 - Math.min(.105, .22*(dx*dx+dy*dy));
+        el.style.transform = `translate3d(${Math.round(px)-66}px,${Math.round(py)-70}px,0) scale(${(zoom*depth).toFixed(3)})`;
       }
-      for (const i of visible) if (!nextVisible.has(i) && items[i]) items[i].style.visibility = "hidden";
-      visible = nextVisible;
+      for (const i of visible) if (!next.has(i) && items[i]) items[i].style.opacity = "0";
+      visible = next;
     });
   };
   const sizeCanvas = () => {
-    grid.style.width = `${Math.max(body.clientWidth, (columns + .5) * (baseSize + 30) * zoom + 40)}px`;
-    grid.style.height = `${Math.max(body.clientHeight, (Math.ceil(items.length / columns) * (baseSize + 30) * .866 + 80) * zoom)}px`;
+    const rows = Math.ceil(items.length/columns);
+    const w = pitch * (columns + (rows > 1 && columns > 1 ? .5 : 0));
+    const h = rowHeight * rows;
+    offsetX = Math.max(12, (body.clientWidth-w*zoom)/2);
+    offsetY = Math.max(18, (body.clientHeight-h*zoom)/2);
+    grid.style.width = `${Math.ceil(2*offsetX+w*zoom)}px`;
+    grid.style.height = `${Math.ceil(2*offsetY+h*zoom)}px`;
+    percentage.textContent = Math.round(zoom*100) + "%";
   };
   const layout = () => {
-    items = $$(".bubble:not([hidden])", grid);
-    columns = Math.max(3, Math.floor((body.clientWidth - 40) / (baseSize + 30)));
+    items = $$(".bubble:not([hidden])",grid);
+    const capacity = (body.clientWidth - 24)/pitch;
+    columns = Math.max(1, Math.min(items.length, Math.floor(capacity >= items.length ? capacity : capacity-.5)));
     visible = new Set();
-    positions = items.map((b, i) => {
-      const row = Math.floor(i / columns), col = i % columns;
-      b.style.left = "0"; b.style.top = "0"; b.style.visibility = "hidden";
-      b.querySelectorAll("img").forEach(img => { img.loading = "lazy"; img.decoding = "async"; });
-      return [20 + (col + (row % 2) * .5) * (baseSize + 30), 30 + row * (baseSize + 30) * .866];
+    positions = items.map((b,i) => {
+      const row = Math.floor(i/columns), col = i%columns;
+      const count = Math.min(columns,items.length-row*columns);
+      const stagger = columns === 1 || items.length <= columns ? 0 : count < columns ? .25 : (row%2)*.5;
+      b.style.opacity = "0";
+      b.style.transform = `translate3d(${col*pitch}px,${row*rowHeight}px,0)`;
+      return [(col+.5+stagger+(columns-count)/2)*pitch, (row+.5)*rowHeight];
     });
     sizeCanvas(); syncScroll(); paint();
   };
-  const zoomTo = (value, anchorX = body.clientWidth / 2, anchorY = body.clientHeight / 2) => {
+  const zoomTo = (value, anchorX = body.clientWidth/2, anchorY = body.clientHeight/2) => {
     cancelAnimationFrame(inertia); endDrag();
-    const oldZoom = zoom;
-    zoom = Math.max(.55, Math.min(2.2, value));
-    const x = (body.scrollLeft + anchorX) / oldZoom, y = (body.scrollTop + anchorY) / oldZoom;
-    sizeCanvas(); body.scrollLeft = x * zoom - anchorX; body.scrollTop = y * zoom - anchorY;
+    const x = (body.scrollLeft+anchorX-offsetX)/zoom, y = (body.scrollTop+anchorY-offsetY)/zoom;
+    zoom = Math.max(.65,Math.min(2,value));
+    sizeCanvas();
+    body.scrollLeft = offsetX+x*zoom-anchorX;
+    body.scrollTop = offsetY+y*zoom-anchorY;
     syncScroll(); paint();
   };
   const controls = document.createElement("div"); controls.className = "watch-zoom";
-  controls.innerHTML = '<button type="button" aria-label="Uzaklaştır">−</button><button type="button" aria-label="Yakınlaştır">+</button><button type="button">Sıfırla</button><small>Tekerlek: yakınlaştır · basılı tutup sürükle: gezin</small>';
-  shell.before(controls);
-  const buttons = $$("button", controls); buttons[0].onclick = () => zoomTo(zoom - .15); buttons[1].onclick = () => zoomTo(zoom + .15); buttons[2].onclick = () => { zoomTo(1); body.scrollTo(0, 0); };
+  controls.innerHTML = '<button type="button" aria-label="Uzaklaştır">−</button><button type="button" aria-label="Görünümü sıfırla" title="Sıfırla">100%</button><button type="button" aria-label="Yakınlaştır">+</button>';
+  $(".firm-tools",body.closest("#fBody")).append(controls);
+  const [minus,percentage,plus] = $$("button",controls);
+  minus.onclick = () => zoomTo(zoom-.15);
+  plus.onclick = () => zoomTo(zoom+.15);
+  percentage.onclick = () => { zoomTo(1); body.scrollTo(0,0); };
   body.addEventListener("wheel", e => { e.preventDefault(); const rect = body.getBoundingClientRect(); zoomTo(zoom * Math.exp(-e.deltaY * (e.deltaMode === 1 ? .03 : .002)), e.clientX - rect.left, e.clientY - rect.top); }, { passive: false });
   body.addEventListener("scroll", () => { syncScroll(); paint(); }, { passive: true });
   body.addEventListener("keydown", event => {
@@ -2346,17 +2453,17 @@ function mountWatch(body) {
   body.addEventListener("focusin", event => {
     const index = items.indexOf(event.target.closest(".bubble"));
     if (index < 0) return;
+    if (!event.target.matches(":focus-visible") || drag) return;
     const [x, y] = positions[index];
-    body.scrollTo({ left: x * zoom - body.clientWidth / 2 + baseSize / 2, top: y * zoom - body.clientHeight / 2 + baseSize / 2 });
+    body.scrollTo({ left: offsetX + x*zoom - body.clientWidth/2, top: offsetY + y*zoom - body.clientHeight/2 });
   });
   const observer = new ResizeObserver(() => { endDrag(); if (!body.isConnected) observer.disconnect(); else layout(); }); observer.observe(body);
-  requestAnimationFrame(layout);
+  layout();
   return { layout };
 }
-// Klasör açılışı: kutu yerinden büyüyerek ortaya gelir (iOS klasörü gibi), içeride profil listesi
+// Klasör paneli ve sayfalı profil listesi
 function openFolder(btn) {
   const g = S.folders?.[+btn.dataset.folder]; if (!g) return;
-  const from = $(".folder-box", btn).getBoundingClientRect();
   const layer = document.createElement("div");
   layer.className = "folder-layer";
   layer.innerHTML = `<div class="folder-scrim"></div><section class="folder-open" role="dialog" aria-modal="true" aria-label="${esc(g.name)}">
@@ -2364,29 +2471,24 @@ function openFolder(btn) {
       <div class="input slim">${icon("search")}<input placeholder="Bu klasörde ara" aria-label="Klasörde ara"></div><button class="icon-btn" type="button" data-folder-close aria-label="Kapat">${icon("x")}</button></header>
     <div class="folder-body"><div class="folder-pager"></div></div></section>`;
   document.body.appendChild(layer); hydrateIcons(layer);
-  const panel = $(".folder-open", layer), to = panel.getBoundingClientRect();
-  const sx = from.width / to.width, sy = from.height / to.height;
-  const dx = from.left + from.width / 2 - (to.left + to.width / 2), dy = from.top + from.height / 2 - (to.top + to.height / 2);
-  const ease = "cubic-bezier(.22,.9,.24,1)";
-  btn.classList.add("opening");
-  panel.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, borderRadius: "28px", opacity: .6 }, { transform: "none", borderRadius: "26px", opacity: 1 }], { duration: 620, easing: ease });
-  $(".folder-body", layer).animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 420, delay: 260, easing: ease, fill: "backwards" });
-  $(".folder-scrim", layer).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 480, easing: "ease-out" });
+  const panel = $(".folder-open", layer);
+  revealCard(panel, $(".folder-scrim", layer));
   const search = $("header input", layer);
   const pager = mountPager($(".folder-pager", layer), { per: 6, pageClass: "pcard-grid", empty: `<p class="faint">Eşleşen akademisyen yok.</p>`,
     render: (c) => `<button type="button" class="pcard" data-chat="${esc(c.id)}" aria-label="${esc(c.name)}">${avatar(c.name, profilePhoto(c), "av pcard-av")}<span class="pcard-name">${esc(c.name)}</span><span class="pcard-sub">${esc(c.title || "")}</span></button>` });
   pager.set(g.items);
   search.oninput = () => { const q = fold(search.value); pager.set(g.items.filter((c) => !q || fold(c.name).includes(q))); };
-  setTimeout(() => search.focus({ preventScroll: true }), 650);
+  search.focus({ preventScroll: true });
   let closing = false;
-  const finish = () => { layer.parentNode?.removeChild(layer); btn.classList.remove("opening"); document.removeEventListener("keydown", onKey); };
+  const finish = () => {
+    layer.remove();
+    document.removeEventListener("keydown", onKey);
+    if (btn.isConnected) btn.focus({preventScroll:true});
+  };
   const close = () => {
-    if (closing) return; closing = true;
-    const now = panel.getBoundingClientRect(), target = $(".folder-box", btn).getBoundingClientRect();
-    const ex = target.left + target.width / 2 - (now.left + now.width / 2), ey = target.top + target.height / 2 - (now.top + now.height / 2);
-    $(".folder-scrim", layer).animate([{ opacity: 1 }, { opacity: 0 }], { duration: 420, fill: "forwards" });
-    panel.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${ex}px, ${ey}px) scale(${target.width / now.width}, ${target.height / now.height})`, opacity: .3 }], { duration: 480, easing: ease, fill: "forwards" })
-      .finished.then(finish, finish);
+    if (closing) return;
+    closing = true;
+    dismissCard(panel, finish, $(".folder-scrim", layer));
   };
   const onKey = (e) => { if (e.key !== "Escape") return; if (layer.peek) layer.peek.close(); else close(); };
   document.addEventListener("keydown", onKey);
@@ -2405,14 +2507,13 @@ document.addEventListener("click", (e) => { const f = e.target.closest(".folder[
 
 // ------------------------------------------------------------- önizleme kartı (kişi / üniversite)
 const chatByName = (name) => S.chats.find((c) => fold(c.name) === fold(name || ""));
-const chatPerson = (c) => ({ chat: c.id, name: c.name, title: c.title, institution: c.institution, photo: profilePhoto(c), papers: c.papers, interests: chatInterests(c) });
+const chatPerson = (c) => ({ chat: c.id, name: c.name, email: c.email, title: c.title, institution: c.institution, photo: profilePhoto(c), papers: c.papers, interests: chatInterests(c) });
 function personPeekHtml(P) {
   return `<div class="peek-side"><div class="av peek-side-av"><span class="portrait-initials">${esc(initials(P.name))}</span>${safeImg(P.photo) ? `<img src="${esc(safeImg(P.photo))}" alt="${esc(P.name)}" onerror="this.remove()">` : ""}</div></div>
     <div class="peek-body">
-      <div class="peek-top"><div class="peek-mid"><span class="peek-title">${esc(P.title || "")}</span><h3>${esc(P.name)}</h3><span class="peek-dept" data-peek-dept>${esc(P.department || "")}</span></div>
+      <div class="peek-top"><div class="peek-mid"><span class="peek-title">${esc(P.title || "")}</span><h3>${esc(P.name)}</h3><span class="identity-mail" data-peek-email>${esc(P.email || "")}</span><span class="peek-dept" data-peek-dept>${esc(P.department || "")}</span></div>
         ${P.institution ? `<div class="peek-uni">${organizationLogo("universities", orgId(P.institution), P.institution, "peek-logo")}<span>${esc(P.institution)}</span></div>` : ""}</div>
       ${P.chat ? `<div class="peek-stats"><div><b>${fmtNum(P.papers)}</b><span>yayın</span></div><div><b data-peek-cites>…</b><span>atıf</span></div><div><b data-peek-src>…</b><span>kaynak</span></div><div><b data-peek-last>…</b><span>son yayın</span></div></div>` : ""}
-      <div class="peek-links" data-peek-links>${(P.links || []).join("")}</div>
       ${P.extra || ""}
       <div class="peek-actions">${P.chat ? `<button class="btn primary peek-go" type="button" data-peek-go="#/profil/${esc(P.chat)}">Profile git ${icon("arrow")}</button>`
         : `<button class="btn primary peek-go" type="button" data-peek-new="${esc(P.name)}">${icon("sparkle")}Profil çıkar</button>`}</div>
@@ -2429,11 +2530,7 @@ async function loadPersonPeek(peek, P) {
     $("[data-peek-cites]", peek).textContent = fmtNum(pubs.reduce((a, x) => a + (Number(x.citations) || 0), 0));
     $("[data-peek-src]", peek).textContent = Object.keys(r.by_source || {}).length;
     $("[data-peek-last]", peek).textContent = years.length ? Math.max(...years) : "—";
-    const email = y.email || p.email, links = p.links || {};
-    $("[data-peek-links]", peek).innerHTML = [...(P.links || []), email ? `<a class="chip" href="mailto:${esc(email)}">${icon("mail")}${esc(email)}</a>` : "",
-      !P.links?.length && safeUrl(links.yok) ? `<a class="chip" target="_blank" rel="noopener" href="${esc(safeUrl(links.yok))}">${icon("cap")}YÖK Akademik</a>` : "",
-      safeUrl(p.source_url) ? `<a class="chip" target="_blank" rel="noopener" href="${esc(safeUrl(p.source_url))}">${icon("building")}Kurum sayfası</a>` : ""].join("");
-    hydrateIcons(peek);
+    $("[data-peek-email]", peek).textContent = y.email || p.email || P.email || "";
   } catch { /* önizleme temel bilgilerle kalır */ }
 }
 // Kart yerinden büyüyerek açılır; klasör içindeyse klasör sola çekilir.
@@ -2444,48 +2541,49 @@ function openPeek(src, P, ctx = {}) {
   if (!layer) {
     own = true; layer = document.createElement("div"); layer.className = "folder-layer peek-layer";
     layer.innerHTML = `<div class="folder-scrim"></div>`; document.body.appendChild(layer);
-    $(".folder-scrim", layer).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, easing: "ease-out" });
   }
   if (layer.peek) layer.peek.close(true);
   $$(".peeked").forEach((r) => r.classList.remove("peeked"));
   src?.classList.add("peeked");
   const peek = document.createElement("section");
   peek.className = `peek peek-${P.kind || "person"}`; peek.setAttribute("role", "dialog"); peek.setAttribute("aria-label", P.name || "Önizleme");
-  peek.innerHTML = `<button class="icon-btn peek-x" type="button" data-peek-close aria-label="Kapat">${icon("x")}</button>${P.html || personPeekHtml(P)}`;
+  peek.innerHTML = `<button class="icon-btn peek-x" type="button" data-peek-close aria-label="Kapat">${icon("x")}</button>${P.html || personPeekHtml(panel ? {...P, institution: null} : P)}`;
   layer.appendChild(peek); hydrateIcons(peek);
 
-  const gap = 20, pw = Math.min(P.kind === "university" ? 600 : 760, innerWidth - 24);
-  peek.style.width = `${pw}px`;
-  let folderTo = "none", to;
+  function dock(active, animate) {
+    const left = panel.getBoundingClientRect().left;
+    layer.classList.toggle("has-person", active);
+    const dx = left - panel.getBoundingClientRect().left;
+    if (animate && dx) panel.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: 260, easing: ease });
+  }
   if (panel) {
-    const fr = panel.getBoundingClientRect(), wide = innerWidth >= fr.width * .9 + pw + gap + 48;
-    const scale = wide ? Math.min(1, (innerWidth - pw - gap - 48) / fr.width) : .94, fw = fr.width * scale, total = fw + gap + pw;
-    folderTo = wide ? `translateX(${(innerWidth - total) / 2 - (fr.left + (fr.width - fw) / 2)}px) scale(${scale})` : "scale(.94)";
-    to = wide ? { left: (innerWidth - total) / 2 + fw + gap } : { left: (innerWidth - pw) / 2 };
-    panel.animate([{ transform: "none" }, { transform: folderTo, filter: wide ? "none" : "brightness(.8)" }], { duration: 640, easing: ease, fill: "forwards" });
-  } else to = { left: (innerWidth - pw) / 2 };
-  const h = Math.min(peek.scrollHeight, innerHeight - 32);
-  Object.assign(peek.style, { left: `${to.left}px`, top: `${Math.max(16, (innerHeight - h) / 2)}px`, maxHeight: `${innerHeight - 32}px` });
-  if (!calmMotion()) {
-    if (P.enter) P.enter(peek);
-    else peek.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: ease });
+    dock(true, !calmMotion());
+    revealCard(peek, null, innerWidth > 700);
+  } else {
+    peek.style.width = `min(${P.kind === "university" ? 600 : 760}px, 100vw - 24px)`;
+    Object.assign(peek.style, { left: "50%", top: "50%", translate: "-50% -50%", maxHeight: "calc(100dvh - 32px)" });
+    revealCard(peek, $(".folder-scrim",layer));
   }
   const onKey = (e) => { if (e.key === "Escape" && own) api_.close(); };
   document.addEventListener("keydown", onKey);
   const api_ = {
     close(instant) {
       if (layer.peek !== api_) return; layer.peek = null; src?.classList.remove("peeked"); document.removeEventListener("keydown", onKey);
-      if (panel) panel.animate([{ transform: folderTo }, { transform: "none", filter: "none" }], { duration: instant ? 1 : 520, easing: ease, fill: "forwards" });
-      const done = () => { peek.remove(); if (own) layer.remove(); };
-      if (instant || calmMotion()) { done(); return; }
-      if (own) $(".folder-scrim", layer).animate([{ opacity: 1 }, { opacity: 0 }], { duration: 420, fill: "forwards" });
-      (P.leave ? P.leave(peek) : peek.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" })).finished.then(done, done);
+      const done = () => {
+        peek.remove();
+        if (own) layer.remove();
+        else if (panel && !layer.peek && !instant) dock(false, !calmMotion());
+      };
+      if (instant) { cardMotions.get(peek)?.cancel(); done(); return; }
+      dismissCard(peek, done, own ? $(".folder-scrim", layer) : null, !!panel && innerWidth > 700);
     },
     go(hash) {
-      // Kapanış sade: kart ve katman solar, sayfa küp geçişiyle gelir
-      const leave = [peek, ...(own ? [layer] : [layer])];
-      Promise.all(leave.map((n) => n.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: "ease-out", fill: "forwards" }).finished.catch(() => {})))
-        .then(() => { document.removeEventListener("keydown", onKey); if (ctx.finish) ctx.finish(); layer.remove(); location.hash = hash; });
+      dismissCard(peek, () => {
+        document.removeEventListener("keydown", onKey);
+        if (ctx.finish) ctx.finish();
+        else layer.remove();
+        location.hash = hash;
+      }, layer);
     },
   };
   layer.peek = api_;
@@ -2707,9 +2805,9 @@ async function viewPeople(q = "") {
     e[2]++; interestMap.set(fold(x), e);
   }));
   const interestOpts = [...interestMap.values()].sort((a, b) => b[2] - a[2] || a[1].localeCompare(b[1], "tr"));
-  setView(`<div class="section-head"><div><h1>Akademisyenler</h1><p>Adı YÖK'te arayın, doğru kişiyi seçin; profil tüm kaynaklardan hazırlansın.</p></div>
-      <div class="actions"><button class="btn ghost sm" type="button" data-byurl>${icon("globe")}Site bağlantısıyla başlat</button></div></div>
-    <form class="card quick-search" id="pSearch"><div class="input">${icon("search")}<input id="pQ" value="${esc(q)}" placeholder="Ad Soyad, ör. Şimşek Demir" autocomplete="off"></div>
+  setView(`<div class="section-head"><div><h1>Akademisyenler</h1><p>YÖK Akademik’te bir isim arayın veya incelediğiniz profillere dönün.</p></div>
+      </div>
+    <form class="card quick-search" id="pSearch"><div class="input">${icon("search")}<input id="pQ" value="${esc(q)}" placeholder="Ad Soyad, ör. Şimşek Demir" aria-label="Akademisyen adı ve soyadı" autocomplete="off"></div>
       <button class="btn primary" type="submit">YÖK'te ara</button></form>
     <div id="pResults"></div>
     <div class="row-head"><h3>İncelenen profiller</h3><span class="count">${S.chats.length}</span><span class="spacer"></span>
@@ -2954,23 +3052,112 @@ function viewJob(jid) {
 }
 
 // =================================================================== ÜNİVERSİTELER (YÖK)
+// Dizin kapağı için ölçeklenebilir kampüs çizimi.
+function campusPrint() {
+  const repeat = (n, step, motif) => Array.from({length:n}, (_,i) =>
+    `<g transform="translate(${i*step} 0)">${motif}</g>`).join("");
+  const wing = `<path fill="#173558" d="M0 209V104L28 82H174L202 104V209Z"/>
+    <path d="M0 104H202M0 110H202M0 156H202M0 161H202M0 203H202"/>
+    <g transform="translate(11 117)">${repeat(8,23,'<path d="M0 32V8a7 7 0 0 1 14 0V32ZM7 1V32M0 11H14M0 78V52H14V78ZM7 52V78M0 62H14"/>')}</g>`;
+  const tree = `<path fill="#133355" d="M0 187Q-26 182 0 101Q26 182 0 187Z"/><path d="M0 150V211m0-37 6-11m-6 17-7-13"/>`;
+  return `<svg class="campus-print" aria-hidden="true" viewBox="0 0 640 240" fill="none">
+    <circle cx="473" cy="89" r="62" fill="#ffcf91"/>
+    <g stroke="#8be8e1" stroke-width=".8" opacity=".56">
+      <path d="M20 154Q131 77 210 120T380 126T640 118M0 170Q130 103 220 134T420 142T640 129"/>
+      <path d="M65 83H196M150 75H230M429 56H582M42 94H130M523 65H607"/>
+      <circle cx="473" cy="89" r="71" stroke-dasharray="2 4"/>
+      <path d="M223 34l4 5 6-8m-22 13 4 4 5-6m161-15 4 4 6-8"/>
+    </g>
+    <g stroke="#a9e0e1" stroke-width="1.25" stroke-linejoin="round">
+      <g transform="translate(70 0)">${wing}</g><g transform="translate(368 0)">${wing}</g>
+      <path fill="#193658" d="M276 103V64Q320-21 364 64V103Z"/>
+      <path d="M320 20V4M314 22Q291 42 291 64M326 22Q349 42 349 64M320 20V63M271 64H369V70H271Z"/>
+      <path fill="#193658" stroke="#ffdaac" d="M208 121L320 65L432 121Z M229 116L320 73L411 116Z"/>
+      <circle cx="320" cy="98" r="11" stroke="#ffdaac"/><path d="M320 90V98L326 101"/>
+      <path fill="#173355" d="M214 121H426V130H214Z M219 130H421V204H219Z"/>
+      <g transform="translate(221 130)">${repeat(6,36,'<path d="M0 0H18L15 5H3ZM3 5V69H15V5M7 6V69M11 6V69M0 74V69H18V74Z"/>')}</g>
+      <path d="M210 204H430V210H210ZM202 210H438V216H202ZM193 216H447V222H193ZM19 210H202M438 210H620M92 222H184M456 222H565"/>
+      <g transform="translate(38 0)">${tree}</g><g transform="translate(62 40) scale(.8)">${tree}</g>
+      <g transform="translate(573 0)">${tree}</g><g transform="translate(602 38) scale(.82)">${tree}</g>
+    </g></svg>`;
+}
+
 async function viewUnis() {
-  setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Üniversiteler" }]);
-  setView(`<div class="section-head"><div><h1>Üniversiteler</h1><p id="uSub">YÖK Akademik'teki üniversiteler. Birini seçin: fakülte, bölüm, kadro.</p></div></div>
-    <div class="toolbar"><div class="input">${icon("search")}<input id="uQ" placeholder="Üniversite ara" autocomplete="off"></div></div>
-    <div id="uGrid" class="uni-grid">${skeleton(6)}</div>`);
-  let u;
-  try { u = await api("/api/universities"); } catch (e) { $("#uGrid").innerHTML = `<div class="card">${emptyState("building", "Liste alınamadı", esc(e.message))}</div>`; hydrateIcons($("#uGrid")); return; }
-  const grid = $("#uGrid");
-  if (!grid) return;
-  $("#uSub").textContent = `YÖK Akademik'teki ${u.items.length} üniversite. Birini seçin: fakülte, bölüm, kadro.`;
+  setCrumbs([{ label:"Ana sayfa", href:"#/" }, { label:"Üniversiteler" }]);
+  const root = setView(`
+    <header class="campus-head">
+      ${campusPrint()}
+      <div class="campus-copy">
+        <div class="campus-eyebrow">${icon("building")} YÖK Akademik</div>
+        <h1>Üniversiteler</h1>
+        <label class="input">${icon("search")}<input id="uQ" type="search" placeholder="Üniversite adı veya kısaltması" aria-label="Üniversite ara" autocomplete="off"></label>
+      </div>
+    </header>
+    <div id="uSub" role="status" class="campus-summary"></div>
+    <div id="uGrid" class="uni-grid">${skeleton(6)}</div>`, "campus-directory");
+  const grid = $("#uGrid",root), query = $("#uQ",root);
+  let items;
+  try { ({items} = await api("/api/universities")); }
+  catch (e) {
+    grid.innerHTML = emptyState("building","Liste alınamadı",esc(e.message));
+    return;
+  }
+  if (!root.isConnected) return;
   grid.className = "";
-  const cols = Math.max(2, Math.floor((grid.clientWidth + 14) / 204));
-  const pager = mountPager(grid, { per: cols * 3, pageClass: "uni-grid", empty: `<p class="faint">Üniversite bulunamadı.</p>`,
-    render: (x) => `<a class="card uni-card" data-uni-peek="${esc(x.id)}" href="#/universite/${esc(x.id)}">
-    ${organizationLogo("universities", x.id, x.name, "uni-mark")}<span class="uc-main"><b>${esc(x.name)}</b>${x.people.length ? `<span>${x.people.length} profil incelendi</span>` : ""}</span></a>` });
-  pager.set(u.items);
-  $("#uQ").oninput = (e) => { const q = fold(e.target.value); pager.set(u.items.filter((x) => !q || fold(x.name).includes(q))); };
+  // Measure the stationary link, never the tilted face.
+  const tiltEnabled = matchMedia("(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)");
+  let target = null, frame = 0, x = 0, y = 0;
+  function clearTilt() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    if (!target) return;
+    target.classList.remove("is-raised");
+    target.firstElementChild.style.removeProperty("--pitch");
+    target.firstElementChild.style.removeProperty("--yaw");
+    target = null;
+  }
+  function tilt(event) {
+    const card = event.target.closest(".uni-card");
+    if (target !== card) clearTilt();
+    if (!card || event.buttons || event.pointerType === "touch" || !tiltEnabled.matches || grid.classList.contains("dragging")) {
+      clearTilt();
+      return;
+    }
+    target = card;
+    x = event.clientX; y = event.clientY;
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (!target?.isConnected) return clearTilt();
+      const r = target.getBoundingClientRect();
+      const face = target.firstElementChild;
+      face.style.setProperty("--pitch", ((.5-(y-r.top)/r.height)*15).toFixed(2)+"deg");
+      face.style.setProperty("--yaw", (((x-r.left)/r.width-.5)*18).toFixed(2)+"deg");
+      target.classList.add("is-raised");
+    });
+  }
+  grid.addEventListener("pointermove",tilt,{passive:true});
+  grid.addEventListener("pointerover",tilt,{passive:true});
+  for (const type of ["pointerleave","pointerdown","pointercancel","focusout"]) grid.addEventListener(type,clearTilt);
+  const pager = mountPager(grid, { per: 12, pageClass:"uni-grid",
+    empty: '<p class="campus-empty">Bu seçimle eşleşen üniversite bulunamadı.</p>',
+    render: x => `<a class="uni-card" data-uni-peek="${esc(x.id)}" href="#/universite/${encodeURIComponent(x.id)}">
+      <span class="campus-face"><span class="campus-stripe" aria-hidden="true"></span>
+      ${organizationLogo("universities",x.id,x.name,"uni-mark")}
+      <span class="uc-main"><b>${esc(x.name)}</b><span>${x.people.length ? icon("users")+" "+fmtNum(x.people.length)+" profil incelendi" : "Üniversiteyi keşfet"}</span></span>
+      <span class="campus-open">${icon("arrow")}</span></span></a>` });
+  function draw() {
+    const q = fold(query.value);
+    const list = items.filter(x => {
+      const name = fold(x.name);
+      return !q || name.includes(q) || name.split(" ").map(w=>w[0]).join("").startsWith(q);
+    });
+    clearTilt();
+    $("#uSub",root).textContent = `${list.length} üniversite`;
+    pager.set(list);
+  }
+  query.oninput = draw;
+  draw();
 }
 
 async function viewUni(uid) {
@@ -2981,16 +3168,16 @@ async function viewUni(uid) {
       <div class="col-filter"><div class="input">${icon("search")}<input data-filter="${id}" placeholder="${ph}"></div></div>
       <div class="col-body">${body}</div></section>`;
   setView(`<section class="card identity-hero identity-org" data-org-brand>
-      <div class="identity-cover" aria-hidden="true"></div>
       <div class="identity-main">
         <div class="identity-avatar" id="uLogo">${organizationLogo("universities", uid, d.data?.name || "Üniversite", "hero-logo")}</div>
-        <div class="identity-info"><h1 id="uName">${esc(d.data?.name || "Üniversite")}</h1><div class="meta" id="uMeta"></div></div>
+        <div class="identity-info"><div class="uni-kicker">Üniversite profili</div><h1 id="uName">${esc(d.data?.name || "Üniversite")}</h1><div class="meta" id="uMeta"></div></div>
         <div class="kebab"><button class="icon-btn kebab-btn" type="button" aria-label="Ayarlar ve yenileme" title="Ayarlar ve yenileme">${icon("settings")}</button><div class="kebab-menu" id="uAct" hidden></div></div>
-      </div></section>
-    <div class="audience-tabs" role="tablist" aria-label="Üniversite görünümü"><button data-audience="overview" type="button" role="tab" aria-controls="universityOverview">Genel bilgiler</button><button class="active" data-audience="academic" type="button" role="tab" aria-selected="true" aria-controls="academicUniversity">${icon("users")}Akademisyen bakışı</button><button data-audience="student" type="button" role="tab" aria-selected="false" aria-controls="studentView">${icon("cap")}Öğrenci bakışı</button><button data-audience="candidate" type="button" role="tab" aria-selected="false" aria-controls="candidateView">${icon("grid")}Aday danışmanı</button><button data-audience="career" type="button" role="tab" aria-selected="false" aria-controls="careerView">${icon("briefcase")}Meslek Danışmanı</button><button data-audience="ai" type="button" role="tab" aria-selected="false" aria-controls="aiView">${icon("sparkle")}AI asistan</button></div>
-    <div id="academicUniversity" role="tabpanel"><div class="miller">${col("colFac", "layers", "Fakülte ve yüksekokullar", "Birimlerde ara", skeleton(7))}
+      </div>
+      <div id="uFigures" class="uf-stats"><div><b>…</b><span>akademik birim</span></div></div></section>
+    <div class="detail-layout uni-layout"><div class="audience-tabs tabs" role="tablist" aria-label="Üniversite görünümü"><button data-audience="overview" type="button" role="tab" aria-controls="universityOverview">${icon("building")}Genel bakış</button><button class="active" data-audience="academic" type="button" role="tab" aria-selected="true" aria-controls="academicUniversity">${icon("users")}Akademisyen bakışı</button><button data-audience="student" type="button" role="tab" aria-selected="false" aria-controls="studentView">${icon("cap")}Öğrenci bakışı</button><button data-audience="candidate" type="button" role="tab" aria-selected="false" aria-controls="candidateView">${icon("grid")}Aday danışmanı</button><button data-audience="career" type="button" role="tab" aria-selected="false" aria-controls="careerView">${icon("briefcase")}Meslek Danışmanı</button></div>
+    <div class="uni-content"><div id="academicUniversity" role="tabpanel"><div class="miller">${col("colFac", "layers", "Fakülte ve yüksekokullar", "Birimlerde ara", skeleton(7))}
       ${col("colDep", "grid", "Bölümler", "Bölümlerde ara", `<div class="col-empty">Soldan bir fakülte seçin.</div>`)}
-      ${col("colStaff", "users", "Akademisyenler", "Akademisyenlerde ara", `<div class="col-empty">Bir bölüm seçin.</div>`)}</div></div><div id="studentView" role="tabpanel" hidden></div><div id="careerView" role="tabpanel" hidden></div><div id="candidateView" role="tabpanel" hidden></div><div id="universityOverview" role="tabpanel" hidden></div><div id="aiView" role="tabpanel" hidden></div><div id="uniUrap" hidden></div><div id="uniCriteria" hidden></div><div id="uniQuality" hidden></div><div id="uniPatents" hidden></div><div id="uniProjects" hidden></div><div id="uniTeknofest" hidden></div>`);
+      ${col("colStaff", "users", "Akademisyenler", "Akademisyenlerde ara", `<div class="col-empty">Bir bölüm seçin.</div>`)}</div></div><div id="studentView" role="tabpanel" hidden></div><div id="careerView" role="tabpanel" hidden></div><div id="candidateView" role="tabpanel" hidden></div><div id="universityOverview" role="tabpanel" hidden></div><div id="uniUrap" hidden></div><div id="uniYok" hidden></div><div id="uniCriteria" hidden></div><div id="uniQuality" hidden></div><div id="uniPatents" hidden></div><div id="uniProjects" hidden></div><div id="uniTeknofest" hidden></div></div></div>`);
   if (d.data?.name) { $("#uName").dataset.typed = d.data.name; typeText($("#uName"), d.data.name); }
   const facultyColumn = $("#colFac");
   if (!d.data) {
@@ -3019,192 +3206,56 @@ function studentState(d) {
   d.studentFaculties ||= new Map(); d.studentFacultyPending ||= new Map();
   return d;
 }
-const studentChats = new Map();
-function studentChatState(d) {
-  if (!studentChats.has(d.id)) studentChats.set(d.id, { messages: [], request: null, error: "" });
-  return studentChats.get(d.id);
-}
-function studentAssistantHtml(d) {
-  return `<aside class="student-assistant" aria-labelledby="studentAssistantTitle" data-student-chat="${esc(d.id)}">
-    <header class="student-assistant-head"><span class="student-assistant-symbol">${icon("sparkle")}</span><div><h3 id="studentAssistantTitle">Öğrenci asistanı</h3><p>${esc(d.data.name)}</p></div><button class="icon-btn" type="button" data-student-chat-clear aria-label="Sohbeti temizle" title="Sohbeti temizle">${icon("trash")}</button></header>
-    <p class="student-assistant-intro">Programlar, dersler ve öğrenci yaşamı hakkında sor. Yanıtın kaynaklarını birlikte incele.</p>
-    <div class="student-chat-suggestions">${["Yüksek lisans programları neler?", "Erasmus hakkında bilgi verir misin?", "Ücret ve burs bilgileri neler?"].map((q) => `<button type="button" data-student-question="${esc(q)}">${esc(q)}</button>`).join("")}</div>
-    <div class="student-chat-scope" data-student-chat-scope hidden></div>
-    <div class="student-chat-thread" role="log" aria-live="polite" aria-relevant="additions" aria-label="Öğrenci asistanı sohbeti"></div>
-    <div class="student-assistant-status" role="status" aria-live="polite"></div>
-    <form class="student-chat-form"><label class="sr-only" for="studentQuestion">Öğrenci asistanına sor</label><div class="chat-bar"><textarea id="studentQuestion" rows="1" maxlength="1000" placeholder="Örneğin: İlk yıl hangi dersler var?" required></textarea><button class="chat-send" type="submit" data-student-chat-submit aria-label="Gönder" title="Gönder (Enter) · yeni satır: Shift+Enter">${icon("send")}</button></div></form>
-  </aside>`;
-}
-function drawStudentChat(d) {
-  const host = $("[data-student-chat]");
-  if (S.uni !== d || !host || host.dataset.studentChat !== d.id) return;
-  const chat = studentChatState(d), pending = Boolean(chat.request), thread = $(".student-chat-thread", host);
-  const previous = thread._messages || [];
-  const keepMessages = previous.length <= chat.messages.length && previous.every((message, i) => message === chat.messages[i]);
-  const firstNew = keepMessages ? previous.length : 0;
-  const changed = !keepMessages || firstNew < chat.messages.length;
-  const nearEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
-  if (!keepMessages) thread.replaceChildren();
-  if (firstNew < chat.messages.length) thread.insertAdjacentHTML("beforeend", chat.messages.slice(firstNew).map((message) => {
-    const sources = (message.sources || []).filter((source) => /^[SW]\d+$/.test(source.id) && safeUrl(source.url));
-    let content = esc(message.content).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>");
-    if (message.role === "assistant") content = content.replace(/\[(S\d+)\]/g, (label, id) => {
-      const source = sources.find((item) => item.id === id);
-      return source ? `<a href="${esc(safeUrl(source.url))}" target="_blank" rel="noopener" title="${esc(source.title)}">${label}</a>` : label;
-    });
-    return `<article class="student-chat-message ${message.role === "user" ? "user" : "assistant"} pop"><div class="student-chat-bubble"><p>${content}</p>${sources.length ? `<div class="student-chat-sources">${sources.map((source) => `<a href="${esc(safeUrl(source.url))}" target="_blank" rel="noopener">${icon("external")}<span>[${source.id}] ${esc(source.title || "Resmî kaynak")}</span></a>`).join("")}</div>` : ""}</div></article>`;
-  }).join(""));
-  thread._messages = chat.messages.slice();
-  // Model yanıtlarken: sohbetin sonunda "düşünüyor" balonu (zıplayan noktalar + sırayla değişen durum yazısı).
-  $(".student-chat-thinking", thread)?.remove();
-  clearInterval(thread._thinkTimer);
-  if (pending) {
-    const steps = ["Düşünüyor", "Verilere bakıyor", "Yanıtı yazıyor"];
-    thread.insertAdjacentHTML("beforeend", `<article class="student-chat-message assistant student-chat-thinking pop"><div class="student-chat-bubble"><span class="think-dots"><i></i><i></i><i></i></span><em>${steps[0]}…</em></div></article>`);
-    let k = 0;
-    thread._thinkTimer = setInterval(() => { const el = $(".student-chat-thinking em", thread); if (!el) { clearInterval(thread._thinkTimer); return; } k = Math.min(k + 1, steps.length - 1); el.textContent = `${steps[k]}…`; }, 1400);
-  } else if (firstNew < chat.messages.length && chat.messages.at(-1)?.role === "assistant" && !calmMotion()) {
-    // Yeni yanıt: metin daktilo gibi yazılır (kaynak bağlantıları yazım bitince görünür).
-    const para = $(".student-chat-message.assistant:last-child .student-chat-bubble p", thread);
-    if (para) {
-      const full = para.innerHTML, words = full.split(/(\s+)/);
-      const srcBox = para.parentElement.querySelector(".student-chat-sources"); if (srcBox) srcBox.style.opacity = "0";
-      let n = 0; para.innerHTML = "";
-      const step = Math.max(1, Math.ceil(words.length / 90));
-      const tick = () => {
-        if (!para.isConnected) return;
-        n = Math.min(words.length, n + step); para.innerHTML = words.slice(0, n).join("");
-        thread.scrollTop = thread.scrollHeight;
-        if (n < words.length) setTimeout(tick, 16); else { para.innerHTML = full; if (srcBox) { srcBox.style.transition = "opacity .3s"; srcBox.style.opacity = "1"; } }
-      };
-      tick();
-    }
-  }
-  thread.hidden = !chat.messages.length && !pending;
-  host.setAttribute("aria-busy", String(pending));
-  thread.setAttribute("aria-busy", String(pending));
-  $(".student-chat-suggestions", host).hidden = chat.messages.length > 0;
-  $$("[data-student-question]", host).forEach((button) => { button.disabled = pending; });
-  $("[data-student-chat-submit]", host).disabled = pending;
-  $(".student-chat-form", host).setAttribute("aria-busy", String(pending));
-  $(".student-assistant-status", host).innerHTML = pending ? "" : chat.error ? `<span class="student-chat-notice">${esc(chat.error)}</span>` : "";
-  const scope = $("[data-student-chat-scope]", host), department = d.studentChatScope?.department;
-  scope.hidden = !department;
-  scope.innerHTML = department ? `<span>${esc(department)}</span><button class="icon-btn" type="button" data-student-chat-general aria-label="Üniversite geneline dön" title="Üniversite geneline dön">${icon("x")}</button>` : "";
-  if (department) $("[data-student-chat-general]", scope).onclick = () => { d.studentChatScope = null; drawStudentChat(d); };
-  if (pending || (changed && (nearEnd || chat.messages.at(-1)?.role === "user"))) thread.scrollTop = thread.scrollHeight;
-}
-function bindStudentChat(d) {
-  const host = $("[data-student-chat]"), form = $(".student-chat-form", host), input = $("textarea", form);
-  const askStudent = async (question) => {
-    const chat = studentChatState(d);
-    question = String(question || "").trim().slice(0, 1000);
-    if (!question || chat.request || S.uni !== d) return;
-    const history = chat.messages.slice(-10).map((message) => ({ role: message.role, content: message.content.slice(0, 2000) }));
-    const controller = new AbortController(), scope = d.studentChatScope || {};
-    chat.request = controller; chat.error = "";
-    chat.messages.push({ role: "user", content: question });
-    input.value = ""; drawStudentChat(d);
-    const timeout = setTimeout(() => controller.abort(), 150000);
-    try {
-      const data = await api(`/api/universities/${encodeURIComponent(d.id)}/student/chat`, {
-        method: "POST", quiet: true, signal: controller.signal,
-        body: JSON.stringify({ question, messages: history, faculty: scope.faculty || "", department: scope.department || "" }),
-      });
-      if (chat.request !== controller) return;
-      if (typeof data.answer !== "string" || !data.answer.trim()) throw new Error("Asistandan yanıt alınamadı.");
-      chat.messages.push({ role: "assistant", content: data.answer, sources: Array.isArray(data.sources) ? data.sources : [] });
-      chat.messages = chat.messages.slice(-40);
-    } catch (error) {
-      if (chat.request !== controller) return;
-      chat.error = error.name === "AbortError" ? "Yanıt bekleme süresi doldu. Sorunu yeniden gönderebilirsin." : error.status === 404 ? "Öğrenci asistanına bağlanılamadı. Uygulamanın güncel sürümünü açıp yeniden dene." : error.message;
-      if (input.isConnected && !input.value.trim()) input.value = question;
-    } finally {
-      clearTimeout(timeout);
-      if (chat.request === controller) {
-        chat.request = null;
-        if (S.uni?.id === d.id) drawStudentChat(S.uni);
-      }
-    }
+// Grow from the currently visible size, including when the user reverses direction.
+const foldMotion = new WeakMap();
+function resizeFold(el, start, end, finish, opening = true) {
+  foldMotion.get(el)?.cancel();
+  foldMotion.delete(el);
+  if (calmMotion() || !el.animate || Math.abs(start-end)<1) { finish?.(); return; }
+  const motion = el.animate([
+    {height:start+"px",overflow:"clip"},
+    {height:end+"px",overflow:"clip"}
+  ], {duration:opening ? 340 : 245,easing:"cubic-bezier(.22,.72,.24,1)"});
+  foldMotion.set(el,motion);
+  motion.onfinish = () => {
+    if (foldMotion.get(el)!==motion) return;
+    foldMotion.delete(el);
+    finish?.();
   };
-  form.onsubmit = (event) => { event.preventDefault(); void askStudent(input.value); };
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); form.requestSubmit(); }
-  });
-  $$("[data-student-question]", host).forEach((button) => { button.onclick = () => { void askStudent(button.dataset.studentQuestion); }; });
-  $("[data-student-chat-clear]", host).onclick = () => {
-    const chat = studentChatState(d);
-    chat.request?.abort(); chat.request = null; chat.messages = []; chat.error = "";
-    drawStudentChat(d); input.focus();
-  };
-  drawStudentChat(d);
 }
-const studentDisclosureStates = new WeakMap();
-function moveStudentDisclosure(details, expanded, fromHeight) {
-  const summary = $(":scope > summary", details), content = summary?.nextElementSibling;
-  if (!summary || !content) return;
-  const previous = studentDisclosureStates.get(details);
-  const start = fromHeight ?? details.getBoundingClientRect().height;
-  if (previous) {
-    cancelAnimationFrame(previous.frame); previous.observer?.disconnect();
-    if (previous.animation) { previous.animation.onfinish = null; previous.animation.cancel(); }
-  }
-  const state = { expanded, animation: null, frame: null, observer: null, target: null };
-  studentDisclosureStates.set(details, state);
-  summary.setAttribute("aria-expanded", String(expanded));
-  const finish = () => {
-    if (studentDisclosureStates.get(details) !== state) return;
-    state.observer?.disconnect(); state.animation = null;
-    details.open = expanded; delete details.dataset.animating;
-    content.inert = !expanded;
-  };
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches || typeof details.animate !== "function") { finish(); return; }
-  details.open = true; content.inert = !expanded; details.dataset.animating = "true";
-  const px = (value) => parseFloat(value) || 0;
-  const targetHeight = () => {
-    const outer = getComputedStyle(details), inner = getComputedStyle(content);
-    return summary.getBoundingClientRect().height + px(outer.paddingTop) + px(outer.paddingBottom)
-      + px(outer.borderTopWidth) + px(outer.borderBottomWidth)
-      + (expanded ? content.getBoundingClientRect().height + px(inner.marginTop) + px(inner.marginBottom) : 0);
-  };
-  const animate = (from) => {
-    if (!details.isConnected || studentDisclosureStates.get(details) !== state) { finish(); return; }
-    state.target = targetHeight();
-    state.animation = details.animate([{ height: `${from}px` }, { height: `${state.target}px` }],
-      { duration: 280, easing: "cubic-bezier(.22,.75,.25,1)" });
-    state.animation.onfinish = finish;
-  };
-  // Native toggle handlers can populate the selected branch before measuring it.
-  state.frame = requestAnimationFrame(() => {
-    animate(start);
-    if (expanded && typeof ResizeObserver === "function" && state.animation) {
-      state.observer = new ResizeObserver(() => {
-        if (!state.animation || Math.abs(targetHeight() - state.target) < 1) return;
-        const current = details.getBoundingClientRect().height;
-        state.animation.onfinish = null; state.animation.cancel(); animate(current);
-      });
-      state.observer.observe(content);
-    }
-  });
+function softenChange(el, change) {
+  const height = el.offsetHeight;
+  foldMotion.get(el)?.cancel();
+  change();
+  resizeFold(el,height,el.offsetHeight);
 }
-function bindStudentMotion(root) {
-  $$("details.student-accordion, details.student-term, details.student-course, details.student-links", root).forEach((details) => {
-    if (details.dataset.motionBound) return;
-    details.dataset.motionBound = "1";
-    const summary = $(":scope > summary", details);
-    summary.setAttribute("aria-expanded", String(details.open));
-    summary.addEventListener("click", (event) => {
-      if (event.target.closest("a, button, input, select, textarea")) return;
-      event.preventDefault();
-      moveStudentDisclosure(details, !(studentDisclosureStates.get(details)?.expanded ?? details.open));
-    });
+
+// Older engines without intrinsic-size interpolation need measured heights.
+if (!(CSS.supports("selector(details::details-content)") && CSS.supports("interpolate-size:allow-keywords") && CSS.supports("transition-behavior:allow-discrete"))) {
+  document.addEventListener("click", event => {
+    const summary = event.target.closest("summary");
+    const box = summary?.parentElement;
+    if (!box?.matches("details:not(.source-picker)") || event.defaultPrevented || calmMotion() ||
+        event.target.closest("a,button,input,select,textarea,label,[contenteditable]")) return;
+    event.preventDefault();
+    const opening = !box.open || box.hasAttribute("data-closing");
+    const start = box.offsetHeight;
+    foldMotion.get(box)?.cancel();
+    box.toggleAttribute("data-closing", !opening);
+    box.open = true;
+    const css = getComputedStyle(box);
+    const closed = summary.offsetHeight + ["paddingTop","paddingBottom","borderTopWidth","borderBottomWidth"]
+      .reduce((sum,k)=>sum+(parseFloat(css[k])||0),0);
+    resizeFold(box,start,opening ? box.offsetHeight : closed,()=>{
+      if (!opening) box.open = false;
+      box.removeAttribute("data-closing");
+    },opening);
   });
 }
 function updateStudentContent(details, render) {
-  const previous = details.getBoundingClientRect().height;
-  render();
-  bindStudentMotion(details);
-  if (details.open && studentDisclosureStates.get(details)?.expanded !== false) moveStudentDisclosure(details, true, previous);
+  const box = details.querySelector(":scope > .student-content");
+  if (!box || !box.offsetHeight || box.offsetHeight > innerHeight * 2) return render();
+  softenChange(box,render);
 }
 // Sayfa başlığı: "Home | Erasmus", "Ostim Teknik Üniversitesi : Yüksek Lisans" → anlamlı parça
 function cleanPageTitle(t, fallback = "Resmî sayfa") {
@@ -3331,8 +3382,6 @@ const CAMPUS_CARDS = [["transit", "Ulaşım", "transit", "#d92d20", ["rail", "bu
   ["dorm", "Yurtlar", "dorm", "#0a97d9", ["dorm"]], ["library", "Kütüphaneler", "library", "#3b5bdb", ["library"]], ["sport", "Spor", "sport", "#e8590c", ["sport"]]];
 function campusMapHtml(m) {
   if (!m?.center) return "";
-  const { lat, lon } = m.center, d = 0.011;
-  const src = `https://www.openstreetmap.org/export/embed.html?bbox=${lon - d * 2.2},${lat - d},${lon + d * 2.2},${lat + d}&layer=mapnik&marker=${lat},${lon}`;
   CAMPUS.map = m;
   const group = (key) => (m.groups || []).find((g) => g.key === key);
   const cards = CAMPUS_CARDS.map(([key, title, ic, color, keys], i) => {
@@ -3346,10 +3395,18 @@ function campusMapHtml(m) {
   }).join("");
   return `<div class="sv-group"><div class="sv-group-head"><b>Kampüs ve çevresi</b><span>${fmtNum(m.radius)} m içinde · OpenStreetMap</span></div>
     <div class="campus-view"><div class="campus-view-tabs"><button type="button" class="on" data-campus-view="2d">Harita</button><button type="button" data-campus-view="3d">3B görünüm</button></div>
-      <iframe title="Kampüs haritası" loading="lazy" src="${esc(src)}"></iframe><div class="campus-3d" data-campus-3d hidden></div></div>
+      <geo-map kind="campus"></geo-map><div class="campus-3d" data-campus-3d hidden></div></div>
     <div class="campus-btns">${cards || '<p class="faint">Yakın çevrede kayıtlı nokta bulunamadı.</p>'}</div>
     <div class="campus-foot">${m.directions ? `<a class="btn sm primary" href="${esc(m.directions)}" target="_blank" rel="noopener">${icon("map")}Bulunduğum yerden yol tarifi al (toplu taşıma)</a>` : ""}
       <a class="sv-src" href="${esc(m.map)}" target="_blank" rel="noopener">${icon("external")}Haritayı OpenStreetMap'te aç</a></div></div>`;
+}
+// Options of the campus <geo-map> (geo-map.js): the campus itself, and the listed places around it as the nearby layer.
+function campusGeoOptions() {
+  const m = CAMPUS.map; if (!m?.center) return null;
+  const name = S.uni?.data?.name || "Kampüs";
+  const color = (key) => CAMPUS_CARDS.find((c) => c[4].includes(key))?.[3];
+  return { name, places: [{ lat: m.center.lat, lon: m.center.lon, name }],
+    nearby: async () => (m.groups || []).flatMap((g) => g.items.map((x) => ({ lat: x.lat, lon: x.lon, name: x.name, note: g.label, distance: x.distance, color: color(g.key) }))) };
 }
 const CAMPUS = { map: null }, CAMPUS_LINES = [], CAMPUS_NEAR = new Set();
 // Ulaşım türüne özel canlandırma: hat boyunca ilerleyen belirgin araç (metro/tren dizisi, tramvay, otobüs, vapur).
@@ -3635,7 +3692,7 @@ function showPlaceIn3d(row) {
   const box = $("[data-campus-3d]", wrap), spot = { lat, lon, name: row.dataset.placeName || "", note: row.dataset.placeNote || "", color: row.dataset.placeColor || "#e8590c" };
   closeModal();
   $$("[data-campus-view]", wrap).forEach((b) => b.classList.toggle("on", b.dataset.campusView === "3d"));
-  $("iframe", wrap).hidden = true; box.hidden = false;
+  $("geo-map", wrap).hidden = true; box.hidden = false;
   box._pending = spot;  // sahne henüz yükleniyorsa hazır olunca uygulanır
   mountCampus3d(box, S.uni.id); box._focus?.(spot); box._kick?.();
   wrap.scrollIntoView({ behavior: calmMotion() ? "auto" : "smooth", block: "center" });
@@ -3652,7 +3709,7 @@ document.addEventListener("click", (e) => {
   if (tab) {
     const wrap = tab.closest(".campus-view"), three = tab.dataset.campusView === "3d", box = $("[data-campus-3d]", wrap);
     $$("[data-campus-view]", wrap).forEach((b) => b.classList.toggle("on", b === tab));
-    const flat = $("iframe, [data-flat-map]", wrap); if (flat) flat.hidden = three; box.hidden = !three;
+    const flat = $("geo-map", wrap); if (flat) flat.hidden = three; box.hidden = !three;
     if (!three) flat?._kick?.();
     if (three && S.uni) { mountCampus3d(box, S.uni.id); box._kick?.(); }
   }
@@ -3714,7 +3771,6 @@ async function loadStudentSection(details, d, refresh = false) {
   if (S.uni !== d || !details.isConnected) return;
   studentState(d);
   const section = details.dataset.studentSection, faculty = details.dataset.faculty || "", department = details.dataset.department || "";
-  d.studentChatScope = { faculty, department }; drawStudentChat(d);
   const key = JSON.stringify([section, faculty, department]), box = $(":scope > .student-content", details);
   if (section === "courses" && d.studentResults.has(key) && d.studentResults.get(key).collection_version !== 6) d.studentResults.delete(key);
   if (section === "courses" && department && !d.studentResults.has(key) && !d.studentPending.has(key)) {
@@ -3892,8 +3948,7 @@ async function fillStudentSkeleton(details, box, data, section, d) {
     if (!catalog || !terms.length) return;
     const hint = $(".student-hint", tmp);
     if (hint) $(".student-hint", catalog).textContent = hint.textContent;
-    const flights = [];
-    for (const [i, term] of terms.entries()) {
+    for (const term of terms) {
       const label = fold($("summary b", term)?.textContent || "");
       const placed = $$(".student-term:not(.sk-term)", catalog).find((t) => fold($("summary b", t)?.textContent || "") === label);
       if (placed) {  // dönem önceden kondu, yeni dersler geldi: yerinde güncellenir (açık/kapalı durumu korunur)
@@ -3902,11 +3957,9 @@ async function fillStudentSkeleton(details, box, data, section, d) {
       }
       const slot = $$(".sk-term", catalog).find((t) => fold($("b", t).textContent) === label) || $(".sk-term", catalog);
       updateStudentContent(details, () => { if (slot) slot.replaceWith(term); else catalog.append(term); });
-      flights.push(flyIn(term, i % 2 ? 1 : -1));
-      await new Promise((r) => setTimeout(r, 130));
+      uiMotion(term,[{opacity:.2,transform:"translateY(6px)"},{opacity:1,transform:"none"}],290);
     }
     bindCourseDetails(box, d);
-    await Promise.all(flights);  // son dönem de yerine konmadan sonuç yeniden çizilmez (uçuş yarıda kesilmez)
     return;
   }
   const items = $$(".sv-group, .sv-item", tmp), host = $(".sk-cards", box);
@@ -3941,7 +3994,7 @@ function renderStudentStaff(box, people, d) {
     return `<article class="student-person">${avatar(person.name, person.photo)}<div><b>${esc(person.name)}</b><span>${esc(person.title || "")}</span></div><div class="student-person-links">${saved ? `<a class="source-link" href="#/profil/${esc(saved.id)}">Kayıtlı profil ${icon("chevron")}</a>` : ""}${source ? `<a class="source-link" href="${esc(source)}" target="_blank" rel="noopener">Kaynak ${icon("external")}</a>` : ""}</div></article>`;
   }).join("") || '<p class="student-missing">Bu bölümde kadro kaydı bulunamadı.</p>'}</div>`;
 }
-const UNI_AUDIENCES = ["overview", "academic", "student", "career", "candidate", "ai"];
+const UNI_AUDIENCES = ["overview", "academic", "student", "career", "candidate"];
 // "#/universite/<id>?v=student&a=P1:…&a=K1:C" ↔ { id, audience, answers: [[düğüm, değer], …] }
 function uniHashState(hash = location.hash) {
   const [path, qs] = (hash || "#/").slice(1).split("?"), parts = path.split("/").filter(Boolean);
@@ -3971,6 +4024,7 @@ function setUniversityAudience(audience, { fromHash = false } = {}) {
   if (!S.uni) return;
   if (!UNI_AUDIENCES.includes(audience) || (!S.uni.data && !["student", "career", "academic"].includes(audience))) audience = S.uni.data ? "overview" : "academic";
   S.uni.audience = audience;
+  const previous = $(".audience-tabs .active");
   if (!fromHash) {  // sekmeye basıldı: adres güncellenir, geçmişe girdi eklenmez (Geri, sekmeler arasında dolaşmaz)
     history.replaceState(null, "", uniHash(S.uni.id, audience, ["student", "career"].includes(audience) ? advisorAnswersFor(S.uni, audience) : []));
     lastRouteHash = location.hash;
@@ -3982,20 +4036,21 @@ function setUniversityAudience(audience, { fromHash = false } = {}) {
   if (audience === "career") renderCareerAdvisor();
   $("#universityOverview").hidden = audience !== "overview";
   $("#candidateView").hidden = audience !== "candidate";
-  $("#aiView").hidden = audience !== "ai";
   $("#uniPatents").hidden = audience !== "overview";
   // Genel bilgiler: künye, altında patentler, onun altında AB projeleri ve Teknofest (ayrı sekme yok)
   if ($("#uniProjects")) { $("#uniProjects").hidden = audience !== "overview"; $("#uniTeknofest").hidden = audience !== "overview"; }
-  ["#uniUrap", "#uniCriteria", "#uniQuality"].forEach((id) => { if ($(id)) $(id).hidden = audience !== "overview"; });
+  ["#uniUrap", "#uniYok", "#uniCriteria", "#uniQuality"].forEach((id) => { if ($(id)) $(id).hidden = audience !== "overview"; });
   if (audience === "overview") {
-    renderUniUrap(); renderUniCriteria(); renderUniQuality();
+    renderUniUrap(); renderUniYok(); renderUniCriteria(); renderUniQuality();
     renderUniPatents(); renderUniProjects();
     if (S.uni.data?.name) tfCard($("#uniTeknofest"), { uni: S.uni.data.name }, "Bu üniversitenin Teknofest'te finale kalan ve dereceye giren takımları. Satıra tıklayınca takım ayrıntısı açılır.");
   }
   if (audience === "overview") renderUniversityOverview();
-  if (audience === "ai") renderAiView();
   if (audience === "student") renderStudentAdvisor();
   if (audience === "candidate") renderCandidateView();
+  const next = $(".audience-tabs .active");
+  if (next) revealSection(next, previous, document.getElementById(next.getAttribute("aria-controls")));
+
 }
 
 // Aday danışmanı: yıllara göre çizgi grafik (SVG, kütüphanesiz). invert: küçük değer iyidir (başarı sırası); iyi yön
@@ -4220,6 +4275,10 @@ const UNIT_KIND = { fakulte: ["Fakülteler", "Tüm fakülte", "Dekan"], yuksekok
   konservatuvar: ["Konservatuvarlar", "Tüm konservatuvar", "Müdür"], enstitu: ["Enstitüler", "Tüm enstitü", "Müdür"], diger: ["Merkezler ve diğer birimler", "Tüm birim", "Müdür"] };
 function renderUni() {
   const d = S.uni, items = d.data.items;
+  if (d.data.name && !$("#uName").dataset.visited) {
+    rememberVisit("university", d.id, d.data.name);
+    $("#uName").dataset.visited = "1";
+  }
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Üniversiteler", href: "#/universiteler" }, { label: d.data.name }]);
   if ($("#uName").dataset.typed !== d.data.name) { $("#uName").dataset.typed = d.data.name; typeText($("#uName"), d.data.name); }
   $("#uMeta").innerHTML = `<span>Kaynak: YÖK Akademik</span>${d.data.home ? `<span>${esc(new URL(d.data.home).hostname.replace(/^www\./, ""))}</span>` : ""}`;
@@ -4230,6 +4289,12 @@ function renderUni() {
   if ($("#uNewPerson")) $("#uNewPerson").onclick = () => newPersonModal(d.data.home, "", d.data.name);
   $("#uRefresh").onclick = () => { $("#uAct").hidden = true; refreshUniversityModal(d); };
   hydrateIcons($("#uAct"));
+  const figures = $("#uFigures");
+  if (figures && !figures.dataset.loaded) {
+    const seen = S.chats.filter(c => orgId(c.institution || "") === d.id);
+    figures.innerHTML = `<div><b>${fmtNum(items.length)}</b><span>akademik birim</span></div>
+      <div><b>${fmtNum(seen.length)}</b><span>incelenen profil</span></div>`;
+  }
   $("#colFacN").textContent = items.length;
   $("#colFac .col-body").innerHTML = freshChip(d.data.checked_at, "fac", "YÖK") + (items.length ? `<div class="stagger">${items.map((u, i) => `${UNIT_KIND[u.kind] && u.kind !== items[i - 1]?.kind && items.some((x) => x.kind !== u.kind) ? `<div class="unit-group">${UNIT_KIND[u.kind][0]}</div>` : ""}<div class="unit ${d.fac === i ? "active" : ""}" data-unit="yfac" data-i="${i}" style="--i:${Math.min(i, 24)}" data-q="${esc(fold(u.name))}">
       <div class="u-main"><b>${esc(u.name)}</b></div>${icon("chevron")}</div>`).join("")}</div>` : `<div class="col-empty">Bu üniversitenin birimleri YÖK'te listelenmemiş.</div>`);
@@ -4601,7 +4666,7 @@ function photoPop(src, linksHtml) {
   const layer = document.createElement("div");
   layer.className = "photo-pop";
   const img = $("img", src);
-  layer.innerHTML = `<div class="folder-scrim"></div><div class="pp-card"><div class="pp-photo">${img ? `<img src="${esc(img.src)}" alt="">` : src.innerHTML}</div>
+  layer.innerHTML = `<div class="folder-scrim"></div><div class="pp-card" role="dialog" aria-label="Fotoğraf ve iletişim"><button class="icon-btn pp-close" type="button" aria-label="Kapat">${icon("x")}</button><div class="pp-photo">${img ? `<img src="${esc(img.src)}" alt="">` : src.innerHTML}</div>
     <div class="pp-links">${linksHtml || `<span class="faint">İletişim bilgisi yok.</span>`}</div></div>`;
   document.body.appendChild(layer); hydrateIcons(layer);
   const portrait = $(".pp-photo img", layer);
@@ -4616,25 +4681,15 @@ function photoPop(src, linksHtml) {
     };
     portrait.addEventListener("load", fit); if (portrait.complete) fit();
   }
-  const card = $(".pp-card", layer), photo = $(".pp-photo", layer), from = src.getBoundingClientRect(), to = photo.getBoundingClientRect();
-  const ease = "cubic-bezier(.22,.9,.24,1)";
-  if (!calmMotion()) {
-    photo.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})` }, { transform: "none" }], { duration: 560, easing: ease });
-    $$(".pp-links > *", layer).forEach((el, k) => el.animate([{ opacity: 0, transform: "translateX(-14px) scale(.9)" }, { opacity: 1, transform: "none" }], { duration: 360, delay: 260 + k * 60, easing: ease, fill: "backwards" }));
-    $(".folder-scrim", layer).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360 });
-  }
+  const card = $(".pp-card", layer), scrim = $(".folder-scrim", layer);
+  revealCard(card, scrim);
   const close = () => {
     document.removeEventListener("keydown", onKey);
-    const back = src.getBoundingClientRect(), now = photo.getBoundingClientRect();
-    $(".folder-scrim", layer).animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, fill: "forwards" });
-    $(".pp-links", layer).animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" });
-    photo.animate([{ transform: "none" }, { transform: `translate(${back.left - now.left}px, ${back.top - now.top}px) scale(${back.width / now.width})` }], { duration: 420, easing: ease, fill: "forwards" })
-      .finished.then(() => layer.remove(), () => layer.remove());
+    dismissCard(card, () => layer.remove(), scrim);
   };
   const onKey = (e) => { if (e.key === "Escape") close(); };
   document.addEventListener("keydown", onKey);
   layer.addEventListener("click", (e) => { if (!e.target.closest(".pp-links a")) close(); });
-  void card;
 }
 function evidence(ids) {
   return (ids || []).map((id) => {
@@ -4729,7 +4784,7 @@ function renderProfile(r, chat) {
     ["more", "Projeler", (sec.projects || []).length + trProjects.length],
     ["collab", "İş birlikleri", (y.collaborators || []).length + (r.industry || []).length],
     ["patents", "Patentler", patentCount(r.patents)],
-    ["score", "Puan sistemi", ""], ["interests", "Ekstra bilgi", ""], ["chat", "Asistan", ""],
+    ["score", "Puan sistemi", ""], ["interests", "Ekstra bilgi", ""],
   ];
   // Patentler kendi sekmesinde, ödüller Ekstra bilgi'de; burada projeler (YÖK + TR Dizin TÜBİTAK), üyelikler, sanat.
   const otherSections = [["projects", "Projeler", "briefcase"], ["memberships", "Üyelikler", "users"], ["art", "Sanatsal faaliyetler", "sparkle"]];
@@ -4748,9 +4803,10 @@ function renderProfile(r, chat) {
         <div class="ph-info identity-info">
           <div class="ph-title">${esc(p.title || "Unvan bilinmiyor")}</div>
           <h1>${esc(p.name)}</h1>
+          <span class="identity-mail">${esc(y.email || p.email || "")}</span>
           <div class="ph-lines"><span>${esc(p.department || "Bölüm bilinmiyor")}</span></div>
         </div>
-        <div class="kebab ph-gear"><button class="icon-btn kebab-btn" type="button" aria-label="Profil ayarları" title="Profil ayarları">${icon("settings")}</button><div class="kebab-menu" hidden>
+        <div class="kebab ph-gear"><button class="icon-btn kebab-btn" type="button" aria-label="Profil ayarları" title="Profil ayarları">${icon("settings")}Profil ayarları ${icon("chevron")}</button><div class="kebab-menu" hidden>
           <button class="btn ${isFav ? "" : "primary"}" id="favPersonBtn" type="button">${icon("star")}${isFav ? "Favorilerde" : "Favorilere ekle"}</button>
           <button class="btn" id="refreshProfileBtn" type="button" title="Yenilenecek bilgileri ve kaynakları seç">${icon("refresh")}Yenile</button>
           <button class="btn" id="followPubsBtn" type="button" title="Yeni yayın yayımlayınca WhatsApp'tan haber ver">${icon("book")}Yayınlarını takip et</button>
@@ -4819,18 +4875,7 @@ function renderProfile(r, chat) {
         <div class="proj-list">${sec.patents.map((x, i) => `<button type="button" class="proj-row" data-yok-patent="${i}"><span class="proj-src yok">YÖK</span><span class="chips">${(x.labels || []).map((l) => `<span class="chip">${esc(l)}</span>`).join("")}</span><b>${esc(x.title)}</b><small>${esc(x.extra || "")}</small></button>`).join("")}</div></div>` : ""}
       <div class="card card-pad" id="patentsBox">${r.patents ? personPatentsHtml(r.patents) : ""}</div></div></div>
 
-    <div class="panel" data-panel="score"><div id="scoreBox" class="t-score" data-job-id="${esc(r.job_id || "")}"></div></div>
-    <div class="panel" data-panel="chat"><div class="card chat-wrap assistant-surface">
-      <div class="chat-head"><span class="chat-orb">${icon("sparkle")}</span><div><b>Profil asistanı</b><span>${esc(p.name)}</span></div></div>
-      <div class="ai-ideas" id="askIdeas"><p class="ai-ideas-title">${esc(p.name)} hakkında ne öğrenmek istersin?</p>
-        <div class="ai-idea-grid">${[["award", "Atıflar", "En çok atıf alan yayınları hangileri?"], ["layers", "Dersler", "Hangi dersleri veriyor?"], ["cap", "Tezler", "Danışmanlık yaptığı tezler hangi konularda?"], ["file", "Projeler", "TÜBİTAK projeleri neler?"],
-          ["briefcase", "Sanayi", "Hangi firmalarla çalışmış?"], ["compass", "Yönelim", "Son yıllarda hangi konulara yöneldi?"], ["users", "Ortaklar", "En sık kimlerle çalışıyor?"], ["sparkle", "Özet", "Araştırma alanlarını kısaca özetler misin?"]]
-          .map(([ic, tag, q], k) => `<button type="button" class="ai-idea" data-ask="${esc(q)}" style="--i:${k}"><span>${icon(ic)}</span><small>${esc(tag)}</small><b>${esc(q)}</b></button>`).join("")}</div>
-        <p class="ai-ideas-note">Yanıtlar toplanan kaynaklara dayanır ve yayın kimlikleriyle gösterilir; veride olmayan bilgi tahmin olarak belirtilir.</p></div>
-      <div class="thread" id="thread"></div>
-      <form class="composer" id="askForm"><div class="chat-bar"><span class="chat-bar-ic" aria-hidden="true">${icon("message")}</span><input id="question" aria-label="${esc(p.name)} hakkında sor" placeholder="${esc(p.name)} hakkında bir şey sor…" autocomplete="off">
-        <button class="chat-send" id="send" type="submit" aria-label="Gönder" title="Gönder (Enter)">${icon("send")}</button></div></form>
-    </div></div>`);
+    <div class="panel" data-panel="score"><div id="scoreBox" class="t-score" data-job-id="${esc(r.job_id || "")}"></div></div>`);
 
   mountSlider($("#phSlider"));
   $("#phPhoto").onclick = () => photoPop($("#phPhoto"), links);
@@ -4872,10 +4917,6 @@ function renderProfile(r, chat) {
       btn.className = `btn ${on ? "" : "primary"}`; btn.innerHTML = `${icon("star")}${on ? "Favorilerde" : "Favorilere ekle"}`;
     } catch (e) { toast(esc(e.message)); }
   };
-  $("#askForm").addEventListener("submit", (e) => { e.preventDefault(); const q = $("#question").value.trim(); $("#question").value = ""; ask(q); });
-  if (chat?.messages?.length) {
-    chat.messages.forEach((m) => addMsg(m.role === "user" ? "user" : "bot", m.role === "user" ? esc(m.content) : `<div class="answer">${formatAnswer(m.content)}</div>${metaLine(m.meta)}`));
-  }
   // eski profiller ya da değişen eşleştirme kuralı: kayıtlı veriden yeniden hesaplanır (dış istek yok)
   if (!r.industry || r.industry_v !== INDUSTRY_V) refreshIndustry(true);
   loadWos(r, drawPubs);
@@ -5237,14 +5278,6 @@ function techTrace(r) {
   return lines.length ? `<details class="card card-pad tech-card"><summary>${icon("settings")}Teknik iz · REA + Scrapling</summary><div class="recon">${lines.map((l) => `<div>${l}</div>`).join("")}</div></details>` : "";
 }
 
-// ------------------------------------------------------------------- asistan
-function metaLine(m) {
-  if (!m) return "";
-  const parts = [];
-  if (m.ttft != null) parts.push(`ilk token ${m.ttft} sn`);
-  if (m.total_s != null) parts.push(`toplam ${m.total_s} sn`);
-  return parts.length ? `<div class="meta">${parts.join(" · ")}</div>` : "";
-}
 // Birlikte çalışılan kişiler: en çok ortak yayını olan başta. Fotoğraf YÖK listesinde gelmez; kişi daha önce
 // incelendiyse onun profil fotoğrafı kullanılır, yoksa baş harfler kalır. Kurum logosu fotoğrafın köşesinde durur.
 function collabShared(c, pubs) {
@@ -5261,61 +5294,6 @@ function collabCardsHtml(list, pubs) {
       <span class="co-side">${shared ? `<b>${fmtNum(shared)}</b><small>ortak yayın</small>` : `<small>YÖK kaydı</small>`}${chat ? `<em>profili hazır</em>` : ""}</span>
     </button>`).join("")}</div>`;
 }
-function addMsg(role, html) {
-  if (role === "user") $("#askIdeas")?.setAttribute("hidden", "");
-  const thread = $("#thread"); if (!thread) return null;
-  const el = document.createElement("div");
-  el.className = `msg ${role}`;
-  el.innerHTML = `${role === "bot" ? `<span class="chat-orb sm">${icon("sparkle")}</span>` : ""}<div class="bubble">${html}</div>`;
-  hydrateIcons(el);
-  thread.appendChild(el); thread.scrollTop = thread.scrollHeight;
-  return $(".bubble", el);
-}
-async function ask(question) {
-  if (!question || !S.result || S.chatRequest) return;
-  const controller = new AbortController(); S.chatRequest = controller;
-  $("#send").disabled = true;
-  addMsg("user", esc(question));
-  const bubble = addMsg("bot", `<div class="answer typing"><span class="typing-dots"><i></i><i></i><i></i></span></div><div class="faint stage">Yanıt hazırlanıyor…</div>`);
-  const out = $(".answer", bubble), stage = $(".stage", bubble);
-  let text = "", meta = null, failure = "", shown = 0, typer = 0, streamDone = false;
-  // Daktilo: gelen metin karakter karakter yazılır, birikirse hızlanır
-  const type = () => {
-    if (shown < text.length) {
-      shown = Math.min(text.length, shown + Math.max(1, Math.ceil((text.length - shown) / 24)));
-      out.innerHTML = formatAnswer(text.slice(0, shown)) + '<span class="caret"></span>';
-      const th = $("#thread"); if (th) th.scrollTop = 1e9;
-    } else if (streamDone) { out.innerHTML = formatAnswer(text); typer = 0; return; }
-    typer = requestAnimationFrame(type);
-  };
-  const timer = setTimeout(() => controller.abort(), 150000);
-  try {
-    const res = await fetch(`/api/jobs/${S.result.job_id}/chat`, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, chat_id: S.chatId }), signal: controller.signal });
-    if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || `HTTP ${res.status}`); }
-    await readSse(res, (m) => {
-      if (m.chat_id) S.chatId = m.chat_id;
-      if (m.stage) stage.textContent = m.stage;
-      if (m.delta) { text += m.delta; stage.textContent = ""; if (!typer) typer = requestAnimationFrame(type); }
-      if (m.error) failure = m.error;
-      if (m.done) { meta = m.meta; return false; }
-    }, controller.signal);
-    streamDone = true;
-    if (failure) throw new Error(failure);
-    if (typer) await new Promise((res) => { const w = () => (typer ? requestAnimationFrame(w) : res()); w(); });
-    if (meta) out.insertAdjacentHTML("afterend", metaLine(meta));
-  } catch (e) {
-    streamDone = true; cancelAnimationFrame(typer); typer = 0;
-    out.innerHTML = text ? formatAnswer(text) : "Cevap alınamadı.";
-    stage.textContent = e.name === "AbortError" ? "Bekleme süresi doldu." : `Hata: ${e.message}`;
-  } finally {
-    clearTimeout(timer); out.classList.remove("typing");
-    if (S.chatRequest === controller) S.chatRequest = null;
-    if ($("#send")) $("#send").disabled = false;
-    loadChats();
-  }
-}
-
 // =================================================================== KONU ARAMASI
 function topicProgress(wos) {
   if (wos?.status === "skipped") return "";
@@ -5373,16 +5351,13 @@ async function pullTome(tome) {
 }
 async function fromShelf(tome, open) {
   const fly = await pullTome(tome);
-  const cover = fly && $(".tome-cover", fly);
-  if (cover) { modalTap = cover; modalTapAt = performance.now(); }
   try { open(); } catch (err) { console.error(err); }
   if (!fly) return;
-  if (modalOrigin === cover) { cover.classList.remove("opening"); modalOrigin = tome; }  // kapanınca raftaki yerine küçülür
-  if ($("#modal").hidden) tome.classList.remove("opening");
+  tome.classList.remove("opening");
   fly.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, delay: 140, fill: "forwards" }).finished.then(() => fly.remove(), () => fly.remove());
 }
 function swapModal() {
-  if (!calmMotion()) $("#modalBody").animate([{ opacity: 0, transform: "translateX(18px)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: EASE });
+
 }
 function readingItemHtml(x) {
   const id = reg({ title: x.title, year: x.year, venue: x.venue, doi: x.doi, url: x.url, authors: x.authors, citations: x.citations, source: "openalex", sources: ["openalex"] }, {});
@@ -5473,16 +5448,11 @@ async function openPdfReader(url, doi, title) {
   document.body.appendChild(layer); hydrateIcons(layer);
   const reader = $(".pdf-reader", layer), body = $(".pdf-body", layer);
   let objectUrl = "";
-  if (!calmMotion()) {
-    $(".pdf-scrim", layer).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360, easing: "ease-out" });
-    reader.animate([{ transformOrigin: "0% 50%", transform: "perspective(1800px) rotateY(-80deg)", opacity: 0 }, { transformOrigin: "0% 50%", transform: "perspective(1800px) rotateY(6deg)", opacity: 1, offset: .75 }, { transformOrigin: "0% 50%", transform: "none", opacity: 1 }], { duration: 760, easing: "cubic-bezier(.2,.8,.2,1)" });
-  }
+  const scrim = $(".pdf-scrim", layer);
+  revealCard(reader, scrim);
   const close = () => {
     document.removeEventListener("keydown", onKey, true);
-    const done = () => { if (objectUrl) URL.revokeObjectURL(objectUrl); layer.remove(); };
-    if (calmMotion()) { done(); return; }
-    $(".pdf-scrim", layer).animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, fill: "forwards" });
-    reader.animate([{ transformOrigin: "0% 50%", transform: "none", opacity: 1 }, { transformOrigin: "0% 50%", transform: "perspective(1800px) rotateY(-80deg)", opacity: 0 }], { duration: 420, easing: "cubic-bezier(.5,0,.8,.4)", fill: "forwards" }).finished.then(done, done);
+    dismissCard(reader, () => { if (objectUrl) URL.revokeObjectURL(objectUrl); layer.remove(); }, scrim);
   };
   // Esc yalnız okuyucuyu kapatır; arkadaki modal açık kalır
   const onKey = (e) => { if (e.key === "Escape") { e.stopImmediatePropagation(); e.preventDefault(); close(); } };
@@ -5530,7 +5500,7 @@ async function viewSearch(q, requestedSources = "") {
   if (!Array.isArray(selected) || !selected.filter((key) => TOPIC_SOURCES.includes(key)).length) selected = [...TOPIC_SOURCES];
   selected = selected.filter((key) => TOPIC_SOURCES.includes(key));
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Konu bul" }]);
-  setView(`<div class="section-head"><div><h1>Konu bul</h1><p>${q ? "OpenAlex, Crossref, Semantic Scholar, TR Dizin, OpenAIRE ve WoS kayıtları kaynaklarıyla birleştirilir." : "Bir konu yaz; Türkçe yazdığın konu İngilizceye de çevrilerek bütün kaynaklarda aranır, yayınlar tek listede gelir."}</p></div><div class="chips"><a class="btn sm" href="#/hakem">${icon("users")}Hakem bul</a>${q ? `<a class="btn sm" href="#/ara">${icon("arrow")}Yeni arama</a>` : ""}</div></div>
+  setView(`<div class="section-head"><div><h1>Konu bul</h1><p>${q ? "OpenAlex, Crossref, Semantic Scholar, TR Dizin, OpenAIRE ve WoS kayıtları kaynaklarıyla birleştirilir." : "Konunuzu Türkçe veya İngilizce arayın, yayınları kaynaklarına göre karşılaştırın."}</p></div><div class="chips"><a class="btn sm" href="#/hakem">${icon("users")}Hakem bul</a>${q ? `<a class="btn sm" href="#/ara">${icon("arrow")}Yeni arama</a>` : ""}</div></div>
     <form class="card quick-search" id="searchForm" style="margin-top:0">
       <div class="input">${icon("search")}<input id="sInput" value="${esc(q)}" placeholder="ör. göğüs hastalıkları, makine öğrenmesi, deprem mühendisliği"></div>
       ${sourcePicker("topicSourcePicker", TOPIC_SOURCES, selected)}<button class="btn primary" type="submit">Ara</button></form>
@@ -5602,7 +5572,7 @@ async function viewLibrary(tab = "papers") {
 // =================================================================== SİSTEM
 async function viewSystem() {
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Ayarlar" }]);
-  setView(`<div class="section-head"><div><h1>Ayarlar</h1><p>Kullanılacak yapay zekâ, servislerin durumu ve REA'nın öğrendiği site tarifleri.</p></div></div>
+  setView(`<div class="section-head"><div><h1>Ayarlar</h1><p>Yapay zekâ, veri kaynakları ve araştırma tercihlerinizi yönetin.</p></div></div>
     <div class="settings-stack">
       <div class="settings-label">Yapay zekâ</div>
       <div class="card card-pad ai-card" id="aiCard">${skeleton(3)}</div>
@@ -5737,7 +5707,7 @@ async function assistantSettingsCard() {
   const TONE = { samimi: "Samimi", resmi: "Resmî", "neşeli": "Neşeli", sakin: "Sakin" };
   const group = (g, label) => `<optgroup label="${label}">${cfg.voices.filter((v) => v.gender === g).map((v) => `<option value="${esc(v.id)}" ${v.id === cfg.voice ? "selected" : ""}>${esc(v.label)} · ${esc(v.style)}</option>`).join("")}</optgroup>`;
   card.innerHTML = `<div class="card-title">${icon("sparkle")}Sesli asistan</div>
-    <p class="muted" style="margin:0 0 12px">Konu bul ve Danışman bul sayfalarında seninle sesli ya da yazılı konuşan asistan. Sesli sohbet Gemini Live ile çalışır; ${cfg.ready ? "Gemini anahtarın kayıtlı." : "<b>Gemini anahtarı gerekir</b> (yukarıdaki Yapay zekâ bölümü)."}</p>
+    <p class="muted" style="margin:0 0 12px">Asistan düğmesinde, Konu bul ve Danışman bul sayfalarında seninle konuşan asistan. Sesli sohbet Gemini Live ile çalışır; ${cfg.ready ? "Gemini anahtarın kayıtlı." : "<b>Gemini anahtarı gerekir</b> (yukarıdaki Yapay zekâ bölümü)."}</p>
     <form class="ai-form" autocomplete="off">
       <div class="field"><label for="vaName">Adı</label><div class="input"><input id="vaName" maxlength="40" value="${esc(cfg.name)}"></div></div>
       <div class="field"><label for="vaVoice">Sesi</label><select class="select" id="vaVoice">${group("kadın", "Kadın sesleri")}${group("erkek", "Erkek sesleri")}</select></div>
@@ -6298,7 +6268,7 @@ function firmFactsHtml(f, { compact = false } = {}) {
   const sourceLinks = (f.source_links || []).filter((x) => safeUrl(x.url));
   const coords = Array.isArray(id.coords) && id.coords.length === 2 ? id.coords.map(Number) : null;
   const map = coords && coords.every(Number.isFinite) && Math.abs(coords[0]) <= 90 && Math.abs(coords[1]) <= 180
-    ? `<div class="ff-map"><iframe title="${esc(l.name || "Firma")} konum haritası" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${coords[1] - .012},${coords[0] - .008},${coords[1] + .012},${coords[0] + .008}&layer=mapnik&marker=${coords[0]},${coords[1]}"></iframe><a href="https://www.openstreetmap.org/?mlat=${coords[0]}&mlon=${coords[1]}#map=17/${coords[0]}/${coords[1]}" target="_blank" rel="noopener">Haritayı OpenStreetMap'te aç ${icon("external")}</a></div>` : "";
+    ? `<div class="ff-map"><geo-map data-lat="${coords[0]}" data-lon="${coords[1]}" data-name="${esc(l.name || "Firma")}"></geo-map><a href="https://www.openstreetmap.org/?mlat=${coords[0]}&mlon=${coords[1]}#map=17/${coords[0]}/${coords[1]}" target="_blank" rel="noopener">Haritayı OpenStreetMap'te aç ${icon("external")}</a></div>` : "";
   const meter = (items = [], tone = "") => { const max = Math.max(1, ...items.map((x) => x.count)); return `<div class="li-meter">${items.map((x, i) => `<div class="li-row" style="--i:${i}"><span class="li-name">${esc(x.name)}</span><b>${fmtNum(x.count)}</b><span class="li-track"><i class="${tone}" style="--w:${Math.max(6, Math.round(x.count / max * 100))}%"></i></span></div>`).join("")}</div>`; };
   const liUrl = safeUrl(li.company_url || li.company_search_url);
   const linkedinHtml = (li.profile_sample || li.job_areas?.length || li.schools?.length || li.company_search_url) ? `<section class="li-box">
@@ -6338,7 +6308,7 @@ function openFirmPeek(card, id, name) {
     <div class="uf-host ff-host"><div class="uf-stats">${["çalışan", "kuruluş", "akademisyen", "ortak yayın", "üniversite", "merkez"].map((l) => `<div><b class="sk-num"></b><span>${l}</span></div>`).join("")}</div>
       <div class="loading-line"><span class="spinner"></span>Firma künyesi derleniyor…</div></div>
     <div class="peek-actions"><button class="btn primary peek-go" type="button" data-peek-go="#/firma/${esc(id)}">Firma detayı ${icon("arrow")}</button></div>`;
-  openPeek(card, { kind: "university", name, html, enter: TX.windmill, leave: TX.windmillOut, load: async (peek) => {
+  openPeek(card, { kind: "university", name, html, load: async (peek) => {
     const host = $(".ff-host", peek);
     try {
       const f = await api(`/api/firms/${encodeURIComponent(id)}/facts`, { quiet: true });
@@ -6356,57 +6326,11 @@ document.addEventListener("click", (e) => {
   e.preventDefault();
   openFirmPeek(b, b.getAttribute("href").slice(8), $(".bubble-name", b)?.textContent || b.title.split(" · ")[0]);
 });
-// Firma asistanı: künye, ortak yayınlar ve TÜBİTAK verisiyle yanıt verir
-function firmAssistantHtml(f) {
-  return `<aside class="student-assistant firm-assistant"><header class="student-assistant-head"><span class="student-assistant-symbol">${icon("sparkle")}</span><div><h3>Firma asistanı</h3><p>${esc(f.name)}</p></div></header>
-    <p class="student-assistant-intro">Firmanın akademik iş birlikleri, çalıştığı üniversiteler ve projeleri hakkında sor.</p>
-    <div class="student-chat-suggestions ai-ideas"><p class="ai-ideas-title">${esc(f.name)} hakkında ne öğrenmek istersin?</p><div class="ai-idea-grid">${[["building", "Üniversiteler", "En çok hangi üniversitelerle çalışıyor?"], ["layers", "Alanlar", "Hangi alanlarda ortak yayın var?"], ["file", "Projeler", "TÜBİTAK projeleri neler?"], ["users", "Akademisyenler", "En çok kimlerle yayın yapmış?"],
-      ["award", "Patentler", "Patentleri hangi konularda?"], ["compass", "Yönelim", "Son yıllarda hangi konulara yöneldi?"], ["globe", "AB projeleri", "Avrupa projelerinde yer almış mı?"], ["sparkle", "Özet", "Ar-Ge profilini kısaca özetler misin?"]]
-      .map(([ic, tag, q], k) => `<button type="button" class="ai-idea" data-fa-q="${esc(q)}" style="--i:${k}"><span>${icon(ic)}</span><small>${esc(tag)}</small><b>${esc(q)}</b></button>`).join("")}</div></div>
-    <div class="student-chat-thread" role="log" aria-live="polite"></div>
-    <form class="student-chat-form"><div class="chat-bar"><textarea rows="1" aria-label="Firma asistanına sor" maxlength="1000" placeholder="Örneğin: Aselsan ile en çok kim yayın yapmış?" required></textarea><button class="chat-send" type="submit" aria-label="Gönder" title="Gönder (Enter)">${icon("send")}</button></div></form></aside>`;
-}
-function bindFirmAssistant(host, fid) {
-  const thread = $(".student-chat-thread", host), form = $("form", host), input = $("textarea", form), messages = [];
-  const add = (role, text) => {
-    const el = document.createElement("article"); el.className = `student-chat-message ${role}`;
-    el.innerHTML = `<div class="student-chat-bubble"><p></p></div>`; thread.appendChild(el);
-    const p = $("p", el);
-    if (role === "user" || calmMotion()) p.textContent = text;
-    else { let i = 0; const t = setInterval(() => { p.textContent = text.slice(0, i += 3); thread.scrollTop = thread.scrollHeight; if (i >= text.length) clearInterval(t); }, 16); }
-    thread.scrollTop = thread.scrollHeight; return el;
-  };
-  const ask = async (q) => {
-    q = q.trim(); if (!q || form.dataset.busy) return;
-    form.dataset.busy = "1"; $(".student-chat-suggestions", host).hidden = true; input.value = "";
-    add("user", q);
-    const wait = document.createElement("article"); wait.className = "student-chat-message assistant";
-    wait.innerHTML = `<div class="student-chat-bubble"><span class="typing-dots"><i></i><i></i><i></i></span></div>`; thread.appendChild(wait);
-    try {
-      const r = await post(`/api/firms/${encodeURIComponent(fid)}/chat`, { question: q, messages });
-      wait.remove(); add("assistant", r.answer || "Yanıt alınamadı.");
-      messages.push({ role: "user", content: q }, { role: "assistant", content: r.answer || "" });
-    } catch (e) { wait.remove(); add("assistant", e.message); }
-    finally { delete form.dataset.busy; }
-  };
-  form.onsubmit = (e) => { e.preventDefault(); ask(input.value); };
-  input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input.value); } };
-  const hideIdeas = () => $(".ai-ideas", host)?.setAttribute("hidden", "");
-  form.addEventListener("submit", hideIdeas); input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) hideIdeas(); });
-  $$("[data-fa-q]", host).forEach((b) => b.onclick = () => { hideIdeas(); ask(b.dataset.faQ); });
-}
 async function renderFirmOverview(fid, name, refresh = false) {
   const host = $("#firmOverview"); if (!host) return;
   if (!$(".overview-facts", host)) {
-    // Künye tam genişlikte; firma asistanı kendi sekmesinde.
-    host.innerHTML = `<section class="card card-pad"><div class="section-head"><h2>Firma künyesi</h2><button class="btn sm" data-firm-refresh-facts type="button">${icon("refresh")}Eksik bilgileri yenile</button></div><div class="overview-facts"></div></section>`;
+    host.insertAdjacentHTML("beforeend", `<section class="card card-pad"><div class="section-head"><h2>Firma künyesi</h2><button class="btn sm" data-firm-refresh-facts type="button">${icon("refresh")}Eksik bilgileri yenile</button></div><div class="overview-facts"></div></section>`);
     hydrateIcons(host);
-    const aiHost = $("#firmAi");
-    if (aiHost && !aiHost.dataset.ready) {
-      aiHost.dataset.ready = "1";
-      aiHost.innerHTML = `<div class="ai-view wide">${firmAssistantHtml({ name })}</div>`;
-      hydrateIcons(aiHost); bindFirmAssistant(aiHost, fid);
-    }
     $("[data-firm-refresh-facts]", host).onclick = () => renderFirmOverview(fid, name, true);
   }
   const box = $(".overview-facts", host), button = $("[data-firm-refresh-facts]", host);
@@ -6435,16 +6359,18 @@ async function mountFirmLocation(host, fid, f) {
   const osm = `https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lon}#map=17/${loc.lat}/${loc.lon}`;
   const city = (p) => (p.address || "").split(",").map((x) => x.trim()).filter((x) => x && !/^\d/.test(x) && !/türkiye|turkey/i.test(x)).slice(-2, -1)[0] || "";
   host.innerHTML = `<div class="sv-group firm-loc"><div class="sv-group-head"><b>Konumlar</b><span>${fmtNum(places.length)} yer · ${esc(loc.source || "OpenStreetMap")}</span></div>
-    <div class="campus-view"><div class="firm-map" data-flat-map></div></div>
+    <div class="campus-view"><geo-map></geo-map></div>
     <div class="firm-places">${places.map((p, i) => `<button type="button" class="firm-place${i ? "" : " on"}" data-firm-place="${i}" style="--i:${Math.min(i, 12)}">
         <span class="firm-place-n">${i + 1}</span><span class="firm-place-main"><b>${esc(p.name)}</b><small>${esc([p.head ? "Merkez" : "", city(p)].filter(Boolean).join(" · ") || "Konum")}</small></span></button>`).join("")}</div>
     <div class="campus-foot"><a class="btn sm primary" href="${esc(route(places[0]))}" target="_blank" rel="noopener" data-firm-route>${icon("map")}Yol tarifi al</a>
       <a class="sv-src" href="${esc(osm)}" target="_blank" rel="noopener">${icon("external")}Haritayı OpenStreetMap'te aç</a></div></div>`;
   hydrateIcons(host);
-  const map = flatMap($("[data-flat-map]", host), places, (i) => {
+  const map = $("geo-map", host), onFocus = (i) => {
     $$("[data-firm-place]", host).forEach((b) => b.classList.toggle("on", +b.dataset.firmPlace === i));
     const r = $("[data-firm-route]", host); if (r && places[i]) r.href = route(places[i]);
-  });
+  };
+  map.setup({ name, places: places.map((p) => ({ ...p, note: [p.head ? "Merkez" : "", city(p)].filter(Boolean).join(", ") })), onFocus,
+    nearby: async (p) => (await api(`/api/geo/firms?lat=${p.lat}&lon=${p.lon}&skip=${encodeURIComponent(fid)}`)).firms.map((x) => ({ ...x, href: `#/firma/${encodeURIComponent(x.id)}` })) });
   $$("[data-firm-place]", host).forEach((b) => b.onclick = () => map.go(+b.dataset.firmPlace));
 }
 // Hafif karo haritası (OpenStreetMap karoları; inmezse anahtarsız Esri sokak haritası): kesirli yakınlaşma, sürükle/tekerlek, işaretler ve noktalar arası uçuş
@@ -6566,39 +6492,68 @@ function flatMap(host, places, onFocus) {
 }
 async function viewFirms(q = "", sector = "", city = "", area = "") {
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Firmalar" }]);
-  setView(`<div class="section-head"><div><h1>Firmalar</h1><p>SSB 2026 kataloğundaki firmalar, seçilmiş AB savunma şirketleri ve bilinen Türkiye şirketleri. Bir firma seçerek yayınlarını ve akademik iş birliklerini inceleyin.</p></div></div>
-    <div class="toolbar"><div class="input">${icon("search")}<input id="firmQ" placeholder="Firma adı (ör. Aselsan, Arçelik)" value="${esc(q)}"></div>
-      <select class="select" id="firmSector"><option value="">Tüm sektörler</option></select>
-      <select class="select" id="firmCity"><option value="">Tüm iller</option></select>
-      <select class="select" id="firmArea" aria-label="Çalışma alanı" hidden><option value="">Tüm çalışma alanları</option></select></div>
-    <div id="fBody">${skeleton(4)}</div>`);
-  let timer;
-  const load = async () => {
-    const qs = new URLSearchParams({ q: $("#firmQ").value.trim(), sector: $("#firmSector").value, city: $("#firmCity").value, area: $("#firmArea").value || area });
-    history.replaceState(null, "", `#/firmalar?${qs}`);
-    let d;
-    try { d = await api(`/api/firms?${qs}`); } catch (e) { $("#fBody").textContent = e.message; return; }
-    if (!d.available) {
-      $("#fBody").innerHTML = `<div class="card">${emptyState("briefcase", "Firma kataloğu yüklenemedi",
-        "data/firm_catalog.json dosyasının projede bulunduğunu kontrol edin.")}</div>`;
-      return;
-    }
-    const fill = (sel, values, cur) => { if (sel.options.length > 1) return; sel.insertAdjacentHTML("beforeend", values.map((v) => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("")); };
-    fill($("#firmSector"), d.sectors, sector); fill($("#firmCity"), d.cities, city);
-    if (d.areas?.length && $("#firmArea").options.length === 1) {
-      $("#firmArea").insertAdjacentHTML("beforeend", d.areas.map((x) => `<option value="${esc(x.name)}" ${x.name === area ? "selected" : ""}>${esc(x.name)} (${x.count})</option>`).join(""));
-      $("#firmArea").hidden = false;
-    }
-    const categoryLabel = (x) => x.catalog_types.includes("ssb") ? "SSB" : x.catalog_types.includes("eu") ? "AB" : x.catalog_types.includes("global") ? "Küresel" : "Türkiye";
-    $("#fBody").innerHTML = `<p class="faint" style="margin:0 0 12px">${fmtNum(d.count)} seçili firma${d.count > d.items.length ? `, ilk ${d.items.length} gösteriliyor` : ""} · SSB 2026 kataloğu: ${fmtNum(d.info.counts?.ssb || 156)} firma · AB ${fmtNum(d.info.counts?.eu || 16)} · Türkiye ${fmtNum(d.info.counts?.turkiye || 25)}</p>
-      ${d.items.length ? `<div class="watch-body firm-watch"><div class="watch-grid">${d.items.map((x) => `<a class="bubble firm-bubble" href="#/firma/${esc(x.id)}" draggable="false" title="${esc(`${x.name} · ${x.countries.join(", ")} · ${x.sectors.join(", ")}${x.academics ? ` · ${x.academics} akademisyen` : ""}`)}">
-        ${organizationLogo("firms", x.id, x.name, "bubble-logo")}<span class="bubble-name">${esc(x.name)}</span><span class="firm-country-tag">${categoryLabel(x)}</span></a>`).join("")}</div></div>`
-        : `<div class="card">${emptyState("search", "Firma bulunamadı", "Aramayı ya da filtreleri değiştirin.")}</div>`}`;
-    hydrateIcons($("#fBody"));
-    if ($(".firm-watch")) mountWatch($(".firm-watch"));
+  const root = setView(`<header class="firms-header">
+    <div class="firms-title"><h1>Firmalar</h1><span id="firmCount" role="status"></span></div>
+    <div class="firms-filters">
+      <label class="input">${icon("search")}<input type="search" id="firmQ" aria-label="Firma ara" placeholder="Firma adıyla ara" value="${esc(q)}"></label>
+      <select class="select" id="firmSector" aria-label="Sektör"><option value="">Tüm sektörler</option></select>
+      <select class="select" id="firmCity" aria-label="İl"><option value="">Tüm iller</option></select>
+      <select class="select" id="firmArea" aria-label="Çalışma alanı" hidden><option value="">Tüm çalışma alanları</option></select>
+    </div></header>
+    <div id="fBody">${skeleton(4)}</div>`, "firm-directory");
+  const host = $("#fBody",root), query = $("#firmQ",root), selects = $$(".firms-filters select",root);
+  let timer, version = 0, category = "";
+  const categoryNames = {ssb:"SSB",turkiye:"Türkiye",eu:"AB",global:"Küresel"};
+  const draw = d => {
+    const records = category ? d.items.filter(x => x.catalog_types.includes(category)) : d.items;
+    $("#firmCount",root).textContent = d.count > d.items.length ? `${records.length} / ${fmtNum(d.count)} firma` : `${fmtNum(records.length)} firma`;
+    const groups = [["","Hepsi"],...Object.entries(categoryNames)];
+    host.innerHTML = `<div class="firm-tools"><div class="firm-groups" role="group" aria-label="Firma kataloğu">
+      ${groups.map(([key,label]) => {
+        const n = key ? d.items.filter(x => x.catalog_types.includes(key)).length : d.items.length;
+        return n || key === category ? `<button type="button" data-catalog="${key}" aria-pressed="${key===category}">${label} <span>${n}</span></button>` : "";
+      }).join("")}</div></div>
+      ${records.length ? `<div class="watch-body firm-watch"><div class="watch-grid">${records.map(x => {
+        const group = category || Object.keys(categoryNames).find(k => x.catalog_types.includes(k));
+        return `<a class="bubble firm-bubble" data-group="${group || ""}" href="#/firma/${esc(x.id)}" draggable="false" aria-label="${esc([x.name,...x.countries,...x.sectors].join(", "))}">
+          ${organizationLogo("firms", x.id, x.name, "bubble-logo")}<span class="bubble-name">${esc(x.name)}</span>
+          <span class="firm-country-tag">${categoryNames[group] || esc(x.countries[0] || "")}</span></a>`;
+      }).join("")}</div></div>
+      <div class="firm-hint">Sürükleyerek gezin · Tekerlekle yakınlaştırın · Önizlemek için firmayı seçin</div>`
+      : emptyState("search","Firma bulunamadı","Aramayı ya da filtreleri değiştirin.")}`;
+    const body = $(".firm-watch",host);
+    if (body) mountWatch(body);
+    $$("[data-catalog]",host).forEach(btn => btn.onclick = () => {
+      if (category === btn.dataset.catalog) return;
+      category = btn.dataset.catalog;
+      draw(d);
+      $('[aria-pressed="true"]',host)?.focus({preventScroll:true});
+    });
   };
-  $("#firmQ").oninput = () => { clearTimeout(timer); timer = setTimeout(load, 250); };
-  $("#firmSector").onchange = load; $("#firmCity").onchange = load; $("#firmArea").onchange = () => { area = ""; load(); };
+  const load = async () => {
+    if (!root.isConnected) return;
+    const id = ++version;
+    const values = selects.map((sel,i) => sel.options.length > 1 ? sel.value : [sector,city,area][i]);
+    const qs = new URLSearchParams({q:query.value.trim(),sector:values[0],city:values[1],area:values[2]});
+    history.replaceState(null,"",`#/firmalar?${qs}`);
+    let d;
+    try { d = await api(`/api/firms?${qs}`); }
+    catch (e) { if (id===version && root.isConnected) host.textContent=e.message; return; }
+    if (!root.isConnected || id!==version) return;
+    if (!d.available) { host.innerHTML = emptyState("briefcase","Firma kataloğu yüklenemedi","Katalog verisine ulaşılamadı."); return; }
+    [d.sectors,d.cities,d.areas || []].forEach((entries,i) => {
+      const sel = selects[i];
+      if (!entries.length || sel.options.length>1) return;
+      for (const entry of entries) {
+        const value = i===2 ? entry.name : entry;
+        sel.add(new Option(i===2 ? `${entry.name} (${entry.count})` : value,value,false,value===values[i]));
+      }
+      sel.hidden = false;
+    });
+    draw(d);
+  };
+  query.oninput = () => { ++version; clearTimeout(timer); timer=setTimeout(load,200); };
+  selects.forEach(sel => sel.onchange = () => {clearTimeout(timer); load();});
   load();
 }
 
@@ -6638,13 +6593,11 @@ async function viewFirm(fid, refresh = false, supplied = null) {
     <div class="tabs" role="tablist"><button class="tab active" data-tab="overview" type="button">Genel bakış</button><button class="tab" data-tab="people" type="button">Akademisyenler<span class="n">${fmtNum(people.length)}</span></button>
       <button class="tab" data-tab="tubitak" type="button">Projeler<span class="n" id="tubitakN">${fmtNum(d.ardeb.length)}</span></button>
       <button class="tab" data-tab="jobs" type="button">İlanlar<span class="n" id="jobsN">…</span></button>
-      <button class="tab" data-tab="patents" type="button" hidden>Patentler<span class="n" id="patentsN">0</span></button>
-      <button class="tab" data-tab="firmai" type="button">${icon("sparkle")}Asistan</button></div>
+      <button class="tab" data-tab="patents" type="button" hidden>Patentler<span class="n" id="patentsN">0</span></button></div>
     <div class="panel active" data-panel="overview" id="firmOverview"></div>
     <div class="panel" data-panel="patents"><div class="card card-pad" id="firmPatentsBox"></div></div>
     <div class="panel" data-panel="jobs"><div class="card card-pad" id="firmJobsBox"><div class="card-title">${icon("briefcase")}Açık ilanlar</div>
       <div class="loading-line"><span class="spinner"></span>LinkedIn'deki açık ilanlar ve açıklamalar alınıyor…</div></div></div>
-    <div class="panel" data-panel="firmai" id="firmAi"></div>
     <div class="panel" data-panel="tubitak"><div class="stack">
       <div class="card card-pad" id="firmWebBox"><div class="card-title">${icon("search")}İnternette öne çıkan projeler</div>
         <div class="loading-line"><span class="spinner"></span>Firmanın bilinen projeleri aranıyor…</div></div>
@@ -6852,7 +6805,6 @@ function route() {
   const params = new URLSearchParams(qs || "");
   const parts = path.split("/").filter(Boolean);
   closeDrawer();
-  if (parts[0] !== "profil") S.chatRequest?.abort();
   if (parts[0] === "favori-makaleler" || parts[0] === "favori-akademisyenler") {
     location.replace(`#/kutuphane?tab=${parts[0] === "favori-makaleler" ? "papers" : "people"}`); return undefined;
   }
@@ -6928,15 +6880,12 @@ document.addEventListener("click", async (e) => {
   const tab = t.closest("[data-tab]");
   if (tab) {
     switchTab(tab);
-    if (tab.dataset.tab === "chat") setTimeout(() => $("#question")?.focus(), 60);
     return;
   }
   const tabgo = t.closest("[data-tabgo]");
-  if (tabgo) { $(`.tab[data-tab="${tabgo.dataset.tabgo}"]`)?.click(); $(".tabs")?.scrollIntoView({ behavior: "smooth" }); return; }
+  if (tabgo) { $(`.tab[data-tab="${tabgo.dataset.tabgo}"]`)?.click(); ($(".detail-layout") || $(".tabs"))?.scrollIntoView({ behavior: "smooth" }); return; }
   if (t.closest("[data-analyze]")) { runAnalysis(); return; }
   if (t.closest("[data-industry]")) { refreshIndustry(false); return; }
-  const askBtn = t.closest("[data-ask]");
-  if (askBtn) { ask(askBtn.dataset.ask); return; }
   const cite = t.closest("[data-pub]");
   if (cite) {
     $(`.tab[data-tab="pubs"]`)?.click();
@@ -7004,7 +6953,8 @@ $("#scrim").addEventListener("click", () => { $("#app").classList.remove("menu-o
 $("#themeBtn").addEventListener("click", toggleTheme);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => { if (!storedTheme()) applyTheme(e.matches ? "dark" : "light"); });
 let lastRouteHash = location.hash;
-const NAV_ORDER = ["", "akademisyenler", "universiteler", "firmalar", "ara", "kutuphane", "sistem"];
+// Sidebar order: decides which way the box turns between menu pages.
+const NAV_ORDER = ["", "akademisyenler", "universiteler", "firmalar", "ara", "danisman", "karsilastir", "kutuphane", "sistem"];
 const routeInfo = (hash) => {
   const parts = (hash || "#/").slice(1).split("?")[0].split("/").filter(Boolean);
   return { key: parts[0] || "", path: parts.join("/"), detail: ["profil", "is", "universite", "kurum", "firma"].includes(parts[0]) };
@@ -7014,12 +6964,14 @@ window.addEventListener("hashchange", () => {
   lastRouteHash = location.hash;
   if (a.path === b.path && b.key === "universite" && syncUniversityFromHash()) return;
   if (!document.startViewTransition || calmMotion() || root.classList.contains("page-vt") || a.path === b.path) { route(); return; }
+  // Menu to menu turns like a box; list to detail moves in depth and reverses on the way back (CSS: tx-box, tx-perspective).
   const kind = !a.detail && !b.detail ? "tx-box" : "tx-perspective";
   const back = kind === "tx-box" ? NAV_ORDER.indexOf(b.key) < NAV_ORDER.indexOf(a.key) : a.detail && !b.detail;
   const cls = ["page-vt", kind, ...(back ? ["tx-back"] : [])];
   root.classList.add(...cls);
   const vt = document.startViewTransition(() => { route(); });
-  vt.finished.finally(() => root.classList.remove(...cls));
+  vt.ready.catch(() => {}); // skipped transitions (hidden tab) still change the page
+  vt.finished.catch(() => {}).finally(() => root.classList.remove(...cls));
 });
 
 (async () => {
@@ -7033,7 +6985,7 @@ window.addEventListener("hashchange", () => {
   applyTheme(document.documentElement.dataset.theme);
   await Promise.all([loadFav(), loadChats()]);
   route();
-  document.fonts?.ready.then(() => { const a = $("#nav a.active"); if (a) setNav(a.dataset.nav); $("#navPill").classList.add("ready"); });
+
 })();
 
 async function renderUniversityOverview(refresh = false, patentsToo = false) {
@@ -7051,8 +7003,19 @@ async function renderUniversityOverview(refresh = false, patentsToo = false) {
     const f = await api(`/api/universities/${encodeURIComponent(d.id)}/facts${refresh ? "?refresh=1" : ""}`, { quiet: true });
     if (!host.isConnected || S.uni !== d) return;
     box.innerHTML = uniFactsHtml(f, S.chats.filter(c => orgId(c.institution || "") === d.id));
+    const figures = $("#uFigures"), stats = $(".uf-stats", box);
+    if (figures && stats) {
+      figures.replaceChildren(...stats.children);
+      figures.dataset.loaded = "1";
+      stats.remove();
+    }
     const tabs = $$("[data-uf-tab]", box), panes = $$(".uf-pane", box);
-    tabs.forEach((tab, i) => tab.onclick = () => { tabs.forEach(t => t.classList.toggle("on", t === tab)); panes.forEach((p, j) => p.classList.toggle("on", i === j)); });
+    tabs.forEach((tab, i) => tab.onclick = () => {
+      const old = tabs.find(t => t.classList.contains("on"));
+      tabs.forEach(t => t.classList.toggle("on", t === tab));
+      panes.forEach((p, j) => p.classList.toggle("on", i === j));
+      revealSection(tab, old, panes[i]);
+    });
     $(".uf-ink", box)?.remove(); hydrateIcons(host);
     loadUniPatents(d, patentsToo);
     loadUniExtra(d, patentsToo);
@@ -7061,10 +7024,10 @@ async function renderUniversityOverview(refresh = false, patentsToo = false) {
         // "Yenile"ye basıldıysa unvan dağılımı da YÖK'ten sayılır (unvan başına küçük bir istek).
         const ac = await api(`/api/universities/${encodeURIComponent(d.id)}/staff-counts${refresh ? "?refresh=1" : ""}`, { quiet: true });
         if (!box.isConnected) return;
-        const stat = $("[data-uf-staff-stat]", box), block = $("[data-uf-staff]", box);
+        const stat = $("[data-uf-staff-stat]", figures || box), block = $("[data-uf-staff]", box);
         if (stat) stat.innerHTML = `<b>${count(ac.total)}</b><span>akademisyen</span>`;
         if (block) block.innerHTML = uniStaffBlock(ac);
-      } catch { const stat = $("[data-uf-staff-stat]", box); if (stat) stat.innerHTML = '<b>—</b><span>akademisyen</span>'; }
+      } catch { const stat = $("[data-uf-staff-stat]", figures || box); if (stat) stat.innerHTML = '<b>—</b><span>akademisyen</span>'; }
     }
   } catch (e) { box.innerHTML = `<p class="notice warn">${esc(e.message)}</p>`; }
   finally { button.textContent = ""; }
@@ -7153,6 +7116,32 @@ function renderUniUrap(refresh = false) {
         <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Gösterge</th><th>Puan</th><th>En yükseğe göre</th><th>Sırası</th></tr></thead><tbody>${x.parts.map((p) => `<tr><td>${esc(p.label)}</td><td>${dec(p.score, 2)}</td><td>${scoreBar(p.score, p.best)}</td><td><b>${fmtNum(p.rank)}.</b></td></tr>`).join("")}</tbody></table></div>`
         : `<p class="muted cv-none">Bu üniversite URAP ${esc(r.edition || "")} genel listesinde bulunamadı.</p>`}
       <footer class="tf-src"><a class="source-link" href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">${icon("external")}URAP raporu (PDF)</a><span class="faint">Kaynak: URAP Araştırma Laboratuvarı, ODTÜ. Gösterge sıraları ve il sırası bu tablodan hesaplandı.</span></footer>`;
+  });
+}
+// YÖK monitoring report: only the first 20 of each indicator are published, so the rest is "not in the list", not 0.
+function renderUniYok() {
+  const host = $("#uniYok");
+  if (host) host.onclick = (e) => {
+    const b = e.target.closest("[data-yok-list]"); if (!b) return;
+    const list = b.closest("tr").nextElementSibling;
+    const opening = b.getAttribute("aria-expanded") !== "true";
+    const panel = $(".yok-expand",list);
+    const from = panel.offsetHeight;
+    list.hidden = false;
+    b.setAttribute("aria-expanded", String(opening));
+    foldMotion.get(panel)?.cancel();
+    resizeFold(panel,from,opening ? panel.offsetHeight : 0,()=>{ list.hidden = !opening; },opening);
+  };
+  return uniCard("#uniYok", "yokReport", "yok-report", "YÖK İzleme Raporu okunuyor…", false, (r) => {
+    const groups = r.groups.filter((g) => g.rows.length), own = S.uni.id;
+    const list = (x) => `<ol class="yok-list">${x.list.map((u) => `<li${u.id === own ? ' class="own"' : ""}><b>${fmtNum(u.rank)}.</b><a href="#/universite/${encodeURIComponent(u.id)}">${esc(u.name)}</a><span>${esc(u.value)}</span></li>`).join("")}</ol>`;
+    return `<div class="card-title">${icon("award")}YÖK İzleme ve Değerlendirme Raporu<span class="spacer"></span><span class="badge">${esc(r.edition)}</span></div>
+      ${r.count ? `<div class="kpis"><div class="kpi"><b>${fmtNum(r.count)}</b><span>göstergede ilk ${r.top} içinde (${fmtNum(r.total)} gösterge)</span></div><div class="kpi"><b>${fmtNum(r.top10)}</b><span>göstergede ilk 10 içinde</span></div><div class="kpi"><b>${fmtNum(r.top3)}</b><span>göstergede ilk 3 içinde</span></div></div>
+        ${groups.map((g) => `<details class="crit" open><summary><b>${esc(g.label)}</b> <span class="count">${g.rows.length}</span></summary><div class="tbl-wrap"><table class="tbl yok-tbl"><thead><tr><th>Gösterge</th><th>Değer</th><th>Sıra</th><th>Sayfa</th></tr></thead><tbody>${g.rows.map((x) => `<tr><td><button class="link" type="button" data-yok-list aria-expanded="false" title="İlk ${r.top} üniversiteyi göster">${esc(x.title)}</button></td><td>${esc(x.value)}</td><td><b class="yok-rank">${fmtNum(x.rank)}.</b></td><td class="faint">${fmtNum(x.page)}</td></tr><tr hidden><td colspan="4" class="yok-cell"><div class="yok-expand">${list(x)}</div></td></tr>`).join("")}</tbody></table></div></details>`).join("")}
+        <p class="faint">Göstergeye tıklayınca ilk ${r.top} üniversite açılır. Eşit değerdeki üniversiteler aynı sırayı alır.</p>`
+        : `<p class="muted cv-none">Bu üniversite rapordaki ${fmtNum(r.total)} göstergenin hiçbirinde ilk ${r.top} içinde değil.</p>`}
+      <p class="faint">Rapor her göstergede yalnız ilk ${r.top} üniversiteyi yayımlıyor; listede olmayan üniversitenin değeri raporda yok.</p>
+      <footer class="tf-src"><a class="source-link" href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">${icon("external")}Rapor (PDF)</a><span class="faint">Kaynak: Yükseköğretim Kurulu, Üniversite İzleme ve Değerlendirme Genel Raporu ${esc(r.edition)}. Sayfa numaraları raporda basılı olanlardır.</span></footer>`;
   });
 }
 const CRITERIA_TITLES = [["dr", "Dr. Öğr. Üyesi"], ["doc", "Doçent"], ["prof", "Profesör"]];
@@ -7249,25 +7238,6 @@ async function loadUniPatents(d, refresh = false) {
     hydrateIcons(el);
   } catch (e) { const el = slot(); if (el) el.innerHTML = `<div class="peek-h">Patentler</div><p class="uf-empty">${esc(e.message)}</p>`; }
 }
-// AI asistan: üniversiteye sorulan sorular kaynaklı yanıtlanır (öğrenci asistanı, ayrı sekmede, geniş kutu).
-function renderAiView() {
-  const host = $("#aiView"), d = S.uni;
-  if (!host || !d || host.dataset.ready) return;
-  host.dataset.ready = "1";
-  host.innerHTML = `<div class="ai-view wide">${studentAssistantHtml(d)}</div>`;
-  // Öneriler: sohbet boşken ortada, konusuna göre ikonlu kartlar; karta basınca soru gönderilir.
-  // Öğrenci Danışmanı'nda olmayan konular hazır soru olarak (yanıtı Gemini verir); ücret yalnız vakıf üniversitesinde.
-  const ideas = [["briefcase", "Work and Travel", "Öğrenciler Work and Travel programına nasıl katılabilir?"],
-    ["layers", "Çift anadal", "Çift anadal (ÇAP) başvuru şartları ve kontenjanları neler?"], ["layers", "Yandal", "Yandal programına nasıl başvurulur, şartları neler?"],
-    ["refresh", "Yatay geçiş", "Yatay geçiş başvuru şartları, kontenjanları ve takvimi nasıl?"], ["refresh", "Dikey geçiş", "Dikey geçişle (DGS) hangi bölümlere öğrenci alınıyor?"],
-    ...(d.data?.type === "vakıf" ? [["bookmark", "Ücretler", "Güncel öğrenim ücretleri ve burs imkânları neler?"]] : [])];
-  const box = $(".student-chat-suggestions", host);
-  box.classList.add("ai-ideas");
-  box.innerHTML = `<p class="ai-ideas-title">${esc(d.data.name)} hakkında ne öğrenmek istersin?</p><div class="ai-idea-grid student-ideas">${ideas.map(([ic, tag, q], k) => `<button type="button" class="ai-idea" data-student-question="${esc(q)}" style="--i:${k}"><span aria-hidden="true">${icon(ic)}</span><small>${esc(tag)}</small><b>${esc(q)}</b><em class="ai-idea-go" aria-hidden="true">${icon("arrow")}</em></button>`).join("")}</div>`;
-  hydrateIcons(host);
-  bindStudentChat(d);
-  drawStudentChat(d);
-}
 async function openFirmPerson(person, chat) {
   let papers = person.papers || [];
   if (chat) {
@@ -7279,24 +7249,13 @@ async function openFirmPerson(person, chat) {
       if (data.result?.publications?.length) papers = data.result.publications;
     } catch { if (!loading?.isConnected || $("#modal").hidden) return; }
   }
-  const wasOpen = !$("#modal").hidden;
   openModal(`<div class="firm-publications"><div><h2>${esc(person.name)}</h2><p class="muted">${esc(person.institution || "")} · ${papers.length} ${chat ? "yayın" : "ortak yayın"}</p><div class="firm-publication-list">${papers.map((p, i) => `<button class="firm-publication" type="button" data-firm-paper="${i}"><span>${esc(p.year || "")}</span><b>${esc(p.title)}</b>${icon("chevron")}</button>`).join("") || "Ortak yayın kaydı bulunamadı."}</div>${chat ? `<a class="btn sm" href="#/profil/${esc(chat.id)}" data-firm-profile>Tüm profil yayınları</a>` : ""}</div><aside class="firm-paper-detail" hidden></aside></div>`);
-  const root = $(".firm-publications"), detail = $(".firm-paper-detail", root), box = root.closest(".modal-box");
-  void wasOpen; // açılış: openModal'ın klasör büyümesi
+  const root = $(".firm-publications"), detail = $(".firm-paper-detail", root);
   $("[data-firm-profile]", root)?.addEventListener("click", closeModal);
   $$("[data-firm-paper]", root).forEach(button => button.onclick = async () => {
     const p = papers[+button.dataset.firmPaper];
-    const first = !root.classList.contains("expanded"), from = box.getBoundingClientRect().width, listFrom = root.firstElementChild?.getBoundingClientRect().width;
     root.classList.add("expanded"); detail.hidden = false;
-    if (!calmMotion()) {
-      if (first) {
-        // Squeeze: modal genişler, liste sıkışarak yer açar, özet sağ kenardan genişleyerek gelir
-        const to = box.getBoundingClientRect().width, list = root.firstElementChild;
-        box.animate([{ width: `${from}px` }, { width: `${to}px` }], { duration: 460, easing: EASE });
-        if (list && listFrom) TX.squeezeFrom(list, listFrom / Math.max(1, list.getBoundingClientRect().width));
-        TX.squeeze(detail, { delay: 90 });
-      } else TX.squeeze(detail, { from: .86 });
-    }
+    uiMotion(detail, [{opacity:0,transform:"translateX(16px)"},{opacity:1,transform:"none"}]);
     $$("[data-firm-paper]", root).forEach(b => b.classList.toggle("selected", b === button));
     detail.innerHTML = `<h3>${esc(p.title)}</h3><p class="muted">${esc(p.year || "")} · ${esc(p.source || "")}</p><h4>Özet</h4><div class="abs">${esc(p.abstract || p.summary || p.quote || "Kaynak kaydında özet bulunmuyor.")}</div>${safeUrl(p.url) ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(safeUrl(p.url))}">Kaynağı aç ${icon("external")}</a>` : ""}`;
     hydrateIcons(detail);
@@ -7360,8 +7319,8 @@ async function loadProgramProfile(box, d) {
         <a class="source-link" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener">${icon("external")}Kaynak</a>`;
       hydrateIcons(slot);
       const more = $("[data-prog-more]", slot);
-      if (more) more.onclick = () => { const t = more.previousElementSibling; const shut = t.classList.toggle("clamp"); more.textContent = shut ? "Devamını göster" : "Daralt"; };
-      flyIn(slot, i % 2 ? 1 : -1);
+      if (more) more.onclick = () => { const t = more.previousElementSibling; softenChange(slot,()=>t.classList.toggle("clamp")); more.textContent = t.classList.contains("clamp") ? "Devamını göster" : "Daralt"; };
+      uiMotion(slot,[{opacity:.3,transform:"translateY(5px)"},{opacity:1,transform:"none"}],280);
     } catch { slot?.remove(); }
   }));
   if (!got && host.isConnected) host.hidden = true;
@@ -7419,6 +7378,8 @@ function flyIn(el, side = 1) {
 
 function bindCourseDetails(root, d) {
   $$("[data-course-url]", root).forEach(course => {
+    if (course.dataset.courseBound) return;
+    course.dataset.courseBound = "1";
     course.addEventListener("toggle", async () => {
       if (!course.open || course.dataset.loaded) return;
       course.dataset.loaded = "pending";
@@ -7429,23 +7390,29 @@ function bindCourseDetails(root, d) {
         if (!course.isConnected) return;
         const sy = content.syllabus && Object.keys(content.syllabus).length ? content.syllabus : null;
         const parts = (content.course_content || []).filter(part => !sy || !/haftal|weekly|öğrenme çıktı|ogrenme cikti|learning outcome/i.test(part.heading));
+        const before = target.offsetHeight;
         target.innerHTML = (sy ? syllabusHtml(sy) : "") + (parts.length ? parts.map(part => `<section><h4>${esc(part.heading)}</h4><p>${esc(part.text)}</p></section>`).join("") : sy ? "" : linkPreviewBody(content));
         if (sy && !calmMotion()) $$(".syl-bar i", target).forEach((el, i) => el.animate([{ transform: "scaleX(0)" }, { transform: "none" }], { duration: 520, delay: i * 90, easing: EASE, fill: "backwards" }));
         target.insertAdjacentHTML("beforeend", `<a class="source-link" target="_blank" rel="noopener" href="${esc(safeUrl(course.dataset.courseUrl))}">Dersin kaynak sayfası ${icon("external")}</a>`);
         course.dataset.loaded = "done"; hydrateIcons(target);
+        if (course.open) {
+          resizeFold(target,before,target.offsetHeight);
+          uiMotion(target,[{opacity:.2,transform:"translateY(6px)"},{opacity:1,transform:"none"}],320);
+        }
       } catch (e) { delete course.dataset.loaded; target.innerHTML = `<p class="notice warn">${esc(e.message)} · Dersi kapatıp yeniden açarak tekrar deneyebilirsin.</p>`; }
     });
   });
 }
 
 function readRecentVisits() {
-  try { const value = JSON.parse(localStorage.getItem("academic-recent-views") || "[]"); return Array.isArray(value) ? value.filter(v => v && ["person", "firm", "topic"].includes(v.kind) && typeof v.id === "string" && typeof v.name === "string" && Number.isFinite(v.at)) : []; } catch { return []; }
+  try { const value = JSON.parse(localStorage.getItem("academic-recent-views") || "[]"); return Array.isArray(value) ? value.filter(v => v && ["person", "firm", "topic", "university"].includes(v.kind) && typeof v.id === "string" && typeof v.name === "string" && Number.isFinite(v.at)) : []; } catch { return []; }
 }
 function rememberVisit(kind, id, name, extra = {}) {
   const list = [{ kind, id, name, at: Date.now(), ...extra }, ...readRecentVisits().filter(v => v.kind !== kind || v.id !== id)].slice(0, 30);
   try { localStorage.setItem("academic-recent-views", JSON.stringify(list)); } catch { /* Storage may be unavailable. */ }
 }
 function recentVisitHtml(entry, i) {
+  if (entry.kind === "university") return `<a class="recent-entry" href="#/universite/${encodeURIComponent(entry.id)}">${organizationLogo("universities",entry.id,entry.name,"recent-logo")}<span><b>${esc(entry.name)}</b><small>Üniversite</small></span>${icon("chevron")}</a>`;
   if (entry.kind === "person") { const chat = S.chats.find(c => c.id === entry.id); return chat ? profileRow(chat, i) : ""; }
   const firm = entry.kind === "firm", href = firm ? `#/firma/${encodeURIComponent(entry.id)}` : `#/ara?q=${encodeURIComponent(entry.id)}${entry.sources ? `&sources=${encodeURIComponent(entry.sources)}` : ""}`;
   return `<a class="recent-entry" href="${esc(href)}">${firm ? organizationLogo("firms", entry.id, entry.name, "recent-logo") : `<span class="recent-topic-icon">${icon("book")}</span>`}<span><b>${esc(entry.name)}</b><small>${firm ? "Firma" : "Konu araştırması"}</small></span>${icon("chevron")}</a>`;

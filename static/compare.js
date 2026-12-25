@@ -7,7 +7,7 @@ let cmpUnis = null;
 // Row: [key, label, options]. best: "max" | "min" marks the leader; rows without it are only information.
 const CMP = {
   uni: {
-    tab: "Üniversite", icon: "building", add: "Üniversite ekle", parts: ["genel", "atlas", "is", "patent", "proje", "teknofest"],
+    tab: "Üniversite", icon: "building", add: "Üniversite ekle", parts: ["genel", "atlas", "is", "patent", "proje", "teknofest", "yok"],
     groups: [
       ["Künye", "building", [["type", "Tür", { part: "genel" }], ["city", "Şehir", { part: "genel" }], ["founded", "Kuruluş", { part: "genel" }]]],
       ["Yayın ve atıf", "book", [["works", "Toplam yayın", { part: "genel", best: "max" }], ["works5", "Son 5 tam yılda yayın", { part: "genel", best: "max" }],
@@ -22,6 +22,8 @@ const CMP = {
         ["job_6m", "İlk 6 ayda işe giren", { part: "is", best: "max", unit: "%", hint: "Mezun olmadan işe girenler dahil; bölüm gruplarının ortalaması." }],
         ["job_12m", "İlk 1 yılda işe giren", { part: "is", best: "max", unit: "%", hint: "Mezun olmadan işe girenler dahil; bölüm gruplarının ortalaması." }],
         ["field_employment", "Bölümlerinin Türkiye geneli istihdamı", { part: "atlas", best: "max", unit: "%", hint: "Üniversitedeki bölümlerin ülke geneli istihdam oranı. Üniversitenin kendi mezunlarını ölçmez." }]], "YÖK, İŞKUR, TÜİK"],
+      ["YÖK İzleme Raporu 2026", "award", [["yok_count", "İlk 20'de olduğu gösterge", { part: "yok", best: "max", hint: "64 gösterge içinde. Rapor her göstergede yalnız ilk 20'yi yayımlar." }],
+        ["yok_top3", "İlk 3'te olduğu gösterge", { part: "yok", best: "max" }]], "YÖK"],
       ["YÖK Atlas", "cap", [["programs", "Lisans programı", { part: "atlas", best: "max" }], ["associate_programs", "Ön lisans programı", { part: "atlas", best: "max" }],
         ["quota", "Toplam kontenjan", { part: "atlas" }], ["fill", "Kontenjan doluluğu", { part: "atlas", best: "max", unit: "%" }],
         ["rank_say", "En iyi başarı sırası (SAY)", { part: "atlas", best: "min" }], ["median_say", "Ortanca başarı sırası (SAY)", { part: "atlas", best: "min" }],
@@ -61,9 +63,16 @@ const CMP = {
     ],
   },
 };
+// The YÖK report has 64 indicators: their titles come from the server once and become one section per chapter.
+let cmpYokReady = null;
+const cmpYok = () => cmpYokReady ||= api("/api/yok-report", { quiet: true }).then((r) => {
+  const at = CMP.uni.groups.findIndex(([title]) => title.startsWith("YÖK İzleme Raporu")) + 1;
+  CMP.uni.groups.splice(at, 0, ...r.groups.map((g) => [`YÖK Raporu: ${g.label}`, "award",
+    g.items.map((x) => [x.code, x.title, { part: "yok", best: "min", unit: "sıra", hint: `Türkiye sırası, rapor s. ${x.page}` }]), `ilk ${r.top}`]));
+}).catch(() => { cmpYokReady = null; });  // the rest of the page works without it
 const cmpNum = (v, unit) => {
   const n = Number(v).toLocaleString("tr-TR", { maximumFractionDigits: 2 });
-  return unit === "%" ? `%${n}` : unit ? `${n} ${unit}` : n;
+  return unit === "%" ? `%${n}` : unit === "sıra" ? `${n}. sıra` : unit ? `${n} ${unit}` : n;
 };
 const cmpHash = (kind, ids) => `#/karsilastir?tur=${kind}${ids.length ? `&ids=${ids.map(encodeURIComponent).join(",")}` : ""}`;
 
@@ -91,6 +100,7 @@ async function cmpSearch(kind, q) {
 }
 
 function cmpTrend(rows, name) {
+  if (!rows?.length) return "—";
   const top = Math.max(1, ...rows.map((r) => r[1]));
   return `<span class="cmp-trend" role="img" aria-label="${esc(`${name}: ${rows.map((r) => `${r[0]}: ${r[1]}`).join(", ")}`)}">${rows.map(([y, n]) => `<span title="${y}: ${fmtNum(n)} yayın"><i style="height:${n ? Math.max(4, n / top * 100) : 0}%"></i></span>`).join("")}</span>
     <small>${rows[0][0]}–${rows[rows.length - 1][0]}, en çok ${fmtNum(top)}</small>`;
@@ -102,8 +112,11 @@ function cmpRow(kind, items, [key, label, o]) {
   });
   const nums = cells.map((c) => c.value).filter((v) => typeof v === "number"), top = Math.max(0, ...nums);
   // A leader is named only when every figure has arrived, at least two are known and they differ.
-  const lead = o.best && !cells.some((c) => c.wait) && nums.length > 1 && new Set(nums).size > 1 ? (o.best === "min" ? Math.min(...nums) : top) : null;
-  return `<tr><th scope="row"><span>${esc(label)}</span>${o.hint ? `<small>${esc(o.hint)}</small>` : o.best === "min" ? "<small>Düşük olan daha iyi</small>" : ""}</th>${cells.map((c) => {
+  // In the YÖK report a university outside the first 20 is behind every listed one, so a single listed one leads.
+  const ranked = o.unit === "sıra", outside = ranked && nums.length > 0 && cells.some((c) => c.value == null) && !cells.some((c) => c.wait || c.note === "Alınamadı");
+  const lead = o.best && !cells.some((c) => c.wait) && (outside || (nums.length > 1 && new Set(nums).size > 1)) ? (o.best === "min" ? Math.min(...nums) : top) : null;
+  const different = outside || new Set(cells.filter(c => c.value != null).map(c => JSON.stringify(c.value))).size > 1;
+  return `<tr data-measure="${key}" data-different="${different}"${ranked && !nums.length ? ' data-empty="1"' : ""}><th scope="row"><span>${esc(label)}</span>${o.hint ? `<small>${esc(o.hint)}</small>` : o.best === "min" ? "<small>Düşük olan daha iyi</small>" : ""}</th>${cells.map((c) => {
     if (c.wait) return `<td><span class="skel cmp-skel"></span></td>`;
     const note = c.note ? `<small>${esc(c.note)}</small>` : "";
     if (c.value == null) return `<td class="cmp-none"><b>—</b>${note}</td>`;
@@ -112,21 +125,121 @@ function cmpRow(kind, items, [key, label, o]) {
     const win = lead != null && c.value === lead;
     const plain = key === "first_year";
     return `<td class="${win ? "cmp-win" : ""}"><b>${plain ? c.value : cmpNum(c.value, o.unit)}</b>${win ? `<em>${icon("check")}En iyi</em>` : ""}
-      ${plain ? "" : `<span class="cmp-bar" aria-hidden="true"><i style="width:${top ? Math.max(c.value ? 2 : 0, c.value / top * 100) : 0}%"></i></span>`}${note}</td>`;
+      ${plain ? "" : `<span class="cmp-bar" aria-hidden="true"><i style="width:${ranked ? (21 - c.value) * 5 : top ? Math.max(c.value ? 2 : 0, c.value / top * 100) : 0}%"></i></span>`}${note}</td>`;
   }).join("")}</tr>`;
 }
 
+const cmpColors = ["#6554d9","#0b9182","#d17b25","#377bd4","#bd4c84","#628839"];
+function cmpExplorer(host, kind, items) {
+  const groups = CMP[kind].groups;
+  const measures = groups.flatMap(([group,,rows,source]) => rows.filter(r => r[2].best)
+    .map(([key,label,opts]) => ({key,label,group,source,...opts})));
+  const initial = {uni:"works",kisi:"pubs",firma:"papers"}[kind];
+  const metrics = new Map(measures.map(m => [m.key,m]));
+  host.innerHTML = `<section class="card cmp-chart">
+    <header><h2>${icon("trend")} Grafik</h2>
+    <select aria-label="Grafik ölçütü" class="select" id="cmpMetric">${groups.map(([name]) => {
+      const options = measures.filter(m=>m.group===name);
+      return options.length ? `<optgroup label="${esc(name)}">${options.map(m=>`<option value="${m.key}" ${m.key===initial?"selected":""}>${esc(m.label)}</option>`).join("")}</optgroup>` : "";
+    }).join("")}</select>
+    <button type="button" class="btn sm" id="cmpSort" aria-pressed="false">${icon("trend")}Sırala</button></header>
+    <div class="cmp-plot">${items.map((x,i)=>`<a href="${esc(x.href)}" class="cmp-line" style="--series:${cmpColors[i]}">
+      <span class="cmp-who">${x.mark}<b>${esc(x.name)}</b></span><span class="cmp-track"><i></i></span><strong>…</strong></a>`).join("")}</div>
+    <p class="cmp-caption" role="status"></p></section>
+    <div class="cmp-toolbar"><select class="select" aria-label="Tablo bölümü" id="cmpGroup"><option value="">Tüm bölümler</option>
+      ${groups.map(([title],i)=>`<option value="${i}">${esc(title)}</option>`).join("")}</select>
+      <label><input type="checkbox" id="cmpDiff">Yalnızca farklar</label>
+      <span id="cmpRows" role="status"></span></div>`;
+  const select = $("#cmpMetric",host), sort = $("#cmpSort",host), diff = $("#cmpDiff",host), group = $("#cmpGroup",host);
+  const lines = $$(".cmp-line",host);
+  let sorted = false, last = "";
+  const update = () => {
+    const m = metrics.get(select.value);
+    const values = items.map(x => {
+      const data = CMP_CACHE.get(`${kind}:${x.id}:${m.part}`);
+      return data ? data.values?.[m.key] ?? null : undefined;
+    });
+    const state = [m.key,sorted,...values.map(String)].join("|");
+    if (last === state) return;
+    last = state;
+    const nums = values.filter(Number.isFinite), max = Math.max(0,...nums), ranked = m.unit === "sıra";
+    const order = lines.map((_,i)=>i);
+    if (sorted) order.sort((a,b) => {
+      if (!Number.isFinite(values[a])) return Number.isFinite(values[b]) ? 1 : 0;
+      if (!Number.isFinite(values[b])) return -1;
+      return (values[a]-values[b])*(m.best==="min"?1:-1);
+    });
+    const before = lines.map(l=>l.offsetTop);
+    lines.forEach((line,i) => {
+      const n = values[i];
+      line.style.order = order.indexOf(i);
+      $("strong",line).textContent = Number.isFinite(n) ? cmpNum(n,m.unit) : n===undefined ? "…" : "—";
+      $("i", $(".cmp-track",line)).style.transform = `scaleX(${!max || !Number.isFinite(n) ? 0 : m.unit === "sıra" ? (21-n)/20 : n/max})`;
+    });
+    const after = lines.map(l=>l.offsetTop);
+    lines.forEach((line,i)=>{
+      if (before[i]!==after[i]) uiMotion(line,[{transform:`translateY(${before[i]-after[i]}px)`},{transform:"none"}],340);
+    });
+    let text = ranked ? "Uzun çubuk daha iyi sıra" : m.best==="min" ? "Düşük değer daha iyi" : "Yüksek değer daha iyi";
+    if (values.includes(undefined)) text = "Veriler yükleniyor…";
+    else if (ranked && nums.length<values.length) text = nums.length ? "“—”: ilk 20'de yok" : "Seçilenlerin hiçbiri ilk 20'de yok.";
+    else if (nums.length<2) text = "Karşılaştırma için en az iki değer gerekiyor.";
+    else if (new Set(nums).size===1) text = "Bilinen değerler eşit.";
+    else if (items.length===2) text += " · Fark " + (ranked ? `${max-Math.min(...nums)} sıra` : m.unit==="%" ? cmpNum(max-Math.min(...nums))+" puan" : cmpNum(max-Math.min(...nums),m.unit));
+    $(".cmp-caption",host).textContent = [m.source,text,m.hint].filter(Boolean).join(" · ");
+  };
+  function filter() {
+    let count = 0;
+    $$(".cmp-table tbody",host).forEach((body,i)=>{
+      let shown = 0;
+      for (const row of $$("tr[data-measure]",body)) {
+        row.hidden = "empty" in row.dataset || (diff.checked && row.dataset.different !== "true");
+        if (!row.hidden) shown++;
+      }
+      body.hidden = !shown || (group.value !== "" && +group.value !== i);
+      if (!body.hidden) count+=shown;
+    });
+    $("#cmpRows",host).textContent = count ? `${count} ölçüt` : "Gösterilecek ölçüt yok";
+  }
+  select.onchange = update;
+  sort.onclick = () => {
+    sorted = !sorted;
+    sort.setAttribute("aria-pressed",String(sorted));
+    sort.innerHTML = icon("trend") + (sorted ? "Seçim sırası" : "Sırala");
+    update();
+  };
+  group.onchange = diff.onchange = () => {
+    filter();
+    const scroll = $(".cmp-scroll",host);
+    scroll.scrollTop = 0;
+    uiMotion(scroll,[{opacity:.5,transform:"translateY(6px)"},{opacity:1,transform:"none"}]);
+  };
+  // Report indicators in which none of the chosen universities is listed cannot be charted.
+  const options = () => $$("option",select).forEach((o) => {
+    const m = metrics.get(o.value);
+    if (m.unit === "sıra") o.disabled = o.hidden = !items.some((x) => Number.isFinite(CMP_CACHE.get(`${kind}:${x.id}:${m.part}`)?.values?.[m.key]));
+  });
+  return () => { options(); update(); filter(); };
+}
+
+function cmpMark(kind,x) {
+  const mark = kind === "kisi"
+    ? avatar(x.name,profilePhoto(S.chats.find(c=>c.id===x.id) || {}))
+    : organizationLogo(kind==="uni"?"universities":"firms",x.id,x.name,"uni-mark");
+  return `<span class="cmp-mark">${mark}</span>`;
+}
+
 async function viewCompare(params) {
-  const kind = CMP[params.get("tur")] ? params.get("tur") : "uni", C = CMP[kind];
+  const kind = Object.hasOwn(CMP,params.get("tur")) ? params.get("tur") : "uni", C = CMP[kind];
   const ids = [...new Set((params.get("ids") || "").split(",").filter(Boolean))].slice(0, CMP_MAX), hash = location.hash;
-  const here = () => location.hash === hash && $("#cmp");
+  const here = () => location.hash === hash && root.isConnected;
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Karşılaştır" }]);
-  setView(`<div id="cmp"><div class="section-head"><div><h1>Karşılaştır</h1><p>Üniversiteleri, akademisyenleri ya da firmaları yan yana koyun. En az iki, en çok ${CMP_MAX} seçim.</p></div>
-      <div class="t-seg" role="tablist">${Object.entries(CMP).map(([k, x]) => `<button type="button" role="tab" data-cmp-kind="${k}" aria-selected="${k === kind}">${x.tab}</button>`).join("")}</div></div>
+  const root = setView(`<div id="cmp"><div class="section-head"><div><h1>Karşılaştır</h1><p>Üniversiteleri, akademisyenleri ya da firmaları yan yana koyun. En az iki, en çok ${CMP_MAX} seçim.</p></div>
+      <div class="t-seg" role="tablist">${Object.entries(CMP).map(([k, x]) => `<button type="button" role="tab" data-cmp-kind="${k}" aria-selected="${k === kind}">${icon(x.icon)}${x.tab}</button>`).join("")}</div></div>
     <div class="cmp-pick card" id="cmpPick"><div class="cmp-chips" id="cmpChips"></div>
       ${ids.length < CMP_MAX ? `<div class="cmp-find"><div class="input">${icon("search")}<input id="cmpQ" autocomplete="off" placeholder="${C.add}" aria-label="${C.add}" aria-controls="cmpList"></div><div class="cmp-list" id="cmpList" hidden></div></div>`
         : `<p class="muted">En çok ${CMP_MAX} seçim yapılabilir. Yenisini eklemek için birini çıkarın.</p>`}</div>
-    <div id="cmpTable">${ids.length ? skeleton(4) : ""}</div></div>`);
+    <div id="cmpStart"></div><div id="cmpTable">${ids.length ? skeleton(4) : ""}</div></div>`);
   $$("[data-cmp-kind]").forEach((b) => b.onclick = () => { location.hash = cmpHash(b.dataset.cmpKind, []); });
 
   const q = $("#cmpQ"), list = $("#cmpList");
@@ -140,49 +253,90 @@ async function viewCompare(params) {
       if (mine !== seq || !here()) return;
       rows = rows.filter((x) => !ids.includes(x.id));
       list.hidden = false;
-      list.innerHTML = rows.map((x) => `<button type="button" data-cmp-add="${esc(x.id)}"><b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</button>`).join("")
+      list.innerHTML = rows.map((x) => `<button type="button" data-cmp-add="${esc(x.id)}">${cmpMark(kind,x)}<b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</button>`).join("")
         || `<p class="muted">${kind === "kisi" ? `Yalnız profili çıkarılmış akademisyenler karşılaştırılır. <a href="#/akademisyenler?q=${encodeURIComponent(q.value.trim())}">Profilini çıkar</a>` : "Sonuç yok."}</p>`;
     };
+    const closeList = () => { clearTimeout(timer); seq++; list.hidden = true; };
+    list.onkeydown = e => {
+      if (e.key === "Escape") { q.focus(); closeList(); return; }
+      if (!["ArrowDown","ArrowUp"].includes(e.key)) return;
+      e.preventDefault();
+      const next = e.key === "ArrowDown" ? e.target.nextElementSibling : e.target.previousElementSibling;
+      (next || q).focus();
+    };
     q.onfocus = find;
-    q.oninput = () => { clearTimeout(timer); timer = setTimeout(find, 180); };
+    q.oninput = () => { closeList(); timer = setTimeout(find, 180); };
     q.onkeydown = (e) => {
-      if (e.key === "Escape") { seq++; list.hidden = true; }
-      if (e.key === "Enter") { e.preventDefault(); $("[data-cmp-add]", list)?.click(); }
-      if (e.key === "ArrowDown") { e.preventDefault(); $("[data-cmp-add]", list)?.focus(); }
+      if (e.key === "Escape") closeList();
+      if (!list.hidden && e.key === "Enter") { e.preventDefault(); $("[data-cmp-add]", list)?.click(); }
+      if (!list.hidden && e.key === "ArrowDown") { e.preventDefault(); $("[data-cmp-add]", list)?.focus(); }
     };
     $("#cmp").addEventListener("click", (e) => {
       const add = e.target.closest("[data-cmp-add]");
       if (add) location.hash = cmpHash(kind, [...ids, add.dataset.cmpAdd]);
-      else if (!e.target.closest(".cmp-find")) { seq++; list.hidden = true; }
+      else if (!e.target.closest(".cmp-find")) closeList();
     });
   }
 
   if (kind === "kisi" && !S.chats.length) await loadChats().catch(() => {});
+  if (kind === "uni") await cmpYok();
   const items = (await Promise.all(ids.map((id) => cmpItem(kind, id).catch(() => null)))).filter(Boolean);
   if (!here()) return;
-  $("#cmpChips").innerHTML = items.map((x) => `<span class="cmp-chip">${x.mark}<b>${esc(x.name)}</b><button type="button" class="icon-btn" data-cmp-del="${esc(x.id)}" aria-label="${esc(x.name)} seçimini çıkar">${icon("x")}</button></span>`).join("");
+  $("#cmpChips").innerHTML = items.map((x,i) => `<span class="cmp-chip" style="--series:${cmpColors[i]}">${x.mark}<b>${esc(x.name)}</b><button type="button" class="icon-btn" data-cmp-del="${esc(x.id)}" aria-label="${esc(x.name)} seçimini çıkar">${icon("x")}</button></span>`).join("");
   $$("[data-cmp-del]").forEach((b) => b.onclick = () => { location.hash = cmpHash(kind, ids.filter((x) => x !== b.dataset.cmpDel)); });
   const host = $("#cmpTable");
-  if (!items.length) { host.innerHTML = `<div class="card">${emptyState(C.icon, "Karşılaştırmak için seçin", "Yukarıdaki kutudan en az iki seçim yapın; rakamlar burada yan yana gelir.")}</div>`; return; }
+  if (items.length !== ids.length) {
+    $("#cmpChips").insertAdjacentHTML("beforeend", `<span>Bazı seçimler yüklenemedi. <a href="${esc(cmpHash(kind,items.map(x=>x.id)))}">Eksik seçimleri kaldır</a></span>`);
+  }
+  if (items.length < 2) {
+    host.replaceChildren();
+    const start = $("#cmpStart",root);
+    start.innerHTML = `<section class="card cmp-start"><header><h2>${icon(C.icon)}${items.length ? "Bir seçim daha ekleyin" : "İlk seçiminizi yapın"}</h2><small>${items.length} / ${CMP_MAX}</small></header>
+      <div class="cmp-suggestions" aria-live="polite">Öneriler yükleniyor…</div></section>`;
+    const suggestions = $(".cmp-suggestions",start);
+    cmpSearch(kind,"").then(rows=>{
+      if (!here()) return;
+      const choices = rows.filter(x=>!ids.includes(x.id)).slice(0,6);
+      suggestions.innerHTML = choices.map(x=>`<button type="button" data-cmp-add="${esc(x.id)}">${cmpMark(kind,x)}<span>${esc(x.name)}</span>${icon("plus")}</button>`).join("")
+        || (kind==="kisi" ? '<p>Karşılaştırmak için <a href="#/akademisyenler">yeni bir akademisyen profili çıkarın</a>.</p>' : "<p>Arama kutusundan seçim yapabilirsiniz.</p>");
+    }).catch(()=>{ suggestions.textContent = "Öneriler alınamadı. Yukarıdan arama yapabilirsiniz."; });
+    if (!items.length) return;
+  }
 
+  const refresh = items.length > 1 ? cmpExplorer(host,kind,items) : () => {};
+  host.insertAdjacentHTML("beforeend", `<div id="cmpErrors" role="status" hidden></div>
+      <div class="card cmp-scroll" tabindex="0" aria-label="Karşılaştırma tablosu"><table class="cmp-table" style="--n:${items.length}"><thead><tr><th scope="col"><span class="sr-only">Ölçü</span></th>${items.map((x,i) => `<th scope="col" style="--series:${cmpColors[i]}"><a href="${esc(x.href)}">${x.mark}<span><b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span></a></th>`).join("")}</tr></thead>
+      ${C.groups.map(([title, ic, rows, source]) => `<tbody><tr class="cmp-group"><th colspan="${items.length + 1}" scope="colgroup"><span>${icon(ic)}${esc(title)}${source ? `<small>${esc(source)}</small>` : ""}</span></th></tr></tbody>`).join("")}</table></div>
+      <p class="faint cmp-foot">“—” veri bulunamadığını, “…” verinin yüklendiğini gösterir. Fark filtresi en az iki farklı bilinen değeri olan satırları gösterir.${kind === "uni" ? " YÖK raporu her göstergede yalnız ilk 20 üniversiteyi yayımlar; seçilenlerin hiçbirinin girmediği göstergeler gizlenir." : ""}</p>`);
+  const bodies = $$(".cmp-table tbody",host);
   const draw = () => {
     if (!here()) return;
-    const at = $(".cmp-scroll", host)?.scrollLeft || 0;
-    host.innerHTML = `${items.length < 2 ? `<p class="muted cmp-more">Karşılaştırma için bir seçim daha ekleyin.</p>` : ""}
-      <div class="card cmp-scroll" tabindex="0" aria-label="Karşılaştırma tablosu"><table class="cmp-table" style="--n:${items.length}"><thead><tr><th scope="col"><span class="sr-only">Ölçü</span></th>${items.map((x) => `<th scope="col"><a href="${esc(x.href)}">${x.mark}<span><b>${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span></a></th>`).join("")}</tr></thead>
-      ${C.groups.map(([title, ic, rows, source]) => `<tbody><tr class="cmp-group"><th colspan="${items.length + 1}" scope="colgroup"><span>${icon(ic)}${esc(title)}${source ? `<small>${esc(source)}</small>` : ""}</span></th></tr>${rows.map((r) => cmpRow(kind, items, r)).join("")}</tbody>`).join("")}</table></div>
-      <p class="faint cmp-foot">"—" bilgi bulunamadı demektir, sıfır demek değildir; o satırda sıralamaya katılmaz.</p>`;
-    $(".cmp-scroll", host).scrollLeft = at;
+    C.groups.forEach(([,,rows],i) => {
+      rows.forEach((row,j) => {
+        const old = bodies[i].rows[j+1], html = cmpRow(kind,items,row);
+        if (!old) bodies[i].insertAdjacentHTML("beforeend",html);
+        else if (old.rendered !== html) old.outerHTML = html;
+        bodies[i].rows[j+1].rendered = html;
+      });
+    });
+    const errors = $("#cmpErrors",host);
+    const failed = items.flatMap(x=>C.parts.filter(part=>CMP_CACHE.get(`${kind}:${x.id}:${part}`)?.error).map(part=>[x,part]));
+    errors.hidden = !failed.length;
+    if (failed.length) {
+      errors.innerHTML = `<span>${failed.length} veri isteği tamamlanamadı.</span> <button class="btn sm" type="button">Yeniden dene</button>`;
+      $("button",errors).onclick = () => { failed.forEach(([x,part])=>requestPart(x,part)); draw(); };
+    }
+    refresh();
   };
-  draw();
   let frame = 0;
   const later = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); }); };
-  for (const x of items) for (const part of C.parts) {
+  function requestPart(x,part) {
     const key = `${kind}:${x.id}:${part}`, old = CMP_CACHE.get(key);
-    if (old && !old.error && kind !== "kisi") continue; // a profile may have been refreshed since: always read again
+    if (old && !old.error && kind !== "kisi") return; // a profile may have been refreshed since: always read again
     CMP_CACHE.delete(key);
     api(`/api/compare/${kind}/${encodeURIComponent(x.api)}?part=${part}`, { quiet: true })
       .then((d) => CMP_CACHE.set(key, d), (e) => CMP_CACHE.set(key, { error: e.message || "hata" })).then(later);
   }
-  later();
+  for (const x of items) for (const part of C.parts) requestPart(x,part);
+  draw();
 }

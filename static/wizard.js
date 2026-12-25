@@ -115,15 +115,23 @@
           ${node.hint ? `<p class="wz-hint">${esc(val(node.hint, ctx))}</p>` : ""}${cards(node, ctx)}
           ${links.length ? `<p class="wz-links">${links.map((l, i) => `<button type="button" class="link" data-wz-link="${i}">${esc(l.label)}</button>`).join("")}</p>` : ""}</section>`;
       }
+      const previousHeight = host.offsetHeight;
       host.innerHTML = html;
       if (typeof hydrateIcons === "function") hydrateIcons(host);
       const step = host.querySelector(".wz-step");
-      if (animate && changed && !calm() && !byKey) step.animate([{ opacity: 0, transform: `translateX(${forward ? 24 : -24}px)` }, { opacity: 1, transform: "none" }], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
+      if (animate && changed && !calm()) {
+        uiMotion(step,[{opacity:.12,transform:`translate3d(${forward ? 12 : -12}px,5px,0)`},
+          {opacity:1,transform:"none"}],350);
+      }
       if (animate && changed) host.querySelector(byKey && document.activeElement?.dataset?.wzTab === undefined && !node.leaf ? ".wz-card:not(.off)" : byKey ? '.wz-tab[aria-selected="true"]' : ".wz-q")?.focus({ preventScroll: !byKey });
       byKey = false;
       if (node.leaf) cfg.leaf({ el: host.querySelector("[data-wz-result]"), node, leaf: node.leaf, ctx, state, alive: ((mine) => () => mine === ticket && host.isConnected)(ticket),
         choose: (value) => go([...kept(state.path), [state.id, value]]) });
       cfg.onStep?.(state);
+      if (animate && changed && previousHeight && !calm()) {
+        foldMotion.get(host)?.cancel();
+        resizeFold(host,previousHeight,host.offsetHeight);
+      }
     }
 
     host.addEventListener("click", (e) => {

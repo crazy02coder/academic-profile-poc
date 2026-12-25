@@ -32,8 +32,8 @@
   /* ---------------------------------------------------------------- sıralı düşme */
   // Kap → öğelerinin nasıl geleceği. "deep": derinlikten; "drop": yukarıdan düşer; "rise": aşağıdan kalkar; "side": yandan.
   const GROUPS = [
-    [".uni-grid", "deep"], [".timeline", "side"], [".co-list", "rise"], [".proj-list", "rise"], [".place-list", "rise"], [".campus-btns", "rise"],
-    [".kpis", "rise"], [".t-score-grid, .sc-grid, .t-cards", "rise"], [".student-term-courses", "drop"], [".section-list", "drop"], [".pat-list", "rise"],
+    [".timeline", "side"], [".co-list", "rise"], [".proj-list", "rise"], [".place-list", "rise"], [".campus-btns", "rise"],
+    [".kpis", "rise"], [".t-score-grid, .sc-grid, .t-cards", "rise"], [".section-list", "drop"], [".pat-list", "rise"],
     [".collabs", "rise"], [".home-tiles, .tile-row", "deep"], [".settings-pane.on", "rise"], [".aday-list", "drop"], [".lp-grid", "rise"],
     ["#unitStaff, .staff-list, .people-list", "rise"], ["table:not(.cmp-table) > tbody", "drop"], [".col-body", "side"],
   ];
@@ -68,15 +68,6 @@
     });
     (scope.matches("[data-co3d]") ? [scope] : [...scope.querySelectorAll("[data-co3d]")]).forEach((el) => { if (!el.dataset.on) net3d(el); });
   }
-  // Açılan bölüm (accordion): içindekiler özetin altından sırayla düşer.
-  document.addEventListener("toggle", (e) => {
-    const d = e.target;
-    if (!(d instanceof HTMLDetailsElement) || !d.open || calm) return;
-    [...d.children].filter((el) => el.tagName !== "SUMMARY").forEach((el, i) => {
-      el.animate([{ opacity: 0, transform: "translateY(-10px)" }, { opacity: 1, transform: "none" }], { duration: 180, delay: i * 20, easing: SPRING, fill: "backwards" });
-    });
-  }, true);
-
   /* ---------------------------------------------------------------- 3B iş birliği ağı (three.js) */
   // Ortadaki kişi ve çevresinde birlikte çalıştıkları: çok ortak yayını olan merkeze yakın durur. Sürükle: döndür; yüze tıkla: kartını aç.
   async function net3d(host) {
@@ -192,10 +183,10 @@
   }
 
   /* ---------------------------------------------------------------- fareyi izleyen ışık ve eğilme */
-  const LIT = ".uni-card, .co-row, .proj-row, .ai-idea, .campus-btn, .place-row, .person, .thesis, .kpi, .settings-pane .card, .t-score-card, .collab";
+  const LIT = ".co-row, .proj-row, .ai-idea, .campus-btn, .place-row, .person, .thesis, .kpi, .settings-pane .card, .t-score-card, .collab";
   if (!calm && matchMedia("(hover: hover) and (pointer: fine)").matches) {
     let tilted = null;
-    const TILT = ".uni-card, .entry, .co-row, .proj-row, .kpi, .t-item, .thesis.clickable, .publication-table tbody tr, .library-org-card, .pm-fact, .ai-idea, .collab";
+    const TILT = ".entry, .co-row, .proj-row, .kpi, .t-item, .thesis.clickable, .publication-table tbody tr, .library-org-card, .pm-fact, .ai-idea, .collab";
     document.addEventListener("pointermove", (e) => {
       const el = e.target.closest?.(LIT);
       if (el) { const r = el.getBoundingClientRect(); el.style.setProperty("--mx", `${e.clientX - r.left}px`); el.style.setProperty("--my", `${e.clientY - r.top}px`); }

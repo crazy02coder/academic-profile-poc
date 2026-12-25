@@ -44,6 +44,10 @@ from . import directory, firms, industry, library, patents, profile_refresh, pub
 app = FastAPI(title="Akademik İz")
 from .tools_routes import router as tools_router  # noqa: E402
 app.include_router(tools_router)
+from .geo import router as geo_router  # noqa: E402
+app.include_router(geo_router)
+from .copilot import router as copilot_router  # noqa: E402
+app.include_router(copilot_router)
 logger = logging.getLogger(__name__)
 app.add_middleware(CORSMiddleware, allow_origin_regex=r"http://127\.0\.0\.1(:\d+)?|http://localhost(:\d+)?",
                    allow_methods=["*"], allow_headers=["*"])
@@ -2775,6 +2779,20 @@ async def university_urap(uid: str, refresh: bool = False):
     return await rankings.urap((await _uni_or_404(uid))["name"], refresh)
 
 
+@app.get("/api/yok-report")
+async def yok_report_indicators():
+    """Indicators of the YÖK monitoring report, for the comparison page."""
+    from . import yok_report
+    return yok_report.indicators()
+
+
+@app.get("/api/universities/{uid}/yok-report")
+async def university_yok_report(uid: str):
+    """Places of the university in the YÖK monitoring report; read from the file shipped with the app."""
+    from . import yok_report
+    return yok_report.university((await _uni_or_404(uid))["name"])
+
+
 @app.get("/api/universities/{uid}/quality")
 async def university_quality(uid: str, refresh: bool = False):
     """YÖKAK indicators for the whole university from OpenAlex; never sends a request to YÖK."""
@@ -2875,6 +2893,9 @@ async def compare_part(kind: str, oid: str, part: str = Query(max_length=20)):
             return await compare.uni_atlas(oid, name, await outlook())
         if part == "is":
             return compare.uni_career(name, await outlook())
+        if part == "yok":
+            from . import yok_report
+            return yok_report.compare_values(name)
     elif kind == "firma":
         run = {"genel": lambda: compare.firm_identity(oid), "akademi": lambda: compare.firm_academics(oid), "patent": lambda: compare.firm_patents(oid),
                "proje": lambda: compare.firm_projects(oid), "teydeb": lambda: compare.firm_teydeb(oid)}.get(part)

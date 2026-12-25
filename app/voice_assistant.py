@@ -64,6 +64,11 @@ MODES = {
     "advisor": ("Danışman bul", "Kullanıcı tez ya da TÜBİTAK 2209-A projesi için danışman arıyor. Önce konusunu ve varsa "
                 "üniversitesini öğren, sonra find_advisors aracını çağır. En uygun 3–5 akademisyeni unvan, kurum ve neden uygun "
                 "olduklarıyla (son yayınları, yönettiği tezler) anlat; tam liste ekranda kartlar olarak görünür."),
+    # The general assistant above "Rehber": same tools as its chat (app/copilot.py).
+    "copilot": ("Asistan", "Kullanıcının istediğini araçlarla sen yap: üniversite, akademisyen, firma sayfasını aç; bölümleri sırala, toplulukları, "
+                "kadroyu, künyeyi, yayınları getir; konu ve danışman bul; profil çıkar; karşılaştır; kaydet. Nasıl yapılacağını anlatma, doğrudan "
+                "aracı çağır. 'Bu üniversite', 'burası', 'bu hoca' derse o alanı boş bırak: araç açık sayfayı bilir. Sonuç kart olarak ekrana gelir; "
+                "sen bir iki cümleyle en önemlisini söyle. Uzun süren işte önce 'bakıyorum' de."),
 }
 
 TOOLS = [
@@ -106,13 +111,14 @@ def _history_text(history: list[dict]) -> str:
     return "\n".join(rows)
 
 
-def _system_prompt(mode: str, history: list[dict] | None = None) -> str:
+def _system_prompt(mode: str, history: list[dict] | None = None, place: str = "") -> str:
     p = _persona()
     title, task = MODES.get(mode, MODES["topic"])
     address = "Kullanıcıya 'siz' diye hitap et." if p["address"] == "siz" else "Kullanıcıya 'sen' diye hitap et."
     now = datetime.now()
     return "\n".join([
-        f"Sen {p['name']}'sın: Akademik İz uygulamasının sesli araştırma asistanı. Şu an '{title}' sayfasındasın.",
+        f"Sen {p['name']}'sın: Akademik İz uygulamasının sesli araştırma asistanı. "
+        + (f"Kullanıcının ekranında açık olan: {place}." if mode == "copilot" else f"Şu an '{title}' sayfasındasın."),
         f"Bugün {now.strftime('%d.%m.%Y')}, saat {now.strftime('%H:%M')}.",
         f"Görevin: {task}",
         TONES.get(p["tone"], TONES["samimi"]),
@@ -351,6 +357,7 @@ class AssistantSession:
         self.history: list[dict] = []  # tarayıcının sakladığı önceki konuşma (yeniden bağlanınca bağlam olarak verilir)
         self.resume = False            # bağlantı koptuktan sonra kendiliğinden yeniden bağlanma: selamlama yapılmaz
         self.model = ""
+        self.page: dict = {}           # mode "copilot": the page open in the browser
 
     async def send(self, obj: dict) -> None:
         try:
@@ -360,12 +367,13 @@ class AssistantSession:
 
     def _config(self):
         from google.genai import types
-        p = _persona()
+        from . import copilot
+        p, general = _persona(), self.mode == "copilot"
         return types.LiveConnectConfig(
             response_modalities=["AUDIO"],
             input_audio_transcription={}, output_audio_transcription={},
-            system_instruction=_system_prompt(self.mode, self.history),
-            tools=[{"function_declarations": TOOLS}],
+            system_instruction=_system_prompt(self.mode, self.history, copilot.where(self.page) if general else ""),
+            tools=[{"function_declarations": copilot.live_tools() if general else TOOLS}],
             speech_config=_speech_config(p["voice"]),
             context_window_compression=types.ContextWindowCompressionConfig(sliding_window=types.SlidingWindow()),
         )
@@ -374,6 +382,8 @@ class AssistantSession:
         from google.genai import types
         name, args = call.name, dict(call.args or {})
         await self.send({"type": "state", "state": "thinking", "tool": name})
+        if self.mode == "copilot":
+            return types.FunctionResponse(id=call.id, name=name, response={"result": await self._copilot(name, args, str(call.id or name))})
         started = time.time()
         try:
             if name == "find_topics":
@@ -392,6 +402,26 @@ class AssistantSession:
         if card:
             await self.send({"type": "results", "tool": name, "seconds": round(time.time() - started, 1), **card})
         return types.FunctionResponse(id=call.id, name=name, response={"result": result})
+
+    async def _copilot(self, name: str, args: dict, step: str) -> str:
+        """A tool of the general assistant: its steps, cards and page changes go to the browser as in the chat."""
+        from . import copilot
+        if name == "current_page":
+            return copilot.where(self.page)
+
+        async def emit(event: dict) -> None:
+            await self.send({"type": "copilot", **event})
+        spec = copilot.TOOLS.get(name)
+        await emit({"step": {"id": step, "text": spec.step if spec else name, "state": "run"}})
+        out = await copilot.run(name, args, copilot.Ctx(page=self.page, llm=self.llm, emit=emit, step=step))
+        await emit({"step": {"id": step, "state": "done" if out.ok else "fail"}})
+        if out.page:
+            await emit({"focus": out.page})
+        if out.card:
+            await emit({"card": out.card})
+        for action in out.actions:
+            await emit({"action": action})
+        return out.text[:6000]
 
     def _start_tools(self, calls: list) -> None:
         """Araç çağrıları arka planda çalışır; bu sırada modelden gelen mesajlar (söz kesme, iptal, bağlantı denetimi)
@@ -495,6 +525,9 @@ class AssistantSession:
                     await self.session.send_client_content(turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
             elif kind == "mute":
                 self.muted = bool(data.get("value"))
+            elif kind == "page" and self.mode == "copilot":
+                from . import copilot
+                self.page = copilot.read_page(data.get("page"), data.get("focus"))
             elif kind == "document":
                 await self._document(str(data.get("name") or "belge"), str(data.get("data") or ""))
 
@@ -519,6 +552,10 @@ class AssistantSession:
         await asyncio.sleep(0.3)
         if self.resume:
             return  # bağlantı yenilendi: kullanıcı konuşmaya devam ediyor, yeniden selam verilmez
+        if self.mode == "copilot":
+            await self.session.send_client_content(turns={"role": "user", "parts": [{"text": (
+                "[AÇILIŞ] Kullanıcı mikrofonu açtı. Tek kısa cümleyle dinlediğini söyle ve ne yapmanı istediğini sor. Araç çağırma.")}]}, turn_complete=True)
+            return
         if self.history:
             await self.session.send_client_content(turns={"role": "user", "parts": [{"text": (
                 "[GERİ DÖNÜŞ] Kullanıcı sohbete geri döndü. Kısaca 'tekrar hoş geldin' de ve kaldığınız konuyu bir cümleyle "
@@ -542,6 +579,9 @@ class AssistantSession:
             self.history = [{"speaker": "user" if x.get("speaker") == "user" else "assistant", "text": str(x.get("text") or "")[:1200]}
                             for x in items[-40:] if isinstance(x, dict)]
             self.resume = bool(data.get("resume"))
+            if self.mode == "copilot":
+                from . import copilot
+                self.page = copilot.read_page(data.get("page"), data.get("focus"))
 
     async def run(self):
         if not ai_settings.resolved("gemini").get("key"):

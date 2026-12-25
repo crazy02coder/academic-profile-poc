@@ -18,42 +18,54 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=20261224-w55">
+  <link rel="stylesheet" href="/static/style.css?v=20261225-14">
   <link rel="stylesheet" href="/static/tools.css?v=20261224-w47">
-  <link rel="stylesheet" href="/static/compare.css?v=20261224-w1">
-  <script src="/static/compare.js?v=20261224-w3" defer></script>
+  <link rel="stylesheet" href="/static/compare.css?v=20261225-12">
+  <script src="/static/compare.js?v=20261225-13" defer></script>
   <script src="/static/tools.js?v=20261224-w48" defer></script>
-  <script src="/static/app.js?v=20261224-w70" defer></script>
-  <script src="/static/wizard.js?v=20261203-w44" defer></script>
+  <script src="/static/workspace.js?v=7" defer></script>
+  <script src="/static/radial.js?v=1" defer></script>
+  <script src="/static/app.js?v=20261225-20" defer></script>
+  <script src="/static/wizard.js?v=20261225-14" defer></script>
   <script src="/static/advisors.js?v=20261203-w44" defer></script>
-  <script src="/static/fx.js?v=20261224-w46" defer></script>
+  <script src="/static/fx.js?v=20261225-14" defer></script>
   <link rel="stylesheet" href="/static/assistant.css?v=20261203-w44">
-  <script src="/static/assistant.js?v=20261203-w44" defer></script>
+  <script src="/static/assistant.js?v=20261225-1" defer></script>
   <link rel="stylesheet" href="/static/vendor/driver/driver.css?v=20261203-w44">
   <link rel="stylesheet" href="/static/tour.css?v=20261203-w44">
   <script src="/static/vendor/driver/driver.js.iife.js?v=20261203-w44" defer></script>
-  <script src="/static/tour.js?v=20261224-w46" defer></script>
+  <script src="/static/tour.js?v=20261225-iz13" defer></script>
+  <link rel="stylesheet" href="/static/iz.css?v=20261225-12">
+  <link rel="stylesheet" href="/static/geo-map.css?v=2">
+  <script src="/static/geo-map.js?v=1" defer></script>
+  <link rel="stylesheet" href="/static/workspace.css?v=20261225-19">
+  <link rel="stylesheet" href="/static/radial.css?v=1">
+  <link rel="stylesheet" href="/static/copilot.css?v=3">
+  <script src="/static/copilot.js?v=20261225-15" defer></script>
 </head>
 <body>
-<div class="app" id="app">
+<div class="app side-collapsed" id="app">
   <aside class="side" id="side">
+    <div class="rail-head">
     <a class="brand" href="#/" aria-label="Akademik İz ana sayfa">
       <span class="mark"><img src="/static/brand-mark.svg" alt=""></span>
-      <span class="brand-text"><b>Akademik İz</b><small>Araştırma keşif platformu</small></span>
+      <span class="brand-text"><b>Akademik İz</b></span>
     </a>
 
+    <button class="icon-btn" type="button" id="railClose" aria-label="Menüyü kapat"><i data-icon="x"></i></button>
+    </div>
     <nav class="nav" id="nav" aria-label="Ana menü">
-      <span class="nav-pill" id="navPill" aria-hidden="true"></span>
+
       <a href="#/" data-nav="home"><i data-icon="home"></i><span class="nav-label">Ana sayfa</span></a>
-      <div class="nav-sep"></div>
+      <div class="nav-sep" aria-hidden="true">Dizinler</div>
       <a href="#/akademisyenler" data-nav="akademisyenler"><i data-icon="users"></i><span class="nav-label">Akademisyenler</span><span class="count" id="cntProfiles"></span></a>
       <a href="#/universiteler" data-nav="universiteler"><i data-icon="building"></i><span class="nav-label">Üniversiteler</span></a>
       <a href="#/firmalar" data-nav="firmalar"><i data-icon="briefcase"></i><span class="nav-label">Firmalar</span></a>
-      <div class="nav-sep"></div>
+      <div class="nav-sep" aria-hidden="true">Araştırma</div>
       <a href="#/ara" data-nav="ara"><i data-icon="compass"></i><span class="nav-label">Konu bul</span></a>
       <a href="#/danisman" data-nav="danisman"><i data-icon="cap"></i><span class="nav-label">Danışman bul</span></a>
       <a href="#/karsilastir" data-nav="karsilastir"><i data-icon="scale"></i><span class="nav-label">Karşılaştır</span></a>
-      <div class="nav-sep"></div>
+      <div class="nav-sep" aria-hidden="true">Arşiv</div>
       <a href="#/kutuphane" data-nav="kutuphane"><i data-icon="bookmark"></i><span class="nav-label">Kütüphanem</span><span class="count" id="cntLibrary"></span></a>
     </nav>
 
@@ -62,12 +74,14 @@
       <div class="env" id="env"><span class="dot"></span><span>Kontrol ediliyor…</span></div>
     </div>
   </aside>
+  <div id="railHint" aria-hidden="true" hidden></div>
   <div class="scrim" id="scrim"></div>
 
   <main class="main">
     <header class="top">
-      <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Menüyü daralt" aria-controls="side" aria-expanded="true" title="Menüyü daralt"><i data-icon="menu"></i></button>
+      <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Menüyü aç" aria-controls="side" aria-expanded="false" title="Menüyü aç"><i data-icon="panelToggle"></i></button>
       <nav class="crumbs" id="crumbs" aria-label="Konum"></nav>
+      <button id="quickLaunch" type="button" aria-label="Hızlı arama" aria-haspopup="dialog"><i data-icon="search"></i><span>Hızlı ara</span><kbd></kbd></button>
       <button class="icon-btn theme-btn" id="themeBtn" type="button" aria-label="Temayı değiştir">
         <span class="i-moon"><i data-icon="moon"></i></span><span class="i-sun"><i data-icon="sun"></i></span>
       </button>
@@ -76,10 +90,11 @@
   </main>
 </div>
 
+<dialog id="quickSearch" aria-label="Hızlı arama"></dialog>
 <div id="modal" class="modal" hidden>
   <div class="modal-box" role="dialog" aria-modal="true">
-    <button id="modalClose" class="icon-btn modal-x" type="button" aria-label="Kapat"><i data-icon="x"></i></button>
-    <div id="modalBody"></div>
+    <div class="iz-modal-bar"><span id="modalContext"></span><button id="modalClose" class="icon-btn modal-x" type="button" aria-label="Kapat"><i data-icon="x"></i></button>
+    </div><div id="modalBody"></div>
   </div>
 </div>
 

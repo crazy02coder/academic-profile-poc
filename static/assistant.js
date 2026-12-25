@@ -192,7 +192,7 @@
       this.opening = new Promise((resolve) => { ws.onopen = resolve; ws.addEventListener("close", resolve); setTimeout(resolve, 8000); });
       await this.opening;
       // İlk mesaj: önceki konuşma (asistan kaldığı yerden devam etsin) ve bunun kendiliğinden yeniden bağlanma olup olmadığı.
-      if (ws.readyState === 1) ws.send(JSON.stringify({ type: "hello", resume, history: this.saved.messages.slice(-24) }));
+      if (ws.readyState === 1) ws.send(JSON.stringify({ type: "hello", resume, history: this.saved.messages.slice(-24), ...this.hello?.() }));
       // Bağlantı bu arada kapandıysa mikrofon açılmaz (görüşme yokken mikrofon açık kalmasın).
       if (withMic && !this.micStream && this.ws === ws) {
         try { await this.startMic(); $(".va-mic", this.root).hidden = false; }
@@ -487,4 +487,5 @@
     active = new Assistant(root, mode === "advisor" ? "advisor" : "topic");
     return active;
   };
+  window.AkademikIzVoice = { Assistant, svg };  // copilot.js builds its voice mode on this class
 })();

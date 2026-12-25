@@ -2865,8 +2865,6 @@ html.page-vt.tx-perspective.tx-back::view-transition-new(page) { z-index: 1; ani
 /* Akordiyonlar: aralarında boşluk, açılırken içerik aşağı doğru belirir */
 [data-aday-list] { display: grid; gap: 12px; }
 .student-tree { display: grid; gap: 12px; }
-details.student-accordion[open] > .student-content, details.student-term[open] > .student-term-courses, details.student-course[open] > div { animation: accOpen .38s cubic-bezier(.22,.9,.24,1) both; transform-origin: top; }
-@keyframes accOpen { from { opacity: 0; transform: translateY(-8px) scaleY(.96); } }
 details.student-accordion > summary svg:last-child { transition: transform .25s ease; }
 .kebab-menu { z-index: 60; }
 .audience-tabs .n { margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: color-mix(in srgb, var(--blue) 12%, transparent); }
@@ -2996,7 +2994,6 @@ details.student-accordion > summary svg:last-child { transition: transform .25s 
 .line-item summary span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .line-item summary svg { width: 15px; height: 15px; opacity: .5; transition: transform .25s; flex: none; }
 .line-item[open] summary svg { transform: rotate(90deg); }
-.line-body { padding: 4px 16px 14px; display: grid; gap: 10px; animation: accOpen .35s ease both; }
 .line-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
 .line-ways h5 { margin: 0 0 4px; font-size: 13px; } .line-ways h5 small { font-weight: 400; opacity: .6; }
 .line-ways .line-stops { max-height: 44vh; }
@@ -4442,3 +4439,11 @@ button.out-tr { animation: outRise .45s cubic-bezier(.2, .8, .2, 1) both; animat
 .crit ul { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 10px; }
 .crit li small { display: block; margin-top: 2px; overflow-wrap: anywhere; }
 .crit .tbl-wrap { margin-top: 8px; }
+
+/* YÖK monitoring report card */
+.yok-tbl button.link { text-align: left; white-space: normal; }
+.yok-rank { color: var(--primary); font-size: 17px; }
+.yok-list { list-style: none; margin: 4px 0 8px; padding: 0; columns: 2; column-gap: 28px; }
+.yok-list li { display: grid; grid-template-columns: 30px 1fr auto; gap: 8px; padding: 5px 8px; border-radius: 8px; break-inside: avoid; }
+.yok-list li.own { background: var(--primary-soft); font-weight: 600; }
+@media (max-width: 760px) { .yok-list { columns: 1; } }
