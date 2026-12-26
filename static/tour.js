@@ -79,6 +79,7 @@
     { sel: "#themeBtn", side: "left", title: "Açık / koyu görünüm", text: "Ekranı açık renkten koyu renge, koyudan açığa çevirir. Seçiminiz hatırlanır." },
     { sel: "#copilotFab", side: "left", title: "Asistan", text: "Ne istediğinizi yazın ya da söyleyin, asistan yapsın: üniversite açar, bölümleri ve toplulukları sıralar, akademisyenin profilini çıkarır, konu ve danışman bulur. <b>Sesli konuş</b> düğmesine basarsanız sizi karşılar ve açık olan sayfaya göre soru sorar." },
     { sel: ".ex-options", side: "bottom", title: "Örnek konular", text: "Bir konu seçin. Harita ve özellik kartlarındaki örnekler birlikte değişir." },
+    { sel: ".ex-groups", side: "bottom", title: "Özellik grupları", text: "Genel bakış, araştırma ve tez, takip ve araçlar. Birine basınca alttaki kartlar o gruba göre değişir." },
     { sel: ".ex-card", side: "top", title: "Özellikleri keşfedin", text: "Kartın altındaki bağlantıyla ikinci örneğe geçin. Buradaki kişiler ve sayılar kurgusaldır." },
   ];
 
