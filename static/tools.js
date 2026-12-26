@@ -143,17 +143,60 @@ document.addEventListener("click", (e) => {
 });
 
 // ------------------------------------------------------------------ danışman bulucu
+// Finder pages (thesis advisor, 2209-A, project partner, reviewer) share one layout: section menu on the left, form and candidates on the right.
+const FINDERS = [["tez", "cap", "Tez danışmanı"], ["2209", "award", "TÜBİTAK 2209-A"], ["ortak", "users", "Proje ortağı"], ["hakem", "file", "Hakem"]];
+const finderHash = (key) => key === "ortak" || key === "hakem" ? `#/${key}` : `#/danisman?mode=${key}`;
+let finderDraft = "";
+const takeDraft = () => { const text = finderDraft; finderDraft = ""; return text; };
+function finderPage(key, title, lead, form) {
+  setView(`<div class="section-head"><div><h1>${title}</h1><p>${lead}</p></div></div>
+    <div class="sn"><aside class="sn-side"><nav class="sn-nav" aria-label="Ne arıyorsun?">${FINDERS.map(([k, ic, label]) => `<a href="${finderHash(k)}" data-finder="${k}" ${k === key ? 'aria-current="page"' : ""}>${icon(ic)}<span>${label}</span></a>`).join("")}</nav>
+      <nav class="sn-nav" data-sn-filter aria-label="Adayları süz" hidden></nav></aside><div class="sn-main">${form}</div></div>`);
+  // The text already typed goes along to the next finder; the search itself waits for the button.
+  $$("[data-finder]").forEach((a) => a.onclick = () => { finderDraft = $(".sn-main textarea")?.value.trim() || ""; });
+}
+function finderStart(box, field, examples, steps) {
+  box.innerHTML = `<section class="fd-start"><div><h2>Örnekle başla</h2><div class="fd-examples">${examples.map((x) => `<button type="button" data-example>${esc(x)}</button>`).join("")}</div></div>
+    <div><h2>Nasıl çalışır?</h2><ol>${steps.map((x) => `<li>${x}</li>`).join("")}</ol></div></section>`;
+  $$("[data-example]", box).forEach((b) => b.onclick = () => { field.value = b.textContent; field.focus(); });
+}
+// Candidate groups in the left menu; a group is shown only when it narrows the list.
+function finderFilters(items, pager, groups) {
+  const nav = $("[data-sn-filter]"); if (!nav || !pager) return;
+  const rows = [["Bütün adaylar", "users", () => true], ...groups].map(([label, ic, test]) => [label, ic, items.flatMap((a, i) => test(a) ? [i] : [])])
+    .filter(([, , hits], i) => !i || hits.length && hits.length < items.length);
+  if (rows.length < 2) return;
+  nav.innerHTML = rows.map(([label, ic, hits], i) => `<button type="button" aria-pressed="${!i}">${icon(ic)}<span>${label}</span><small>${fmtNum(hits.length)}</small></button>`).join("");
+  nav.hidden = false;
+  const buttons = $$("button", nav);
+  buttons.forEach((b, i) => b.onclick = () => { buttons.forEach((x) => x.setAttribute("aria-pressed", x === b)); pager.only(rows[i][2]); });
+}
+// One candidate; the same card on every finder page and in the jury dialog.
+function personCard(a, i, { flags = "", open = "", more = "", works = 3 } = {}) {
+  const facts = a.works ? [[fmtNum(a.works), "konu yayını"], [fmtNum(a.citations), "atıf"], [a.last_year || "—", "son konu yayını"]] : [];
+  const profile = a.chat_id ? `<a class="btn sm primary" href="#/profil/${encodeURIComponent(a.chat_id)}" data-close-modal>${icon("user")}Profili aç</a>`
+    : open || `<a class="btn sm primary" href="#/akademisyenler?q=${encodeURIComponent(a.name)}" data-close-modal>${icon("user")}Profili incele</a>`;
+  return `<article class="card t-adv pc" ${yokAttrs(a)}>
+    <div class="pc-photo">${avatar(a.name, a.job_id ? `/api/jobs/${encodeURIComponent(a.job_id)}/photo?v=2` : "")}<span class="t-adv-rank">${i + 1}</span></div>
+    <div class="t-adv-main"><div class="t-adv-head"><div>${yokTitle(a)}<h3>${esc(a.name)}</h3><p class="t-adv-unit">${esc([a.institution, a.department].filter(Boolean).join(" · "))}</p></div>
+        <div class="pc-match" style="--m:${Number(a.match) || 0}" role="img" aria-label="Uyum yüzde ${Number(a.match) || 0}"><b>%${a.match}</b><span>uyum</span></div></div>
+      ${facts.length ? `<dl class="pc-facts">${facts.map(([n, label]) => `<div><dd>${n}</dd><dt>${label}</dt></div>`).join("")}</dl>` : ""}
+      <div class="chips t-adv-chips">${flags}${a.works ? a.active ? `<span class="chip teal">Bu konuda aktif</span>` : "" : `<span class="chip gold">Bu konuda yayını bulunmadı</span>`}${(a.expertise || []).slice(0, 3).map((x) => `<span class="chip blue">Uzmanlık: ${esc(x)}</span>`).join("")}${thesisChip(a)}</div>
+      ${a.samples?.length ? `<ul class="t-adv-works" aria-label="Bu konudaki yayınları">${a.samples.slice(0, works).map((w) => `<li>${w.doi ? `<a href="https://doi.org/${esc(w.doi)}" target="_blank" rel="noopener">${esc(w.title)}</a>` : `<span>${esc(w.title)}</span>`}<small>${w.year || ""}${w.citations ? `, ${fmtNum(w.citations)} atıf` : ""}</small></li>`).join("")}</ul>` : ""}
+      <p class="t-adv-thesis" ${a.thesis_titles?.length ? "" : "hidden"}>${a.thesis_titles?.length ? `<b>Yönettiği son tezler:</b> ${a.thesis_titles.map(esc).join(" · ")}` : ""}</p>
+      <div class="t-adv-actions">${more}${profile}${yokButtons(a)}${a.orcid ? `<a class="btn sm ghost" href="https://orcid.org/${esc(a.orcid)}" target="_blank" rel="noopener">ORCID</a>` : ""}</div></div></article>`;
+}
+
 async function viewAdvisor(params) {
+  let own = ""; try { own = localStorage.getItem("own-uni") || ""; } catch { /* preference */ }
+  const q = params.get("q") || "", mode = params.get("mode") === "2209" ? "2209" : "tez", uni = params.has("uni") ? params.get("uni") : (mode === "2209" ? own : ""), project = mode === "2209";
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Danışman bul" }]);
-  let own = ""; try { own = localStorage.getItem("own-uni") || ""; } catch { /* tercih */ }
-  const q = params.get("q") || "", mode = params.get("mode") === "2209" ? "2209" : "tez", uni = params.has("uni") ? params.get("uni") : (mode === "2209" ? own : "");
-  setView(`<div class="section-head"><div><h1>Danışman bul</h1><p>Konunu ya da proje fikrini yaz; uygun akademisyenleri sıralayalım. Okul seçersen o okulun kadrosuna bakılır.</p></div>
-      <div class="t-seg" role="tablist"><button type="button" data-mode="tez" aria-selected="${mode === "tez"}">Tez danışmanı</button><button type="button" data-mode="2209" aria-selected="${mode === "2209"}">TÜBİTAK 2209-A</button><button type="button" data-partner aria-selected="false">Proje ortağı</button></div></div>
-    <form id="aForm" class="card t-form"><textarea id="aQ" rows="3" maxlength="400" placeholder="${mode === "2209" ? "Proje fikrini yaz: ör. tarım arazilerinde drone görüntüsünden hastalık tespiti" : "Tez konunu yaz: ör. deprem sonrası hasar tespiti için derin öğrenme"}">${esc(q)}</textarea>
-      <div class="t-form-row"><div class="t-uni">${icon("building")}<select id="aUni" class="select" aria-label="Üniversite"><option value="">${mode === "2209" ? "Kendi üniversiteni seç" : "Tüm üniversiteler"}</option></select></div>
-        <label class="t-own"><input type="checkbox" id="aOwn" ${uni && uni === own ? "checked" : ""}>Kendi üniversitem olarak hatırla</label><span class="spacer"></span>
+  finderPage(mode, "Danışman bul", "Konunu ya da proje fikrini yaz; uygun akademisyenleri sıralayalım. Okul seçersen o okulun kadrosuna bakılır.",
+    `<form id="aForm" class="card t-form fd-form"><label class="fd-field"><span>${project ? "Proje fikrin" : "Tez konun"}</span><textarea id="aQ" rows="3" maxlength="400" placeholder="${project ? "ör. tarım arazilerinde drone görüntüsünden hastalık tespiti" : "ör. deprem sonrası hasar tespiti için derin öğrenme"}">${esc(q || takeDraft())}</textarea></label>
+      <div class="fd-row"><label class="fd-field"><span>Üniversite</span><select id="aUni" class="select"><option value="">${project ? "Kendi üniversiteni seç" : "Tüm üniversiteler"}</option></select></label>
         <button class="btn primary" type="submit">${icon("search")}Danışman ara</button></div>
-      ${mode === "2209" ? `<p class="faint t-hint">2209-A'da danışman, öğrencinin kendi üniversitesinden bir öğretim üyesi ya da doktoralı öğretim elemanı olur; güncel çağrı metnini kontrol et.</p>` : ""}</form>
+      <label class="t-own"><input type="checkbox" id="aOwn" ${uni && uni === own ? "checked" : ""}>Kendi üniversitem olarak hatırla</label>
+      ${project ? `<p class="faint t-hint">2209-A'da danışman, öğrencinin kendi üniversitesinden bir öğretim üyesi ya da doktoralı öğretim elemanı olur; güncel çağrı metnini kontrol et.</p>` : ""}</form>
     <div id="aResults"></div>`);
   const go = (m = mode) => {
     const text = $("#aQ").value.trim(), u = $("#aUni").value;
@@ -164,17 +207,22 @@ async function viewAdvisor(params) {
   };
   $("#aForm").onsubmit = (e) => { e.preventDefault(); if ($("#aQ").value.trim().length >= 3) go(); };
   $("#aQ").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#aForm").requestSubmit(); } };
-  $$(".t-seg [data-mode]").forEach((b) => b.onclick = () => go(b.dataset.mode));
-  $("[data-partner]").onclick = () => { location.hash = `#/ortak${$("#aQ").value.trim() ? `?q=${encodeURIComponent($("#aQ").value.trim())}` : ""}`; };
+  // Between the two advisor modes a finished search is repeated at once, as long as the school it needs is known.
+  $$('[data-finder="tez"],[data-finder="2209"]').forEach((a) => {
+    const keep = a.onclick;
+    a.onclick = (e) => { const m = a.dataset.finder; if (q.length >= 3 && $("#aQ").value.trim().length >= 3 && (m !== "2209" || $("#aUni").value)) { e.preventDefault(); go(m); } else keep(); };
+  });
   const hash = location.hash;
   api("/api/universities").then((r) => {
     const sel = $("#aUni"); if (!sel || location.hash !== hash) return;
     sel.insertAdjacentHTML("beforeend", (r.items || []).map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join("")); sel.value = uni || "";
   }).catch(() => {});
   const box = $("#aResults");
-  if (q.length < 3) {
-    box.innerHTML = `<div class="t-steps">${[["search", "Konunu yaz", "Türkçe yazabilirsin; İngilizce karşılığıyla birlikte aranır."], ["users", "Adaylar sıralanır", "Okul seçiliyse kadrosunun uzmanlık alanları ve bütün yayınları, değilse son 5 yılın konu yayınları puanlanır."], ["cap", "YÖK bilgisi eklenir", "Daha önce bakılanlar hemen görünür; diğerleri için karttaki düğmeyle YÖK’ten istenir."]].map(([ic, t, d], i) => `<div class="card t-step"><span>${i + 1}</span>${icon(ic)}<b>${t}</b><small>${d}</small></div>`).join("")}</div>`;
-    hydrateIcons(box); return;
+  if (q.length < 3 || project && !uni) {
+    finderStart(box, $("#aQ"), project ? ["Atık sudan mikroplastik ayıklayan düşük maliyetli filtre", "İşaret dilini yazıya çeviren mobil uygulama", "Drone görüntüsünden tarlada hastalık tespiti"]
+      : ["Deprem sonrası hasar tespiti için derin öğrenme", "Aile işletmelerinde kurumsallaşma", "Lityum iyon pillerde katı elektrolit"],
+    ["Konunu Türkçe yaz; İngilizce karşılığıyla birlikte aranır.", "Okul seçersen kadrosunun uzmanlığına ve bütün yayınlarına, seçmezsen son 5 yılın konu yayınlarına bakılır.", "Unvan ve tez bilgisi YÖK'ten, karttaki düğmeye basınca gelir."]);
+    return;
   }
   box.innerHTML = `<div class="loading-line" role="status"><span class="spinner"></span>Konuya uygun danışmanlar aranıyor…</div>${skeleton(4)}`;
   let r;
@@ -183,21 +231,8 @@ async function viewAdvisor(params) {
   if (location.hash !== hash) return;
   const items = r.items || [];
   box.innerHTML = `<div class="src-status"><span class="chip teal">${fmtNum(r.works)} yayın tarandı</span>${r.english ? `<span class="chip blue">EN: ${esc(r.english)}</span>` : ""}${r.university ? `<span class="chip">${esc(r.university)}</span>` : ""}${r.staff ? `<span class="chip">Kadrodan ${fmtNum(r.staff)} öğretim üyesine bakıldı</span>` : ""}<span class="chip">${r.years ? `son ${r.years} yıl` : "bütün yıllar"}</span><span class="faint" data-yok-note></span></div>${r.note ? `<div class="notice warn">${icon("info")}<div>${esc(r.note)}</div></div>` : ""}`
-    + (items.length ? `<div class="t-advisors">${items.map((a, i) => `<article class="card t-adv" ${yokAttrs(a)}>
-        <div class="t-adv-rank">${i + 1}</div>${avatar(a.name, a.job_id ? `/api/jobs/${encodeURIComponent(a.job_id)}/photo?v=2` : "")}
-        <div class="t-adv-main"><div class="t-adv-head"><div>${yokTitle(a)}<h3>${esc(a.name)}</h3>
-              <p class="t-adv-unit">${esc([a.institution, a.department].filter(Boolean).join(" · "))}</p></div>
-            <div class="t-match"><b>%${a.match}</b><span>uyum</span>${tBar(a.match, 100)}</div></div>
-          <div class="chips t-adv-chips">${a.works ? `${a.active ? `<span class="chip teal">Aktif · son konu yayını ${a.last_year}</span>` : `<span class="chip gold">Son konu yayını ${a.last_year}</span>`}
-            <span class="chip">${fmtNum(a.works)} konu yayını</span><span class="chip">${fmtNum(a.citations)} atıf</span>` : `<span class="chip gold">Bu konuda yayını bulunmadı</span>`}
-            ${(a.expertise || []).slice(0, 3).map((x) => `<span class="chip blue">Uzmanlık: ${esc(x)}</span>`).join("")}
-            ${thesisChip(a)}
-            ${mode === "2209" && a.eligible ? `<span class="chip teal">2209-A danışmanı olabilir</span>` : ""}</div>
-          ${a.samples?.length ? `<ul class="t-adv-works">${a.samples.map((w) => `<li>${w.doi ? `<a href="https://doi.org/${esc(w.doi)}" target="_blank" rel="noopener">${esc(w.title)}</a>` : esc(w.title)}<small>${w.year}${w.citations ? ` · ${fmtNum(w.citations)} atıf` : ""}</small></li>`).join("")}</ul>` : ""}
-          <p class="t-adv-thesis" ${a.thesis_titles?.length ? "" : "hidden"}>${a.thesis_titles?.length ? `<b>Yönettiği son tezler:</b> ${a.thesis_titles.map(esc).join(" · ")}` : ""}</p>
-          <div class="t-adv-actions">${a.chat_id ? `<a class="btn sm primary" href="#/profil/${encodeURIComponent(a.chat_id)}">${icon("user")}Profili aç</a>` : `<button class="btn sm primary" type="button" data-adv-open="${i}">${icon("user")}Profili incele</button>`}
-            ${yokButtons(a)}
-            ${a.orcid ? `<a class="btn sm ghost" href="https://orcid.org/${esc(a.orcid)}" target="_blank" rel="noopener">ORCID</a>` : ""}</div></div></article>`).join("")}</div>`
+    + (items.length ? `<div class="t-advisors">${items.map((a, i) => personCard(a, i, { flags: project && a.eligible ? `<span class="chip teal">2209-A danışmanı olabilir</span>` : "",
+        open: `<button class="btn sm primary" type="button" data-adv-open="${i}">${icon("user")}Profili incele</button>` })).join("")}</div>`
       : `<div class="card">${emptyState("users", "Aday bulunamadı", esc(r.message || "Konuyu daha genel yaz ya da üniversite filtresini kaldır."))}</div>`);
   hydrateIcons(box);
   $$("[data-adv-open]", box).forEach((b) => b.onclick = () => {
@@ -206,7 +241,8 @@ async function viewAdvisor(params) {
     else openAcademic(a.name, a.institution, b);
   });
   const list = $(".t-advisors", box);
-  if (list) tPager(list, 10, () => enrichYok(box));
+  if (list) finderFilters(items, tPager(list, 10, () => enrichYok(box)), [["Bu konuda aktif", "flame", (a) => a.works && a.active], ...(project ? [["2209-A'ya uygun", "check", (a) => a.eligible]] : []),
+    ["Tez yönetmiş", "cap", (a) => a.theses > 0], ["Profili hazır", "user", (a) => a.chat_id]]);
 }
 
 // ------------------------------------------------------------------ YÖK bilgisi: otomatik istek YOK
@@ -223,17 +259,19 @@ const yokButtons = (a) => `${a.yok_url ? `<a class="btn sm" href="${esc(a.yok_ur
   ${!(a.yok_checked || a.title) ? yokGetBtn() : a.theses == null && a.yok_url ? yokThesesBtn() : ""}`;
 
 function tPager(list, size, onPage) {
-  const cards = [...list.children];
-  if (cards.length <= size) { onPage?.(); return; }
-  const pages = Math.ceil(cards.length / size), bar = document.createElement("nav");
+  const all = [...list.children], bar = document.createElement("nav");
+  let cards = all;
   bar.className = "t-pager"; bar.setAttribute("aria-label", "Sayfalar");
   const show = (p) => {
-    cards.forEach((c, i) => { c.hidden = Math.floor(i / size) !== p; });
-    bar.innerHTML = Array.from({ length: pages }, (_, i) => `<button type="button" class="btn sm${i === p ? " primary" : ""}" data-pg="${i}" ${i === p ? `aria-current="page"` : ""}>${i * size + 1}–${Math.min(cards.length, (i + 1) * size)}</button>`).join("");
+    const seen = new Set(cards.slice(p * size, (p + 1) * size));
+    all.forEach((c) => { c.hidden = !seen.has(c); });
+    bar.hidden = cards.length <= size;
+    bar.innerHTML = Array.from({ length: Math.ceil(cards.length / size) }, (_, i) => `<button type="button" class="btn sm${i === p ? " primary" : ""}" data-pg="${i}" ${i === p ? `aria-current="page"` : ""}>${i * size + 1}–${Math.min(cards.length, (i + 1) * size)}</button>`).join("");
     onPage?.();
   };
   bar.onclick = (e) => { const b = e.target.closest("[data-pg]"); if (!b) return; show(+b.dataset.pg); list.scrollIntoView({ block: "start", behavior: calmMotion() ? "auto" : "smooth" }); };
   list.after(bar); show(0);
+  return { only(indexes) { cards = indexes.map((i) => all[i]); show(0); } };
 }
 
 function applyYok(card, d) {
@@ -241,7 +279,7 @@ function applyYok(card, d) {
   if (title) title.textContent = d.title || (d.error ? "YÖK bilgisi alınamadı" : "Unvan YÖK'te eşleşmedi");
   if (unit && d.university) unit.textContent = [d.university, d.department].filter(Boolean).join(" · ");
   const actions = $(".t-adv-actions", card);
-  if (actions && d.url && !$("[data-yok-link]", card)) $("a", actions)?.insertAdjacentHTML("afterend", `<a class="btn sm" href="${esc(d.url)}" target="_blank" rel="noopener" data-yok-link>${icon("external")}YÖK Akademik</a>`);
+  if (actions && d.url && !$("[data-yok-link]", card)) $(".btn", actions)?.insertAdjacentHTML("afterend", `<a class="btn sm" href="${esc(d.url)}" target="_blank" rel="noopener" data-yok-link>${icon("external")}YÖK Akademik</a>`);
   if (!d.error) $("[data-yok-get]", card)?.remove();
   if (!d.error && d.yok_id && d.theses == null && actions && !$("[data-yok-theses]", card)) actions.insertAdjacentHTML("beforeend", yokThesesBtn());
   if (!d.error && !d.yok_id) $("[data-yok-theses]", card)?.remove();
@@ -314,71 +352,63 @@ document.addEventListener("click", async (e) => {
 // ------------------------------------------------------------------ konu bul: Türkiye gündemi ve kategori gündemi
 function renderAgenda(host) {
   if (!host) return;
-  let cat = ""; try { cat = localStorage.getItem("agenda-cat") || ""; } catch { /* tercih */ }
-  const papers = readRecentPapers().slice(0, 6), topics = readRecentVisits().filter((v) => v.kind === "topic").slice(0, 12);
-  const store = { tr: [], cat: [] }, cache = new Map();
-  host.innerHTML = `<div class="ag">
-      <section class="card card-pad"><div class="card-title">${icon("flame")}Türkiye gündemi<span class="spacer"></span><span class="ag-note">Son 12 ayda en hızlı büyüyen konular</span></div>
-        <div class="ag-grid" data-ag="tr">${skeleton(3)}</div></section>
-      <section class="card card-pad"><div class="card-title">${icon("layers")}Kategori gündemi<span class="spacer"></span><button class="btn sm" type="button" data-ag-read hidden>${icon("book")}Alanın öne çıkan yayınları</button></div>
-        <div class="ag-cats" role="tablist" data-ag-cats></div><div class="ag-grid" data-ag="cat">${skeleton(3)}</div></section>
-      <div class="ag-two">
-        <section class="card card-pad"><div class="card-title">${icon("search")}Son aradığın konular</div>
-          ${topics.length ? `<div class="chips">${topics.map((t) => `<a class="chip ag-chip" href="#/ara?q=${encodeURIComponent(t.name)}">${esc(t.name)}</a>`).join("")}</div>` : `<p class="faint">Aradığın konular burada birikir.</p>`}</section>
-        <section class="card card-pad"><div class="card-title">${icon("clock")}Son okudukların</div>
-          ${papers.length ? `<div class="ag-papers">${papers.map((p, i) => `<button type="button" class="ag-paper" data-ag-paper="${i}"><b>${esc(p.title)}</b><small>${esc([p.year, p.venue, (p.authors || []).slice(0, 2).join(", ")].filter(Boolean).join(" · "))}</small></button>`).join("")}</div>` : `<p class="faint">Açtığın makaleler burada listelenir.</p>`}</section>
-      </div></div>`;
-  hydrateIcons(host);
-  const grid = (key) => $(`[data-ag="${key}"]`, host);
-  const fill = (key, items, emptyText) => {
-    const el = grid(key); if (!el) return;
-    store[key] = items;
+  let view = "tr"; try { view = localStorage.getItem("agenda-cat") || "tr"; } catch { /* preference */ }
+  const papers = readRecentPapers().slice(0, 12), topics = readRecentVisits().filter((v) => v.kind === "topic").slice(0, 24), cache = new Map();
+  const mine = [["topics", "search", "Son aradıkların", topics.length], ["papers", "clock", "Son okudukların", papers.length]];
+  let cats = [], shown = [];
+  host.innerHTML = `<div class="sn"><aside class="sn-side"><nav class="sn-nav" aria-label="Gündem alanları" data-ag-cats></nav>
+      <nav class="sn-nav" aria-label="Geçmişin">${mine.map(([id, ic, label, n]) => `<button type="button" data-ag-cat="${id}" aria-pressed="false">${icon(ic)}<span>${label}</span>${n ? `<small>${n}</small>` : ""}</button>`).join("")}</nav></aside>
+    <section class="card sn-main tg"><header class="tg-head"><div><h2 data-ag-title></h2><p data-ag-note></p></div><button class="btn sm" type="button" data-ag-read hidden>${icon("book")}Öne çıkan yayınlar</button></header><div data-ag-body>${skeleton(4)}</div></section></div>`;
+  const body = $("[data-ag-body]", host);
+  const drawCats = () => {
+    $("[data-ag-cats]", host).innerHTML = [{ id: "tr", icon: "flame", label: "Türkiye gündemi" }, ...cats].map((c) => `<button type="button" data-ag-cat="${esc(c.id)}" aria-pressed="${c.id === view}">${icon(c.icon)}<span>${esc(c.label)}</span></button>`).join("");
+  };
+  const topicList = (items, emptyText) => {
+    shown = items;
     const max = Math.max(1, ...items.map((t) => Number(t.growth) || 0));
-    el.innerHTML = items.length ? items.map((t, i) => `<button type="button" class="ag-topic" data-ag-topic="${key}:${i}">
-        <span class="ag-rank">${i + 1}</span><b>${esc(t.name_tr || t.name)}</b>
-        <span class="ag-meta"><span class="ag-growth">+%${fmtNum(t.growth)}</span><small>${fmtNum(t.count)} yayın · geçen yıl ${fmtNum(t.prev)}</small></span>
-        <span class="t-bar"><i style="width:${Math.max(4, Math.round((Number(t.growth) || 0) / max * 100))}%"></i></span></button>`).join("")
-      : `<p class="faint">${esc(emptyText)}</p>`;
-    if (!calmMotion()) $$(".ag-topic", el).forEach((b, i) => b.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 300, delay: i * 30, easing: EASE, fill: "backwards" }));
+    body.innerHTML = items.length ? `<div class="tg-list">${items.map((t, i) => `<button type="button" class="tg-row" data-ag-topic="${i}"><span class="tg-no">${i + 1}</span>
+        <span class="tg-name"><b>${esc(t.name_tr || t.name)}</b><small>${fmtNum(t.count)} yayın, geçen yıl ${fmtNum(t.prev)}</small></span>
+        <span class="tg-bar" aria-hidden="true"><i style="width:${Math.max(4, Math.round((Number(t.growth) || 0) / max * 100))}%"></i></span><span class="tg-up">+%${fmtNum(t.growth)}</span>${icon("chevron")}</button>`).join("")}</div>`
+      : `<p class="faint tg-empty">${esc(emptyText)}</p>`;
+    if (!calmMotion()) $$(".tg-row", body).forEach((b, i) => b.animate([{ opacity: 0, transform: "translateX(8px)" }, { opacity: 1, transform: "none" }], { duration: 240, delay: i * 18, easing: EASE, fill: "backwards" }));
   };
-  api("/api/topics/trending", { quiet: true }).then((d) => fill("tr", d.items || [], "Gündem şu an hesaplanamadı.")).catch((e) => fill("tr", [], e.message));
-  let cats = [];
   const pick = async (id) => {
-    cat = id; try { localStorage.setItem("agenda-cat", id); } catch { /* tercih */ }
-    $$("[data-ag-cat]", host).forEach((b) => b.setAttribute("aria-selected", b.dataset.agCat === id));
-    const read = $("[data-ag-read]", host); if (read) read.hidden = false;
-    if (!cache.has(id)) { const el = grid("cat"); if (el) el.innerHTML = skeleton(3); }
+    view = id;
+    const cat = cats.find((c) => c.id === id), own = mine.find(([k]) => k === id);
+    if (!own) { try { localStorage.setItem("agenda-cat", id); } catch { /* preference */ } }
+    $$("[data-ag-cat]", host).forEach((b) => b.setAttribute("aria-pressed", b.dataset.agCat === id));
+    $("[data-ag-title]", host).textContent = own ? own[2] : cat ? cat.label : "Türkiye gündemi";
+    $("[data-ag-note]", host).textContent = own ? (id === "topics" ? "Bir konuya basınca araması yeniden açılır." : "Bir yayına basınca kaldığın yerden okursun.") : "Türkiye adresli yayınlarda son 12 ayda en hızlı büyüyen konular";
+    $("[data-ag-read]", host).hidden = !cat;
+    if (id === "topics") { body.innerHTML = topics.length ? `<div class="tg-list">${topics.map((t) => `<a class="tg-row" href="#/ara?q=${encodeURIComponent(t.name)}"><span class="tg-no">${icon("search")}</span><span class="tg-name"><b>${esc(t.name)}</b></span>${icon("chevron")}</a>`).join("")}</div>` : `<p class="faint tg-empty">Aradığın konular burada birikir.</p>`; return; }
+    if (id === "papers") { body.innerHTML = papers.length ? `<div class="tg-list">${papers.map((p, i) => `<button type="button" class="tg-row" data-ag-paper="${i}"><span class="tg-no">${icon("book")}</span><span class="tg-name"><b>${esc(p.title)}</b><small>${esc([p.year, p.venue, (p.authors || []).slice(0, 2).join(", ")].filter(Boolean).join(" · "))}</small></span>${icon("chevron")}</button>`).join("")}</div>` : `<p class="faint tg-empty">Açtığın makaleler burada listelenir.</p>`; return; }
+    const none = cat ? "Bu alanda belirgin bir yükseliş hesaplanamadı." : "Gündem şu an hesaplanamadı.";
+    if (!cache.has(id)) body.innerHTML = skeleton(4);
     try {
-      if (!cache.has(id)) cache.set(id, (await api(`/api/topics/trending?cat=${encodeURIComponent(id)}`, { quiet: true })).items || []);
-      if (cat === id) fill("cat", cache.get(id), "Bu alanda belirgin bir yükseliş hesaplanamadı.");
-    } catch (e) { if (cat === id) fill("cat", [], e.message); }
+      if (!cache.has(id)) cache.set(id, (await api(`/api/topics/trending${cat ? `?cat=${encodeURIComponent(id)}` : ""}`, { quiet: true })).items || []);
+      if (view === id) topicList(cache.get(id), none);
+    } catch (e) { if (view === id) topicList([], e.message || none); }
   };
-  api("/api/reading", { quiet: true }).then((d) => {
-    cats = d.items || [];
-    const bar = $("[data-ag-cats]", host); if (!bar) return;
-    bar.innerHTML = cats.map((c) => `<button type="button" role="tab" data-ag-cat="${esc(c.id)}" aria-selected="false">${icon(c.icon)}${esc(c.label)}</button>`).join("");
-    hydrateIcons(bar);
-    $$("[data-ag-cat]", bar).forEach((b) => b.onclick = () => pick(b.dataset.agCat));
-    if (cats.length) pick(cats.some((c) => c.id === cat) ? cat : cats[0].id);
-  }).catch((e) => fill("cat", [], e.message));
+  drawCats();
+  if (view === "tr") pick("tr");
+  api("/api/reading", { quiet: true }).then((d) => { cats = d.items || []; }).catch(() => {}).then(() => {
+    if (!host.isConnected) return;
+    drawCats();
+    if (view !== "tr" && !mine.some(([id]) => id === view)) pick(cats.some((c) => c.id === view) ? view : "tr");
+  });
   host.onclick = (e) => {
+    const tab = e.target.closest("[data-ag-cat]");
+    if (tab) { pick(tab.dataset.agCat); return; }
     const topic = e.target.closest("[data-ag-topic]");
-    if (topic) { const [key, i] = topic.dataset.agTopic.split(":"), t = store[key][+i]; if (t) openTopicShelf({ id: t.id, name: t.name, label: t.name_tr || t.name, trend: t }); return; }
+    if (topic) { const t = shown[+topic.dataset.agTopic]; if (t) openTopicShelf({ id: t.id, name: t.name, label: t.name_tr || t.name, trend: t }); return; }
     const paper = e.target.closest("[data-ag-paper]");
     if (paper) { const p = papers[+paper.dataset.agPaper]; if (p) openPaper(reg(p, {})); return; }
-    if (e.target.closest("[data-ag-read]")) { const c = cats.find((x) => x.id === cat); if (c) openReadingShelf(c.id, c.label); }
+    if (e.target.closest("[data-ag-read]")) { const c = cats.find((x) => x.id === view); if (c) openReadingShelf(c.id, c.label); }
   };
 }
 
 // ------------------------------------------------------------------ jüri ve hakem önerici
-const expertCard = (a, i, extra = "") => `<article class="card t-adv" ${yokAttrs(a)}><div class="t-adv-rank">${i + 1}</div>${avatar(a.name, a.job_id ? `/api/jobs/${encodeURIComponent(a.job_id)}/photo?v=2` : "")}
-    <div class="t-adv-main"><div class="t-adv-head"><div>${yokTitle(a)}<h3>${esc(a.name)}</h3><p class="t-adv-unit">${esc([a.institution, a.department].filter(Boolean).join(" · "))}</p></div>
-        <div class="t-match"><b>%${a.match}</b><span>uyum</span>${tBar(a.match, 100)}</div></div>
-      <div class="chips t-adv-chips">${extra}<span class="chip">${fmtNum(a.works)} konu yayını</span>${a.active ? `<span class="chip teal">Aktif · ${a.last_year}</span>` : `<span class="chip">son yayın ${a.last_year}</span>`}${thesisChip(a)}</div>
-      ${a.samples?.length ? `<ul class="t-adv-works">${a.samples.slice(0, 2).map((w) => `<li>${w.doi ? `<a href="https://doi.org/${esc(w.doi)}" target="_blank" rel="noopener">${esc(w.title)}</a>` : esc(w.title)}<small>${w.year}</small></li>`).join("")}</ul>` : ""}
-      <p class="t-adv-thesis" hidden></p>
-      <div class="t-adv-actions"><a class="btn sm primary" href="${a.chat_id ? `#/profil/${encodeURIComponent(a.chat_id)}` : `#/akademisyenler?q=${encodeURIComponent(a.name)}`}" data-close-modal>${icon("user")}${a.chat_id ? "Profili aç" : "Profili incele"}</a>
-        ${yokButtons(a)}</div></div></article>`;
+const expertCard = (a, i, flags = "") => personCard(a, i, { flags, works: 2 });
 
 // Akademisyen profili → Tezler sekmesi: "Jüri öner"
 function openJury() {
@@ -412,14 +442,14 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-close-modal]") && typeof closeModal === "function") closeModal();
 });
 
-// Konu bul → "Hakem bul"
+// Hakem bul
 async function viewReviewer(params) {
-  setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Konu bul", href: "#/ara" }, { label: "Hakem bul" }]);
+  setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Hakem bul" }]);
   const q = params.get("q") || "", exclude = params.get("exclude") || "", inst = params.get("inst") || "";
-  setView(`<div class="section-head"><div><h1>Hakem bul</h1><p>Makalenin başlığını ya da özetini yaz; konuda yayın yapan akademisyenleri sıralayalım. Yazarlar listeden çıkarılır.</p></div><a class="btn sm" href="#/ara">${icon("arrow")}Konu bul</a></div>
-    <form id="rvForm" class="card t-form"><textarea id="rvQ" rows="3" maxlength="400" placeholder="Makale başlığı ya da özetin ilk cümleleri">${esc(q)}</textarea>
-      <div class="t-form-row"><div class="input" style="flex:2;min-width:240px">${icon("users")}<input id="rvEx" maxlength="400" placeholder="Yazarlar (virgülle) — listeden çıkarılır" value="${esc(exclude)}"></div>
-        <div class="input" style="flex:1;min-width:200px">${icon("building")}<input id="rvInst" maxlength="160" placeholder="Yazarın kurumu (isteğe bağlı)" value="${esc(inst)}"></div>
+  finderPage("hakem", "Hakem bul", "Makalenin başlığını ya da özetini yaz; konuda yayın yapan akademisyenleri sıralayalım. Yazarlar listeden çıkarılır.",
+    `<form id="rvForm" class="card t-form fd-form"><label class="fd-field"><span>Makalenin başlığı ya da özeti</span><textarea id="rvQ" rows="3" maxlength="400" placeholder="Başlık ya da özetin ilk cümleleri">${esc(q || takeDraft())}</textarea></label>
+      <div class="fd-row"><label class="fd-field"><span>Yazarlar</span><div class="input">${icon("users")}<input id="rvEx" maxlength="400" placeholder="Virgülle ayır; listeden çıkarılır" value="${esc(exclude)}"></div></label>
+        <label class="fd-field"><span>Yazarın kurumu (isteğe bağlı)</span><div class="input">${icon("building")}<input id="rvInst" maxlength="160" placeholder="ör. Gazi Üniversitesi" value="${esc(inst)}"></div></label>
         <button class="btn primary" type="submit">${icon("search")}Hakem öner</button></div></form>
     <div id="rvOut"></div>`);
   $("#rvForm").onsubmit = (e) => {
@@ -428,7 +458,11 @@ async function viewReviewer(params) {
     if (location.hash === hash) viewReviewer(new URLSearchParams(hash.split("?")[1])); else location.hash = hash;
   };
   const out = $("#rvOut"), hash = location.hash;
-  if (q.length < 10) return;
+  if (q.length < 10) {
+    finderStart(out, $("#rvQ"), ["Betonarme binalarda sismik izolatörlerin performansı", "Tip 2 diyabette bağırsak mikrobiyotasının rolü", "Türkiye'de enflasyon ve döviz kuru geçişkenliği"],
+      ["Başlıktaki anlamlı kelimelerle Türkiye adresli yayınlar taranır.", "Yazarları yazarsan listeden çıkarılır; ortak yayını olanlar işaretlenip sona alınır.", "Kurumu yazarsan aynı kurumdaki adaylar da işaretlenir."]);
+    return;
+  }
   out.innerHTML = `<div class="loading-line" role="status"><span class="spinner"></span>Konuda yayın yapanlar taranıyor…</div>${skeleton(4)}`;
   let d;
   try { d = await api(`/api/tools/reviewers?q=${encodeURIComponent(q)}&exclude=${encodeURIComponent(exclude)}&institution=${encodeURIComponent(inst)}`); }
@@ -440,7 +474,8 @@ async function viewReviewer(params) {
       : `<div class="card">${emptyState("users", "Aday bulunamadı", "Başlığı daha genel yaz.")}</div>`);
   hydrateIcons(out);
   const list = $(".t-advisors", out);
-  if (list) tPager(list, 10, () => enrichYok(out));
+  if (list) finderFilters(d.items, tPager(list, 10, () => enrichYok(out)), [...(d.coauthors_checked ? [["Ortak yayını görünmeyen", "check", (a) => !a.coauthor && !a.same_institution]] : []),
+    ["Bu konuda aktif", "flame", (a) => a.active], ["Yazarlarla ortak yayını var", "users", (a) => a.coauthor], ["Yazarla aynı kurum", "building", (a) => a.same_institution]]);
 }
 
 // ------------------------------------------------------------------ ortak bul: aynı konuda çalışan, hiç ortak yayını olmayan akademisyenler ve ekip
@@ -451,16 +486,13 @@ async function viewPartners(params) {
   if (location.hash !== hash) return;
   const people = S.chats.filter((c) => c.job_id), job = params.get("job") || "", uni = params.get("uni") || "", q = params.get("q") || "";
   const topicsOf = (id) => { const c = people.find((x) => x.job_id === id); return c ? chatInterests(c).slice(0, 8) : []; };
-  setView(`<div class="section-head"><div><h1>Proje ortağı bul</h1><p>Aynı konuda çalışan ama seçtiğin akademisyenle hiç ortak yayını olmayan kişiler listelenir. Beğendiklerini ekibe ekle.</p></div>
-      <div class="t-seg" role="tablist"><button type="button" data-go="tez" aria-selected="false">Tez danışmanı</button><button type="button" data-go="2209" aria-selected="false">TÜBİTAK 2209-A</button><button type="button" aria-selected="true">Proje ortağı</button></div></div>
-    <form id="oForm" class="card t-form"><div class="t-form-row"><div class="t-uni">${icon("user")}<select id="oJob" class="select" aria-label="Akademisyen"><option value="">Kimin için?</option>${people.map((c) => `<option value="${esc(c.job_id)}" ${c.job_id === job ? "selected" : ""}>${esc([c.title, c.name].filter(Boolean).join(" "))}</option>`).join("")}</select></div>
-        <div class="t-uni">${icon("building")}<select id="oUni" class="select" aria-label="Üniversite"><option value="">Tüm üniversiteler</option></select></div></div>
-      <textarea id="oQ" rows="2" maxlength="400" aria-label="Proje konusu" placeholder="Proje ya da çağrı konusunu yaz: ör. enerji verimli binalar için yapay zekâ">${esc(q)}</textarea>
+  finderPage("ortak", "Proje ortağı bul", "Aynı konuda çalışan ama seçtiğin akademisyenle hiç ortak yayını olmayan kişiler listelenir. Beğendiklerini ekibe ekle.",
+    `<form id="oForm" class="card t-form fd-form"><div class="fd-row"><label class="fd-field"><span>Kimin için?</span><select id="oJob" class="select"><option value="">Akademisyen seç</option>${people.map((c) => `<option value="${esc(c.job_id)}" ${c.job_id === job ? "selected" : ""}>${esc([c.title, c.name].filter(Boolean).join(" "))}</option>`).join("")}</select></label>
+        <label class="fd-field"><span>Ortağın üniversitesi</span><select id="oUni" class="select"><option value="">Tüm üniversiteler</option></select></label></div>
+      <label class="fd-field"><span>Proje ya da çağrı konusu</span><textarea id="oQ" rows="2" maxlength="400" placeholder="ör. enerji verimli binalar için yapay zekâ">${esc(q || takeDraft())}</textarea></label>
       <div class="chips" id="oTopics"></div>
-      <div class="t-form-row"><span class="spacer"></span><button class="btn primary" type="submit">${icon("search")}Ortak ara</button></div></form>
+      <div class="fd-row"><button class="btn primary" type="submit">${icon("search")}Ortak ara</button></div></form>
     <div id="oTeam"></div><div id="oResults"></div>`);
-  hydrateIcons($("#oForm"));
-  $$("[data-go]").forEach((b) => b.onclick = () => { location.hash = `#/danisman?mode=${b.dataset.go}`; });
   const drawTopics = () => {
     $("#oTopics").innerHTML = topicsOf($("#oJob").value).map((t) => `<button type="button" class="chip" data-topic="${esc(t)}">${esc(t)}</button>`).join("");
     $$("[data-topic]", $("#oTopics")).forEach((b) => b.onclick = () => { $("#oQ").value = b.dataset.topic; $("#oQ").focus(); });
@@ -480,7 +512,11 @@ async function viewPartners(params) {
   }).catch(() => {});
   const box = $("#oResults"), teamBox = $("#oTeam");
   if (!people.length) { box.innerHTML = `<div class="card">${emptyState("users", "Önce bir profil gerekli", "Akademisyenler sayfasından ortak arayacağın kişinin profilini çıkar.")}</div>`; hydrateIcons(box); return; }
-  if (q.length < 3 || !job) return;
+  if (q.length < 3 || !job) {
+    finderStart(box, $("#oQ"), ["Enerji verimli binalar için yapay zekâ", "Kırsalda uzaktan sağlık hizmeti", "Geri dönüştürülmüş malzemeyle eklemeli imalat"],
+      ["Profili çıkarılmış bir akademisyen seç; daha önce birlikte çalıştığı kişiler listeden çıkarılır.", "Konuyu yaz ya da akademisyenin ilgi alanlarından birine bas.", "Uygun kişileri ekibe ekle, listeyi kopyala."]);
+    return;
+  }
   box.innerHTML = `<div class="loading-line" role="status"><span class="spinner"></span>Ortak yayını olmayan akademisyenler aranıyor…</div>${skeleton(4)}`;
   let r;
   try { r = await api(`/api/tools/partners?job_id=${encodeURIComponent(job)}&q=${encodeURIComponent(q)}&uni=${encodeURIComponent(uni)}`); }
@@ -496,7 +532,7 @@ async function viewPartners(params) {
     $$("[data-team]", box).forEach((b) => { const on = team.has(+b.dataset.team); b.setAttribute("aria-pressed", on); b.innerHTML = `${icon(on ? "check" : "plus")}${on ? "Ekipte" : "Ekibe ekle"}`; });
     const list = [...team];
     teamBox.innerHTML = items.length ? `<section class="card card-pad t-team"><div class="card-title">${icon("users")}Proje ekibi<span class="spacer"></span><span class="count">${list.length + 1}</span></div>
-      <ul><li><b>${esc([me?.title, me?.name].filter(Boolean).join(" "))}</b><small>Yürütücü</small></li>${list.map(([i, m]) => `<li><b>${esc([items[i].title, items[i].name].filter(Boolean).join(" "))}</b><small>${esc([items[i].institution, m.role].filter(Boolean).join(" · "))}</small>${m.reason ? `<small>${esc(m.reason)}</small>` : ""}<button class="btn sm ghost" type="button" data-team-out="${i}">Çıkar</button></li>`).join("")}</ul>
+      <ul><li>${avatar(me?.name || "", me ? profilePhoto(me) : "")}<b>${esc([me?.title, me?.name].filter(Boolean).join(" "))}</b><small>Yürütücü</small></li>${list.map(([i, m]) => `<li>${avatar(items[i].name, "")}<b>${esc([items[i].title, items[i].name].filter(Boolean).join(" "))}</b><small>${esc([items[i].institution, m.role].filter(Boolean).join(" · "))}</small>${m.reason ? `<small>${esc(m.reason)}</small>` : ""}<button class="btn sm ghost" type="button" data-team-out="${i}">Çıkar</button></li>`).join("")}</ul>
       <div class="t-form-row"><button class="btn sm primary" type="button" data-team-ai>${icon("sparkle")}Ekip öner</button>${list.length ? `<button class="btn sm" type="button" data-team-copy>${icon("file")}Listeyi kopyala</button>` : ""}</div></section>` : "";
     hydrateIcons(box); hydrateIcons(teamBox);
     $$("[data-team-out]", teamBox).forEach((b) => b.onclick = () => { team.delete(+b.dataset.teamOut); drawTeam(); });
@@ -519,5 +555,6 @@ async function viewPartners(params) {
   box.onclick = (e) => { const b = e.target.closest("[data-team]"); if (!b) return; const i = +b.dataset.team; if (team.has(i)) team.delete(i); else team.set(i, {}); drawTeam(); };
   drawTeam();
   const list = $(".t-advisors", box);
-  if (list) tPager(list, 10, () => enrichYok(box));
+  if (list) finderFilters(items, tPager(list, 10, () => enrichYok(box)), [["Bu konuda aktif", "flame", (a) => a.active], ["Aynı üniversite", "building", (a) => a.same_institution],
+    ["Başka üniversite", "globe", (a) => !a.same_institution], ["Profili hazır", "user", (a) => a.chat_id]]);
 }

@@ -5739,7 +5739,7 @@ async function viewSearch(q, requestedSources = "") {
   if (!Array.isArray(selected) || !selected.filter((key) => TOPIC_SOURCES.includes(key)).length) selected = [...TOPIC_SOURCES];
   selected = selected.filter((key) => TOPIC_SOURCES.includes(key));
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Konu bul" }]);
-  setView(`<div class="section-head"><div><h1>Konu bul</h1><p>${q ? "OpenAlex, Crossref, Semantic Scholar, TR Dizin, OpenAIRE ve WoS kayıtları kaynaklarıyla birleştirilir." : "Konunuzu Türkçe veya İngilizce arayın, yayınları kaynaklarına göre karşılaştırın."}</p></div><div class="chips"><a class="btn sm" href="#/hakem">${icon("users")}Hakem bul</a>${q ? `<a class="btn sm" href="#/ara">${icon("arrow")}Yeni arama</a>` : ""}</div></div>
+  setView(`<div class="section-head"><div><h1>Konu bul</h1><p>${q ? "OpenAlex, Crossref, Semantic Scholar, TR Dizin, OpenAIRE ve WoS kayıtları kaynaklarıyla birleştirilir." : "Konunuzu Türkçe veya İngilizce arayın, yayınları kaynaklarına göre karşılaştırın."}</p></div>${q ? `<div class="actions"><a class="btn sm" href="#/ara">${icon("arrow")}Yeni arama</a></div>` : ""}</div>
     <form class="card quick-search" id="searchForm" style="margin-top:0">
       <div class="input">${icon("search")}<input id="sInput" value="${esc(q)}" placeholder="ör. göğüs hastalıkları, makine öğrenmesi, deprem mühendisliği"></div>
       ${sourcePicker("topicSourcePicker", TOPIC_SOURCES, selected)}<button class="btn primary" type="submit">Ara</button></form>
@@ -7116,7 +7116,7 @@ function route() {
     location.replace(`#/kutuphane?tab=${parts[0] === "favori-makaleler" ? "papers" : "people"}`); return undefined;
   }
   setNav({ akademisyenler: "akademisyenler", profil: "akademisyenler", is: "akademisyenler", universiteler: "universiteler", universite: "universiteler", kurum: "universiteler",
-    firmalar: "firmalar", firma: "firmalar", ara: "ara", kutuphane: "kutuphane", sistem: "sistem", danisman: "danisman", ortak: "danisman", karsilastir: "karsilastir", hakem: "ara" }[parts[0]] || (parts.length ? "" : "home"));
+    firmalar: "firmalar", firma: "firmalar", ara: "ara", kutuphane: "kutuphane", sistem: "sistem", danisman: "danisman", ortak: "danisman", karsilastir: "karsilastir", hakem: "hakem" }[parts[0]] || (parts.length ? "" : "home"));
   switch (parts[0]) {
     case "ara": return viewSearch(params.get("q") || "", params.get("sources") || "");
     case "kurum": return viewDirectory(params.get("u") || "");
@@ -7261,7 +7261,7 @@ $("#themeBtn").addEventListener("click", toggleTheme);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => { if (!storedTheme()) applyTheme(e.matches ? "dark" : "light"); });
 let lastRouteHash = location.hash;
 // Sidebar order: decides which way the box turns between menu pages.
-const NAV_ORDER = ["", "akademisyenler", "universiteler", "firmalar", "ara", "danisman", "karsilastir", "kutuphane", "sistem"];
+const NAV_ORDER = ["", "akademisyenler", "universiteler", "firmalar", "ara", "danisman", "hakem", "karsilastir", "kutuphane", "sistem"];
 const routeInfo = (hash) => {
   const parts = (hash || "#/").slice(1).split("?")[0].split("/").filter(Boolean);
   return { key: parts[0] || "", path: parts.join("/"), detail: ["profil", "is", "universite", "kurum", "firma"].includes(parts[0]) };

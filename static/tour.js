@@ -71,6 +71,7 @@
     { sel: '#nav [data-nav="firmalar"]', side: "right", title: "Firmalar", text: "Ar-Ge yapan firmalar. Bir firmayı açınca hangi akademisyenlerle çalıştığını, projelerini ve patentlerini görürsünüz." },
     { sel: '#nav [data-nav="ara"]', side: "right", title: "Konu bul", text: "Bir araştırma konusu yazarsınız; o konuda yazılmış yayınlar ve o alanda çalışan kişiler listelenir." },
     { sel: '#nav [data-nav="danisman"]', side: "right", title: "Danışman bul", text: "Tez ya da proje için konu yazarsınız; o konuda yayını olan akademisyenler önerilir." },
+    { sel: '#nav [data-nav="hakem"]', side: "right", title: "Hakem bul", text: "Makalenin başlığını yazarsınız; o konuda yayın yapan akademisyenler hakem adayı olarak sıralanır." },
     { sel: '#nav [data-nav="karsilastir"]', side: "right", title: "Karşılaştır", text: "Üniversite, akademisyen veya firma seçin. Yayın ve proje sayıları gibi ölçütleri grafik ve tabloda yan yana inceleyebilirsiniz." },
     { sel: '#nav [data-nav="kutuphane"]', side: "right", title: "Kütüphanem", text: "Yıldızladığınız yayınlar ile favorilere eklediğiniz akademisyen, üniversite ve firmalar burada toplanır." },
     { sel: '#side [data-nav="sistem"]', side: "right", title: "Ayarlar", text: "Yapay zekâ, arama servisleri ve tarama hızı ayarları buradadır." },
