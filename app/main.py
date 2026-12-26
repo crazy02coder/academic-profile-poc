@@ -1103,7 +1103,7 @@ PHOTO_RECHECK = 30 * 86400
 def _own_photos(profile: dict) -> dict:
     """Portraits stored in one record: {"yok": …, "site": …}, only those that exist."""
     found = {"yok": (profile.get("yok") or {}).get("photo"),
-             "site": profile.get("photo") or (profile.get("site") or {}).get("photo")}
+             "site": (profile.get("site") or {}).get("photo") or profile.get("photo")}
     if found["site"] == found["yok"]:
         found["site"] = ""
     return {k: v for k, v in found.items() if isinstance(v, str) and v}
@@ -1132,7 +1132,7 @@ def _photo_from_other_run(profile: dict, jid: str) -> dict:
         _PHOTO_RUNS.update(mtime=mtime, orcid=by_orcid, name=by_name)
     if profile.get("orcid") and profile["orcid"] in _PHOTO_RUNS["orcid"]:
         return _PHOTO_RUNS["orcid"][profile["orcid"]]
-    return _PHOTO_RUNS["name"].get(fold(profile.get("name") or ""), {}) if not profile.get("orcid") else []
+    return _PHOTO_RUNS["name"].get(fold(profile.get("name") or ""), {}) if not profile.get("orcid") else {}
 
 
 async def _photos_of(jid: str) -> dict:

@@ -4712,16 +4712,15 @@ function mountSlider(box) {
   box.onmouseenter = () => clearInterval(timer); box.onmouseleave = start;
   show(0); start();
 }
-// En yüksek çözünürlüklü portreyi önce göster.
+// API sırası korunur: YÖK Akademik, ardından kurum.
 async function loadPortraits(button, jobId, round = 0) {
   let data;
   try { data = await api(`/api/jobs/${encodeURIComponent(jobId)}/photos`, { quiet: true }); } catch { return; }
   const loaded = (await Promise.all((data.photos || []).map((p) => new Promise((done) => {
     const probe = new Image();
-    probe.onload = () => done({ ...p, pixels: probe.naturalWidth * probe.naturalHeight }); probe.onerror = () => done(null); probe.src = p.url;
+    probe.onload = () => done(p); probe.onerror = () => done(null); probe.src = p.url;
   })))).filter(Boolean);
   if (!button.isConnected) return;
-  loaded.sort((a, b) => b.pixels - a.pixels);
   if (loaded.length) {
     let img = $("img", button);
     if (!img) { img = new Image(); img.alt = ""; $(".av", button).append(img); }
@@ -4778,7 +4777,10 @@ function photoPop(src, linksHtml) {
       img.alt = shot.label || "Profil fotoğrafı";
       img.draggable = false;
       img.src = shot.url;
-      return img;
+      const slide = document.createElement("div");
+      slide.className = "pp-slide";
+      slide.append(img);
+      return slide;
     }));
     if (!shots.length) {
       frame.append($(".av", src).cloneNode(true));
@@ -4985,7 +4987,7 @@ function renderProfile(r, chat) {
       <div class="ph-branding"><div class="ph-band identity-cover"><div class="ph-institution">${organizationLogo("universities", orgId(p.institution), p.institution, "band-logo")}<span>${esc(p.institution || "Akademik profil")}</span></div>
       </div>
       <div class="ph-body identity-main">
-        <button type="button" class="ph-photo identity-avatar" id="phPhoto" aria-label="Fotoğraf ve iletişim">${avatar(p.name, r.job_id ? `/api/jobs/${encodeURIComponent(r.job_id)}/photo?v=3` : (p.photo || y.photo))}</button>
+        <button type="button" class="ph-photo identity-avatar" id="phPhoto" aria-label="Fotoğraf ve iletişim">${avatar(p.name, r.job_id ? `/api/jobs/${encodeURIComponent(r.job_id)}/photo?v=6` : (y.photo || p.photo))}</button>
         <div class="ph-info identity-info">
           <div class="ph-title">${esc(p.title || "Unvan bilinmiyor")}</div>
           <h1>${esc(p.name)}</h1>
