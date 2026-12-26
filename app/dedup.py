@@ -10,6 +10,7 @@ Klasik ER hattı: bloklama → çift puanlama → (belirsiz çiftlerde) LLM hake
 from __future__ import annotations
 
 import asyncio
+import re
 
 from rapidfuzz import fuzz
 
@@ -80,30 +81,144 @@ def drop_homonyms(papers: list[dict], subject: str) -> tuple[list[dict], list[di
     return [p for p in papers if not named(p) or id(p) in keep], [p for p in loose if id(p) not in keep]
 
 
-def drop_foreign_theses(papers: list[dict], education: list[dict] | None) -> tuple[list[dict], list[dict]]:
-    """Tez Merkezi'nde yazar adıyla bulunan tezlerden adaşlara ait olanları ayıklar: (kalanlar, çıkarılanlar).
+def _degree(text: str) -> str:
+    """Graduate level written in a thesis type or an education row; empty for bachelor and unknown values."""
+    t = fold(text or "")
+    if "tezsiz" in t:
+        return ""
+    if "yeterlik" in t or "uzmanl" in t:
+        return "art" if "yeterlik" in t else "medical"
+    if "doktora" in t:
+        return "phd"
+    return "master" if "yuksek lisans" in t else ""
 
-    Bir kişi en çok birkaç tez yazar; yaygın bir adda yazar araması onlarca adaşın tezini getirir. YÖK'teki öğrenim
-    bilgisi varsa tez yalnız orada yazan tez adıyla ya da okunan üniversiteyle tutuyorsa kişinindir. Öğrenim bilgisi
-    yoksa üçe kadar teze dokunulmaz; daha fazlası adaş karışımıdır, hangisinin kişiye ait olduğu bilinemediği için
-    hiçbiri yayın sayılmaz (YÖK profili yenilenince öğrenim bilgisiyle yeniden eşleşir)."""
-    def thesis_only(p):
-        return set(p.get("sources") or []) == {"tez"}
-    theses = [p for p in papers if thesis_only(p)]
+
+def _years(text) -> list[int]:
+    return [int(y) for y in re.findall(r"(?:19|20)\d{2}", str(text or ""))]
+
+
+def _thesis_key(title: str) -> str:
+    return title_key(re.sub(r"^\s*tez ad[ıi]\s*:\s*", "", str(title or ""), flags=re.I))
+
+
+def _same_title(a: str, b: str) -> bool:
+    return bool(a and b) and (a == b or fuzz.ratio(a, b) >= 88)
+
+
+def _same_place(a: str, b: str) -> bool:
+    a, b = fold(a or ""), fold(b or "")
+    return bool(a and b) and (a in b or b in a)
+
+
+def _card_titles(card: dict) -> list[str]:
+    return [k for k in (_thesis_key(card.get("title")), _thesis_key(card.get("alt_title"))) if k]
+
+
+def own_theses(cards: list[dict], education: list[dict] | None) -> list[dict]:
+    """Theses that belong to the person, among those found by author name.
+
+    A degree yields one thesis. A thesis title written in the YÖK education row settles that degree. A degree left
+    open takes a thesis only when level, university and graduation year agree; among several candidates the one whose
+    subject matches the department is taken, and none if that does not single one out."""
+    rows = [e for e in education or [] if isinstance(e, dict)]
+    if not rows:
+        return cards if len(cards) <= 3 else []
+    keep, open_rows = set(), []
+    for e in rows:
+        note = _thesis_key(e.get("note"))
+        hit = next((i for i, c in enumerate(cards) if i not in keep and any(_same_title(note, t) for t in _card_titles(c))), None)
+        if hit is not None:
+            keep.add(hit)
+        elif _degree(e.get("role")):
+            open_rows.append(e)
+    for e in open_rows:
+        level, years = _degree(e.get("role")), _years(e.get("period"))
+        def fits(c):
+            year = (_years(c.get("year")) or [0])[0]
+            if _degree(c.get("type")) not in ("", level) or not _same_place(c.get("university"), e.get("place")):
+                return False
+            if not years or not year:
+                return True
+            return abs(year - years[-1]) <= 1 if len(years) > 1 else year >= years[0]
+        found = [i for i, c in enumerate(cards) if i not in keep and fits(c)]
+        unit = set(fold(e.get("unit") or "").split())
+        if unit:
+            related = [i for i in found if not cards[i].get("subject") or unit & (set(fold(cards[i]["subject"]).split()) - _SUBJECT_NOISE)]
+            found = related
+        if len(found) == 1:
+            keep.add(found[0])
+    return [c for i, c in enumerate(cards) if i in keep]
+
+
+_SUBJECT_NOISE = set("ve ile bilim bilimi bilimleri muhendisligi muhendislik teknoloji teknolojisi".split())
+_WIDE_SUBJECTS = {"bilim ve teknoloji", "muhendislik bilimleri"}
+
+
+def advised_theses(cards: list[dict], yok: dict, institution: str = "") -> list[dict]:
+    """Theses that the person supervised, among those found by supervisor name.
+
+    The list in the person's own YÖK profile settles its theses. Any other thesis must come from a university where
+    the person worked in that year, and share a subject with the settled ones when there are any."""
+    listed = (yok.get("sections") or {}).get("theses") or []
+    titles = [k for k in (_thesis_key(t.get("title") or t.get("Tez Adı")) for t in listed) if k]
+    jobs = [c for c in yok.get("career") or [] if isinstance(c, dict) and c.get("place")]
+    if not titles and not jobs and not institution:
+        return cards
+    exact = set(titles)
+    sure = {i for i, c in enumerate(cards) if any(t in exact or any(_same_title(t, k) for k in titles) for t in _card_titles(c))}
+    def subjects(c):
+        return {fold(x) for x in str(c.get("subject") or "").split(";")} - _WIDE_SUBJECTS - {""}
+    known = set().union(*(subjects(cards[i]) for i in sure))
+    def fits(c):
+        spans = [_years(j.get("period")) for j in jobs if _same_place(c.get("university"), j["place"])]
+        if not spans:
+            # No employment record at this university: only the current institution counts, and only without a history.
+            if jobs or not _same_place(c.get("university"), institution):
+                return False
+        year = (_years(c.get("year")) or [0])[0]
+        if year and spans and all(spans):
+            if year < min(s[0] for s in spans) or all(len(s) > 1 for s in spans) and year > max(s[-1] for s in spans) + 2:
+                return False
+        return not known or not subjects(c) or bool(known & subjects(c))
+    return [c for i, c in enumerate(cards) if i in sure or fits(c)]
+
+
+def drop_foreign_theses(papers: list[dict], education: list[dict] | None) -> tuple[list[dict], list[dict]]:
+    """Removes theses of namesakes from the publication list: (kept, removed). Only records known by name alone
+    (thesis centre, with or without OpenAIRE) are examined; see own_theses for the rule."""
+    theses = [p for p in papers if "tez" in (p.get("sources") or []) and set(p["sources"]) <= {"tez", "openaire"} and not p.get("orcid_match")]
     if not theses:
         return papers, []
-    rows = [e for e in education or [] if isinstance(e, dict)]
-    if rows:
-        titles = {title_key(e.get("note") or "") for e in rows} - {""}
-        places = {fold(e.get("place") or "") for e in rows} - {""}
-        def mine(p):
-            venue = fold(p.get("venue") or "")
-            return title_key(p.get("title") or "") in titles or bool(venue) and any(venue in x or x in venue for x in places)
-        gone = [p for p in theses if not mine(p)]
-    else:
-        gone = theses if len(theses) > 3 else []
+    cards = [{"title": p.get("title"), "year": p.get("year"), "type": " ".join(map(str, p.get("labels") or [])),
+              "university": p.get("venue"), "subject": p.get("subject"), "paper": p} for p in theses]
+    mine = {id(c["paper"]) for c in own_theses(cards, education)}
+    gone = [p for p in theses if id(p) not in mine]
     drop = {id(p) for p in gone}
     return [p for p in papers if id(p) not in drop], gone
+
+
+def clean_theses(result: dict) -> dict:
+    """Applies the thesis rules to a stored profile, so records saved before the rules are corrected when read."""
+    profile = result.get("profile") if isinstance(result, dict) else None
+    yok = (profile or {}).get("yok") or {}
+    tez = yok.get("tez_merkezi")
+    if isinstance(tez, dict):
+        tez["own"] = own_theses(tez.get("own") or [], yok.get("education"))
+        tez["advised"] = advised_theses(tez.get("advised") or [], yok, str(profile.get("institution") or ""))
+    papers = result.get("publications") if isinstance(result, dict) else None
+    if papers and yok.get("education"):
+        # The subject is stored only on the thesis card: a listed thesis stays if its card stayed.
+        own = {k for c in (tez or {}).get("own") or [] for k in _card_titles(c)}
+        _, gone = drop_foreign_theses(papers, yok["education"])
+        if isinstance(tez, dict):
+            gone = [p for p in papers if "tez" in (p.get("sources") or []) and set(p["sources"]) <= {"tez", "openaire"}
+                    and not p.get("orcid_match") and _thesis_key(p.get("title")) not in own]
+        if gone:
+            drop = {id(p) for p in gone}
+            result["publications"] = [p for p in papers if id(p) not in drop]
+            if result.get("unique_count") == len(papers):
+                result["unique_count"] = len(result["publications"])
+    return result
 
 
 async def resolve(records: list[dict], subject: str, llm=None, log=None) -> tuple[list[dict], dict]:

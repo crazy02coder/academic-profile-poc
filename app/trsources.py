@@ -112,6 +112,21 @@ def _trdizin_record(s: dict) -> dict:
               for t in ((a.get("institution") or {}).get("rootTitle") or [])[:1] if t and "ÜNİVERSİTE" not in t.upper()])
 
 
+def _worked_there(profile, author: dict, orcid: str) -> bool:
+    """False only when the project author's university is known and is absent from the person's known workplaces."""
+    if orcid and str(author.get("orcid") or "").endswith(orcid[-19:]):
+        return True
+    titles = (author.get("institution") or {}).get("rootTitle") or []
+    schools = [fold(t) for t in ([titles] if isinstance(titles, str) else titles) if t and "universite" in fold(t)]
+    yok = profile.yok or {}
+    known = [fold(x.get("place") or "") for x in (yok.get("career") or []) + (yok.get("education") or []) if isinstance(x, dict)]
+    known = [k for k in known if k]
+    if not schools or not known:
+        return True
+    known.append(fold(profile.get("institution", "") or ""))
+    return any(k and (s in k or k in s) for s in schools for k in known)
+
+
 async def trdizin_works(profile, log, ready=None) -> tuple[list[dict], dict | None]:
     out, projects, seen = [], [], set()
     async with _client() as client:
@@ -124,6 +139,8 @@ async def trdizin_works(profile, log, ready=None) -> tuple[list[dict], dict | No
                 if not me or s.get("id") in seen:
                     continue
                 seen.add(s.get("id"))
+                if s.get("docType") == "PROJECT" and not _worked_there(profile, me, orcid):
+                    continue  # a namesake's project: run at a university where the person never worked
                 if s.get("docType") == "PROJECT":
                     main = (s.get("abstracts") or [{}])[0]
                     projects.append({"title": clean(main.get("title")), "year": s.get("publicationYear"),
@@ -371,26 +388,22 @@ async def tez_works(profile, log, details: bool = False) -> tuple[list[dict], di
         own = [c for c in own if _same_person(name, "", c["author"])]
     # Adaşların tezleri ayrıntı sayfaları okunmadan elenir: yaygın adda onlarca tez geliyor, her birinin ayrıntısı YÖK
     # hız sınırıyla tek tek okunuyordu (yenilemeyi dakikalarca uzatan kısım).
-    from .dedup import drop_foreign_theses
-    probe = [{"sources": ["tez"], "title": c["title"], "venue": c["university"], "card": c} for c in own]
-    kept, foreign = drop_foreign_theses(probe, (profile.yok or {}).get("education"))
-    if foreign:
-        own = [x["card"] for x in kept]
-        await log("publications", "running", f"YÖK Tez Merkezi: aynı adlı başka kişilere ait {len(foreign)} tez elendi.")
+    from .dedup import advised_theses, own_theses
+    if (profile.yok or {}).get("education"):
+        found, own = len(own), own_theses(own, profile.yok["education"])
+        if len(own) < found:
+            await log("publications", "running", f"YÖK Tez Merkezi: aynı adlı başka kişilere ait {found - len(own)} tez elendi.")
     for c in own:
         c["own"] = True
     if details:
         # Danışman alanında kişi gerçekten geçmeli (aynı adlı başka hocanın tezleri elenir)
         cards = await tez_details(own + advised, name)
         own, advised = [c for c in cards if c.get("own")], [c for c in cards if not c.get("own")]
-    # Danışmanlık tezleri: aynı adlı başka hocalarınkiler, ayrıntı sayfası okunmadan üniversiteyle elenir. Tez, kişinin
-    # şimdiki kurumunda ya da YÖK'teki görev geçmişindeki bir kurumda yapılmış olmalı; kurum bilgisi yoksa dokunulmaz.
-    places = {fold(x) for x in [profile.get("institution", "")] + [c.get("place") or "" for c in (profile.yok or {}).get("career") or []] if x}
-    if places and advised:
-        near = [c for c in advised if any(fold(c["university"]) in x or x in fold(c["university"]) for x in places if fold(c["university"]))]
-        if len(near) < len(advised):
-            await log("publications", "running", f"YÖK Tez Merkezi: başka kurumlardaki aynı adlı danışmanlara ait {len(advised) - len(near)} tez elendi.")
-        advised = near
+    # Supervised theses are filtered by YÖK's own list, workplace, year and subject, so advisors with the same name drop out.
+    if (profile.yok or {}).get("career") or ((profile.yok or {}).get("sections") or {}).get("theses"):
+        found, advised = len(advised), advised_theses(advised, profile.yok, str(profile.get("institution", "") or ""))
+        if len(advised) < found:
+            await log("publications", "running", f"YÖK Tez Merkezi: aynı adlı başka danışmanlara ait {found - len(advised)} tez elendi.")
     # Tez özetleri toplanmaz: kullanıcı bir tezi açtığında tek istekle okunur (tez_one).
     profile.yok.setdefault("tez_merkezi", {"own": own, "advised": advised})
     records = [record("tez", source_id=c["no"], title=c["title"], year=c["year"], authors=[c["author"]],

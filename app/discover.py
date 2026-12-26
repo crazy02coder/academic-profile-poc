@@ -73,6 +73,7 @@ class Profile:
     card_text: str = ""
     observations: list[dict] = field(default_factory=list)  # doğrulama için her gözlem
     verification: dict = field(default_factory=dict)
+    notes: dict = field(default_factory=dict)  # why a source gave nothing; shown to the user, not saved
     yok: dict = field(default_factory=dict)  # YÖK fotoğraf, görev/öğrenim, dersler, tezler, iş birlikleri…
 
     def observe(self, key: str, value, source: str, url: str = ""):

@@ -38,7 +38,7 @@ from .sources import (crossref_works, openalex_by_doi, openalex_prefetch_authors
                       scholar_works, yok_works)
 import httpx
 
-from . import directory, firms, industry, library, patents, profile_refresh, publication_status, quartiles, trsources, unit_publications, wiki_units, wos, wos_enrichment, wos_verification, yokdir
+from . import directory, firms, industry, library, patents, person_page, profile_refresh, publication_status, quartiles, trsources, unit_publications, wiki_units, wos, wos_enrichment, wos_verification, yokdir
 
 
 app = FastAPI(title="Akademik İz")
@@ -185,6 +185,68 @@ async def _locate(data: JobIn, name: str, log, llm) -> tuple[Profile, dict]:
     return profile, report
 
 
+def _yok_profile(data: JobIn, name: str) -> tuple[Profile, dict]:
+    """Starting profile of a person picked from YÖK: identity and workplace are already known, no site is opened."""
+    profile = Profile(query_name=name, name=data.name)
+    profile.links["yok"] = data.yok_url
+    profile.set("institution", data.university, "yok", data.yok_url)
+    profile.set("department", data.department, "yok", data.yok_url)
+    return profile, {"start_url": data.url, "strategy": ["yok"], "rea": None, "crawl": {"pages": 0}, "walls": [], "recipe": {"events": []}}
+
+
+def _add_site(profile: Profile, site: Profile) -> None:
+    """Adds what the university site says; values that YÖK already gave stay."""
+    for key, fact in site.facts.items():
+        profile.facts.setdefault(key, fact)
+    profile.observations.extend(site.observations)
+    for key, link in site.links.items():
+        profile.links.setdefault(key, link)
+    for key in ("source_url", "listing_url", "page_text", "card_text"):
+        if not getattr(profile, key):
+            setattr(profile, key, getattr(site, key))
+    profile.found = profile.found or site.found
+
+
+_SITE_TASKS: set[asyncio.Task] = set()
+
+
+async def _site_later(task: asyncio.Task, job_id: str) -> None:
+    """The profile opened before the university site was read: its findings are added to the saved record later."""
+    try:
+        site, report = await task
+        result = history_store.load_result(job_id) if site.found else None
+        if not result:
+            return
+        target, found = result.get("profile") or {}, site.to_dict()
+        for key in ("title", "department", "institution", "interests", "bio", "source_url", "listing_url"):
+            if found.get(key) and not target.get(key):
+                target[key] = found[key]
+                if key in found["provenance"]:
+                    target.setdefault("provenance", {})[key] = found["provenance"][key]
+        target["links"] = {**found["links"], **(target.get("links") or {})}
+        target["orcid"] = target.get("orcid") or target["links"].get("orcid", "")
+        result["recon"] = {**(result.get("recon") or {}), **report}
+        history_store.save_result(job_id, result)
+        have = ((result["recon"].get("sources_meta") or {}).get("scholar") or {}).get("id")
+        if site.links.get("scholar") and not have:
+            # The university page gave the Scholar profile after collection had ended: its papers are merged now.
+            async def quiet(*_):
+                return None
+            rows, meta = await scholar_works(site, quiet)
+            if rows and (meta or {}).get("id"):
+                incoming, _ = await resolve(rows, target.get("name") or site.query_name, None, quiet)
+                result = history_store.load_result(job_id) or result  # WoS may have written meanwhile
+                profile_refresh.drop_name_matched_scholar(result)
+                profile_refresh.merge_publications(result, incoming)
+                result.setdefault("recon", {}).setdefault("sources_meta", {})["scholar"] = meta
+                history_store.save_result(job_id, result)
+                KB_CACHE.pop(job_id, None)
+        if job_id in JOBS:
+            JOBS[job_id]["result"] = result
+    except Exception as exc:  # noqa: BLE001 — optional enrichment; the profile is already open
+        logger.info("Site bilgisi sonradan eklenemedi (%s).", type(exc).__name__)
+
+
 _PHOTO_TASKS: dict[str, asyncio.Task] = {}
 
 
@@ -259,19 +321,38 @@ async def pipeline(job: dict, data: JobIn):
     job["llm"] = llm
     await log("scrape", "running", f"Ortam: REA {'✓' if rea.available() else '✗'} · "
                                    f"Chromium {'✓' if chromium_executable() else '✗'} · LLM: {llm.label()}")
+    site_task = None
     try:
         report: dict = {}
         yok_rea = None
         name = re.sub(r"^[\s\"“”'‘’]+|[\s\"“”'‘’]+$", "", data.name)
         if data.yok_url and not data.url and not light:
             data = data.model_copy(update={"url": await yokdir.person_site(data.university, data.email)})
-        profile, report = await _locate(data, name, log, llm)
+        if data.yok_url and not light:
+            # The person is already known from YÖK: collection starts there, the university site is read alongside.
+            profile, report = _yok_profile(data, name)
+            async def site_log(step: str, status: str, message: str):
+                if not job["done"]:
+                    await log("yok", "running", f"Kurum sitesi · {message}")
+            yok_done = asyncio.Event()
+            async def site_search():
+                await yok_done.wait()  # YÖK gives the faculty and department whose staff pages are checked
+                if url := await person_page.find(profile, wait=SITE_TIMEOUT):
+                    return await person_page.read(url, name, site_log), {"start_url": url, "strategy": ["yok", "site"]}
+                if data.url:
+                    site, found = await asyncio.wait_for(locate(data.url, name, site_log, llm), SITE_TIMEOUT)
+                    if await person_page.verified(site.source_url, profile):
+                        return site, found
+                return Profile(query_name=name, name=name), {}  # a page that only shares the name is not used
+            site_task = asyncio.create_task(site_search())
+        else:
+            profile, report = await _locate(data, name, log, llm)
         if light and data.orcid:
             profile.links.setdefault("orcid", data.orcid)  # YÖK listesinden: kişi eşleştirmesi baştan kesin
-        await log("scrape", "done" if profile.found else "warning",
+        await log("scrape", "done" if profile.found or data.yok_url else "warning",
                   f"{profile.name or data.name} · {profile.get('title', 'unvan ?')} · "
                   f"{profile.get('department', 'bölüm ?')}")
-        if not any(e.get("step") == "crawl" for e in job["events"]):
+        if not data.yok_url and not any(e.get("step") == "crawl" for e in job["events"]):
             await log("crawl", "done", "Gezinmeye gerek kalmadı: kişi başlangıç sayfasında veya hafızada bulundu.")
         if profile.links.get("orcid"):
             profile.observe("orcid", profile.links["orcid"], "university", profile.source_url)
@@ -293,7 +374,11 @@ async def pipeline(job: dict, data: JobIn):
         # şimdi çeker, kişiyle eşleştirmeyi YÖK'ün netleştirdiği ad/ORCID gelince (identity_ready) yapar.
         identity_ready = asyncio.Event()
         # Hafif modda Scholar (tarayıcı, yavaş) ve Tez Merkezi çalışmaz: fakülte yayın listesi için gerekmez.
-        scholar_task = asyncio.create_task(_nothing() if light else scholar_works(profile, log))
+        async def scholar():
+            if data.yok_url:
+                await identity_ready.wait()  # YÖK gives the person's own Scholar id and the department whose staff pages are checked
+            return await scholar_works(profile, log)
+        scholar_task = asyncio.create_task(_nothing() if light else scholar())
         early = [asyncio.create_task(trsources.trdizin_works(profile, log, identity_ready)),
                  asyncio.create_task(trsources.openaire_works(profile, log, identity_ready)),
                  asyncio.create_task(_nothing() if light else trsources.tez_works(profile, log, details=False))]
@@ -312,6 +397,15 @@ async def pipeline(job: dict, data: JobIn):
             yok_records = []
             await log("yok", "warning", f"YÖK atlandı ({type(exc).__name__}); akış devam ediyor.")
         finally:
+            if site_task:
+                yok_done.set()
+            if site_task and not profile.found:
+                try:  # YÖK did not answer: the site is the only source of identity
+                    site, report = await site_task
+                    _add_site(profile, site)
+                except Exception as exc:  # noqa: BLE001
+                    await log("yok", "running", f"Kurum sitesi okunamadı ({type(exc).__name__}); diğer kaynaklarla devam ediliyor.")
+                site_task = None
             identity_ready.set()
             live_pending.discard("YÖK")
             _emit(job, {"type": "partial", "source": "YÖK", "records": _slim_records(yok_records),
@@ -361,11 +455,13 @@ async def pipeline(job: dict, data: JobIn):
 
         await log("dedup", "running", "Dil tespiti (langdetect + Türkçe karakter sezgisi), DOI/başlık/çapraz dil eşleştirme…")
         papers, stats = await resolve(records, profile.name or profile.query_name, None if light else llm, log)
-        from .dedup import drop_foreign_theses
-        papers, foreign = drop_foreign_theses(papers, (profile.yok or {}).get("education"))
+        # The thesis search can end before YÖK: education and career are known by now, so namesakes' theses are dropped here.
+        from .dedup import clean_theses
+        checked = clean_theses({"profile": {"yok": profile.yok or {}, "institution": profile.get("institution", "")}, "publications": papers})
+        foreign, papers = len(papers) - len(checked["publications"]), checked["publications"]
         if foreign:
             stats["unique"] = len(papers)
-            await log("dedup", "running", f"Tez Merkezi: aynı adlı başka kişilere ait {len(foreign)} tez yayın listesine alınmadı.")
+            await log("dedup", "running", f"Tez Merkezi: aynı adlı başka kişilere ait {foreign} tez yayın listesine alınmadı.")
         await log("dedup", "done", f"{stats['raw']} ham kayıt → {stats['unique']} benzersiz yayın "
                                    f"(DOI {stats['doi']}, birebir başlık {stats['exact']}, bulanık {stats['fuzzy']}, "
                                    f"TR↔EN {stats['cross_lang']}).")
@@ -450,6 +546,11 @@ async def pipeline(job: dict, data: JobIn):
         publication_status.annotate(result.get("publications") or [])
         job["result"] = result
         history_store.save_result(result["job_id"], result)
+        if site_task:
+            later = asyncio.create_task(_site_later(site_task, result["job_id"]))
+            _SITE_TASKS.add(later)
+            later.add_done_callback(_SITE_TASKS.discard)
+            site_task = None
         if not light:
             _spawn_site_photo(result["job_id"])
         # Yalnız kullanıcının başlattığı tam toplama sırasında WoS işi oluştur.
@@ -460,6 +561,8 @@ async def pipeline(job: dict, data: JobIn):
     except Exception as exc:  # noqa: BLE001
         _emit(job, {"type": "error", "message": f"İş tamamlanamadı: {type(exc).__name__}: {redact(str(exc))[:200]}"})
     finally:
+        if site_task:
+            site_task.cancel()
         job["done"] = True
         _emit(job, {"type": "end"})
 
@@ -885,8 +988,25 @@ def _start(data: JobIn, refresh: dict | None = None, options: dict | None = None
            "wos": wos,  # birim (toplu) taramasında WoS çalışmaz; kişi kendi profilinden başlatır
            "expects_wos": wos and (not options or ("publications" in options["sections"] and "wos" in options["sources"]))}
     JOBS[jid] = job
-    job["task"] = asyncio.create_task(_selective_pipeline(job, options) if options else pipeline(job, data))
+    job["task"] = asyncio.create_task(_in_turn(job, _selective_pipeline(job, options) if options else pipeline(job, data)))
     return {"id": jid, "steps": STEPS}
+
+
+# Extractions running at once; 0 means no limit (a personal computer). A small server sets AKADEMIK_IZ_MAX_JOBS.
+_MAX_JOBS = int(os.getenv("AKADEMIK_IZ_MAX_JOBS", "0") or 0)
+_JOB_GATE = asyncio.Semaphore(_MAX_JOBS) if _MAX_JOBS > 0 else None
+
+
+async def _in_turn(job: dict, work):
+    if _JOB_GATE is None:
+        return await work
+    try:
+        if _JOB_GATE.locked():
+            _emit(job, {"type": "log", "step": "scrape", "status": "running", "message": "Sırada: başka profiller çıkarılıyor, sıra gelince başlayacak."})
+        async with _JOB_GATE:
+            return await work
+    finally:
+        work.close()  # cancelled while waiting: the pipeline never started
 
 
 async def _selective_pipeline(job: dict, options: dict):

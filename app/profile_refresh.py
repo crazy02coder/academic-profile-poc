@@ -7,7 +7,7 @@ import re
 import time
 from collections import Counter
 
-from . import industry, patents, publication_status, quartiles, trsources, wos, wos_enrichment
+from . import industry, patents, person_page, publication_status, quartiles, trsources, wos, wos_enrichment
 from .discover import Fact, Profile, locate
 from .dedup import resolve
 from .sources import crossref_works, openalex_by_doi, openalex_works, orcid_works, scholar_works, yok_works
@@ -33,6 +33,25 @@ def restore_profile(raw: dict) -> Profile:
     p.verification = copy.deepcopy(raw.get("verification") or {})
     p.yok = copy.deepcopy(raw.get("yok") or {})
     return p
+
+
+def drop_name_matched_scholar(result: dict) -> None:
+    """Older records took Scholar papers from a name search. Once the person's own profile is read, that evidence goes."""
+    old = ((result.get("recon") or {}).get("sources_meta") or {}).get("scholar") or {}
+    if old.get("mode") != "search":
+        return
+    kept = []
+    for paper in result.get("publications") or []:
+        sources = [s for s in paper.get("sources") or [paper.get("source")] if s]
+        if "scholar" in sources:
+            rest = [s for s in sources if s != "scholar"]
+            if not rest:
+                continue
+            paper["sources"] = rest
+            if paper.get("source") == "scholar":
+                paper["source"] = rest[0]
+        kept.append(paper)
+    result["publications"] = kept
 
 
 def merge_publications(result: dict, incoming: list[dict]):
@@ -274,12 +293,30 @@ async def collect(old: dict, sections: set[str], sources: set[str], llm, log) ->
 
     # Kurum sayfası ayrı bir seçimdir; diğer bölümlerde site keşfi yapılmaz.
     if "institution" in sections:
-        url = p.source_url or (old.get("input") or {}).get("url") or p.listing_url
+        own_page = await person_page.find(p, wait=75)
+        if own_page:
+            p.source_url = own_page
+        elif person_page.person_id(p) and p.source_url and not await person_page.verified(p.source_url, p):
+            p.source_url = ""  # saved earlier because of the name only
+        url = "" if person_page.person_id(p) else p.source_url or (old.get("input") or {}).get("url") or p.listing_url
         if _homepage(url):
             # Kayıtlı adres yalnız üniversitenin ana sayfası (profil adla + kurum sitesiyle açılmış, kişinin sayfası hiç
             # bulunmamış): ana sayfadan baştan site taraması yerine kişi, bölümünün kadro listesinde aranır (aşağıda).
             url = ""
-        if url and url.startswith(("https://", "http://")) and "akademik.yok.gov.tr" not in url:
+        if own_page:
+            p.links["institution"] = own_page
+            try:
+                fresh = await asyncio.wait_for(person_page.read(own_page, p.name, log), 60)
+                for key, fact in fresh.facts.items():
+                    if fact.value and key not in p.facts:
+                        p.facts[key] = fact  # fields from YÖK stay; only missing ones are filled
+                for key, link in fresh.links.items():
+                    p.links.setdefault(key, link)
+                p.observations.extend(fresh.observations)
+                await log("institution", "done", "Kurum sayfası YÖK kimliği, e-posta ya da ORCID ile bulundu.")
+            except Exception as exc:  # noqa: BLE001
+                await warn(f"Kurum sayfası okunamadı ({type(exc).__name__}).")
+        elif url and url.startswith(("https://", "http://")) and "akademik.yok.gov.tr" not in url:
             try:
                 fresh, report = await asyncio.wait_for(locate(url, p.name, log, llm), 90)
                 if fresh.found:
@@ -344,7 +381,7 @@ async def collect(old: dict, sections: set[str], sources: set[str], llm, log) ->
         except Exception:  # noqa: BLE001
             info = {}
         base = {**((old.get("profile") or {}).get("site") or {}), **(site_card or {})}
-        base["url"] = base.get("url") or p.source_url
+        base["url"] = own_page or base.get("url") or p.source_url
         for key, value in info.items():
             if value:
                 base[key] = value  # sayfanın kendisi en güncel kaynaktır: eski (yanlış seçilmiş) fotoğrafın üzerine yazar
@@ -412,6 +449,8 @@ async def collect(old: dict, sections: set[str], sources: set[str], llm, log) ->
                 records.extend(rows)
             if meta:
                 source_meta[source] = meta
+            if p.notes.get(source):
+                await warn(p.notes[source])
     if "theses" not in sections or "tez_merkezi" not in p.yok:
         if old_tez is not None:
             p.yok["tez_merkezi"] = old_tez
@@ -453,6 +492,8 @@ async def collect(old: dict, sections: set[str], sources: set[str], llm, log) ->
         if not result["profile"].get("orcid") and fresh.get("orcid"):
             result["profile"]["orcid"] = fresh["orcid"]
             result["profile"].setdefault("links", {})["orcid"] = fresh["orcid"]
+    if "scholar" in selected and p.links.get("scholar"):
+        result["profile"].setdefault("links", {})["scholar"] = p.links["scholar"]  # the next refresh opens it directly
     if "publications" in sections and records:
         await log("dedup", "running", "Yeni kayıtlar mevcut yayınlarla birleştiriliyor…")
         incoming, _ = await resolve(records, p.name, llm, log)
@@ -462,6 +503,8 @@ async def collect(old: dict, sections: set[str], sources: set[str], llm, log) ->
                 if isinstance(record.get("citations"), int) and (
                     doi_key(paper.get("doi")) and doi_key(paper.get("doi")) == doi_key(record.get("doi")) or
                     title_key(record.get("title", "")) in titles and record.get("year") == paper.get("year"))}
+        if (source_meta.get("scholar") or {}).get("id"):
+            drop_name_matched_scholar(result)
         merge_publications(result, incoming)
         # Daha önce kaydedilmiş adaş kayıtları da ayıklanır (eski taramalarda ada göre girmiş olanlar).
         from .dedup import drop_foreign_theses, drop_homonyms

@@ -184,6 +184,8 @@ def list_all() -> list[dict]:
 
 
 def save_result(job_id: str, result: dict, share: bool = True):
+    from .dedup import clean_theses
+    clean_theses(result)
     RUNS_DIR.mkdir(exist_ok=True)
     (RUNS_DIR / f"{_safe(job_id)}.json").write_text(json.dumps(result, ensure_ascii=False, indent=1, default=str))
     if share:  # git'ten alınan kayıt geri gönderilmez
@@ -280,7 +282,14 @@ def load_result(job_id: str) -> dict | None:
     if demo:
         return demo
     p = RUNS_DIR / f"{_safe(job_id)}.json"
-    return json.loads(p.read_text()) if p.exists() else None
+    if not p.exists():
+        return None
+    from .dedup import clean_theses
+    result = json.loads(p.read_text())
+    scholar = ((result.get("recon") or {}).get("sources_meta") or {}).get("scholar") or {}
+    if scholar.get("mode") == "search":
+        scholar["citations"] = None  # the sum of a few name-search hits, not the person's Scholar citations
+    return clean_theses(result)  # older records: theses of namesakes are dropped on reading
 
 
 def delete_result(job_id: str):
