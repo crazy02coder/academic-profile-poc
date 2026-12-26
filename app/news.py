@@ -537,7 +537,7 @@ async def _collect(key: str, refresh: bool, build) -> dict:
     path = _path(key)
     await asyncio.to_thread(shared_cache.local, path)
     old = _saved(path)
-    if old and not refresh and time.time() - old["checked_at"] < (RETRY if old.get("errors") else TTL):
+    if old and not refresh and key not in _RUNNING and time.time() - old["checked_at"] < (RETRY if old.get("errors") else TTL):
         return old
     if key not in _RUNNING:
         async def run() -> dict:

@@ -811,6 +811,7 @@ const REFRESH_SECTIONS = [
   ["projects", "Projeler ve diğer", "TÜBİTAK, projeler ve faaliyetler", "grid"],
   ["industry", "İş birlikleri", "Akademisyenler ve firmalar", "users"],
   ["patents", "Patentler", "YÖK ve varsa EPO kayıtları", "briefcase"],
+  ["news", "Haberler", "Üniversite sitesi, Türkiye ve dünya basını", "news"],
 ];
 const refreshNotices = new Set();
 function sourcePicker(id, available, selected, action = false) {
@@ -2784,6 +2785,7 @@ function extractProfileModal(p) {
   try { prefs = JSON.parse(localStorage.getItem("extractPrefs") || "{}") || {}; } catch { prefs = {}; }
   const chosen = new Set(prefs.sections || REFRESH_SECTIONS.map(([id]) => id));
   chosen.add("profile");
+  if (REFRESH_SECTIONS.every(([id]) => id === "news" || chosen.has(id)) && !prefs.news) chosen.add("news");  // "everything" saved before news existed
   openModal(`<form id="extractForm"><div class="modal-heading"><span class="modal-emblem">${icon("user")}</span><div><h2 id="extractTitle">Neyi çıkarmak istiyorsunuz?</h2><p class="muted">${esc(p.name)}${p.university ? ` · ${esc(p.university)}` : ""} · Yalnız seçtiğin bilgiler toplanır.</p></div></div><div class="pick-all"><button class="link" type="button" data-pick-all>Tümünü seç</button></div><div class="refresh-grid">${REFRESH_SECTIONS.map(([id, title, desc, ic]) => `<label class="refresh-choice"><input type="checkbox" name="section" value="${id}" ${chosen.has(id) ? "checked" : ""} ${id === "profile" ? "disabled" : ""}><span class="choice-icon">${icon(ic)}</span><span><b>${title}</b><small>${id === "profile" ? "Kimlik bilgisi her zaman alınır" : desc}</small></span></label>`).join("")}</div><fieldset class="refresh-sources" id="extractWos"><legend>Ek yayın kaynakları</legend><label><input type="checkbox" name="scopus" ${prefs.scopus ? "checked" : ""}> Scopus başlıklarını al (üniversite ağı)</label><p class="muted" style="margin:0 0 8px">Yayınlar Web of Science'ta da taransın mı? Daha uzun sürer, bazen doğrulama ister.</p><div class="source-options"><label><input type="radio" name="wos" value="1" ${prefs.wos !== false ? "checked" : ""}><span>Evet, WoS da taransın</span></label><label><input type="radio" name="wos" value="0" ${prefs.wos === false ? "checked" : ""}><span>Hayır, WoS olmasın</span></label></div></fieldset><div class="modal-footer"><button class="btn" type="button" data-close>Vazgeç</button><button class="btn primary" id="extractSubmit" type="submit">${icon("user")}Profili çıkar</button></div></form>`);
   $(".modal-box").setAttribute("aria-labelledby", "extractTitle");
   const form = $("#extractForm"), boxes = $$("[name=section]:not([disabled])", form), picker = $("[data-pick-all]", form);
@@ -2796,12 +2798,12 @@ function extractProfileModal(p) {
   form.onchange = update;
   form.onsubmit = (e) => {
     e.preventDefault();
-    const sections = picked(), all = sections.length === REFRESH_SECTIONS.length;
+    const sections = picked(), all = REFRESH_SECTIONS.every(([id]) => id === "news" || sections.includes(id));
     const wos = sections.includes("publications") && $("[name=wos]:checked", form)?.value === "1";
     const scopus = sections.includes("publications") && $("[name=scopus]", form).checked;
-    localStorage.setItem("extractPrefs", JSON.stringify({ sections, wos, scopus }));
+    localStorage.setItem("extractPrefs", JSON.stringify({ sections, wos, scopus, news: true }));
     closeModal();
-    startJob(p.university, p.name, () => post("/api/jobs", { name: p.name, yok_url: p.url, university: p.university, department: p.department || p.faculty || "", email: p.email || "", sections: all ? null : sections, wos, scopus }),
+    startJob(p.university, p.name, () => post("/api/jobs", { name: p.name, yok_url: p.url, university: p.university, department: p.department || p.faculty || "", email: p.email || "", sections, wos, scopus }),
       "hazırlanıyor", all ? null : sections, wos);
   };
   update();
@@ -7329,7 +7331,8 @@ const UNI_REFRESH = [["facts", "Künye ve sayılar", "Rektör, şehir, kuruluş;
   ["staff", "Kadro ve öğrenci dağılımı", "YÖK Akademik'ten unvan ve temel alan; YÖK İstatistik'ten öğrenci", "users"],
   ["patents", "Patentler", "Üniversitenin başvuru sahibi olduğu patentler (EPO)", "file"],
   ["quality", "Sıralama, kriter ve göstergeler", "URAP sırası, atama kriterleri belgesi, YÖKAK göstergeleri", "layers"],
-  ["atlas", "Aday danışmanı", "YÖK Atlas programları, taban puan ve kontenjanlar", "grid"]];
+  ["atlas", "Aday danışmanı", "YÖK Atlas programları, taban puan ve kontenjanlar", "grid"],
+  ["news", "Haberler", "Üniversitenin sitesi, Türkiye ve dünya basını", "news"]];
 function refreshUniversityModal(d) {
   openModal(`<form id="uniRefreshForm"><div class="modal-heading"><span class="modal-emblem">${icon("refresh")}</span><div><h2>Neyi yenileyelim?</h2><p class="muted">${esc(d.data.name)} · Yalnız seçtiğin bilgiler yeniden alınır.</p></div></div>
     <div class="pick-all"><button class="link" type="button" data-pick-all="what">Tümünü seç</button></div>
@@ -7350,6 +7353,11 @@ function refreshUniversityModal(d) {
     if (!what.size) return;
     if (what.has("atlas")) { d.atlas = null; api(`/api/universities/${encodeURIComponent(d.id)}/atlas?refresh=1`, { quiet: true }).then((a) => { d.atlas = a; if (S.uni === d && d.audience === "candidate") renderCandidateView(); }).catch(() => {}); }
     if (what.has("patents")) { d.patents = null; if (d.audience === "overview") renderUniPatents(true); else api(`/api/universities/${encodeURIComponent(d.id)}/patents?refresh=1`, { quiet: true }).catch(() => {}); }
+    if (what.has("news")) {
+      const box = $("#uniNews > .card"), url = `/api/universities/${encodeURIComponent(d.id)}/news`;
+      if ($("#uniNews")?.dataset.loaded) loadNews(box, url, "Üniversitenin sitesi", true).catch((err) => toast(esc(err.message)));
+      else api(`${url}?refresh=1`, { quiet: true }).catch(() => {});
+    }
     if (what.has("quality")) {
       if (d.audience !== "overview") setUniversityAudience("overview");
       [renderUniUrap, renderUniCriteria, renderUniQuality].forEach((run) => run(true).catch(() => {}));  // a failure is written on its card

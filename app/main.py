@@ -250,6 +250,24 @@ async def _site_later(task: asyncio.Task, job_id: str) -> None:
 _PHOTO_TASKS: dict[str, asyncio.Task] = {}
 
 
+_NEWS_TASKS: set[asyncio.Task] = set()
+
+
+def _spawn_news(jid: str, result: dict) -> None:
+    """News chosen in the "what to collect / refresh" dialog: collected behind the profile, which does not wait for them.
+    The Haberler tab opened meanwhile joins this same collection."""
+    from . import news
+
+    async def run():
+        try:
+            await news.for_person(jid, result["profile"], True, result.get("publications") or [])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Haberler toplanamadı: %s", type(exc).__name__)
+    task = asyncio.create_task(run())
+    _NEWS_TASKS.add(task)
+    task.add_done_callback(_NEWS_TASKS.discard)
+
+
 def _spawn_site_photo(job_id: str) -> None:
     """YÖK fotoğraf vermediyse kişinin bölüm sitesindeki kartından fotoğraf aranır; profil bunu beklemez."""
     if job_id in _PHOTO_TASKS and not _PHOTO_TASKS[job_id].done():
@@ -555,6 +573,8 @@ async def pipeline(job: dict, data: JobIn):
             site_task = None
         if not light:
             _spawn_site_photo(result["job_id"])
+        if "news" in (data.sections or []):
+            _spawn_news(result["job_id"], result)
         # Yalnız kullanıcının başlattığı tam toplama sırasında WoS işi oluştur.
         # Kayıtlı profilin açılması artık salt durum okumasıdır.
         if job.get("wos", True):
@@ -827,7 +847,7 @@ async def create_job(data: JobIn):
         sections = set(data.sections) | {"profile"}  # kimlik (ad, unvan, kurum) her zaman YÖK'ten alınır
         if sections - profile_refresh.SECTIONS:
             raise HTTPException(422, "Geçerli veri bölümleri seçin.")
-        if sections == profile_refresh.SECTIONS or not data.yok_url:
+        if sections >= profile_refresh.SECTIONS - {"news"} or not data.yok_url:
             sections = None  # hepsi seçili ya da YÖK bağlantısı yok: normal tam toplama
     if saved := await asyncio.to_thread(_saved_profile, data):
         return _ready(data, saved)  # kayıtlı kişi: ağa çıkmadan kayıt açılır; tazelemek için profildeki Yenile
@@ -891,6 +911,8 @@ async def _partial_pipeline(job: dict, data: JobIn, sections: set[str]):
         job["result"] = result
         history_store.save_result(result["job_id"], result, share=not result.get("partial"))
         KB_CACHE.pop(result["job_id"], None)
+        if "news" in sections:
+            _spawn_news(result["job_id"], result)
         if job.get("wos") and "publications" in sections:
             await start_wos(result["job_id"], retry=bool(same))
         await log("verify", "done", "Seçilen bilgiler toplandı.")
@@ -1048,6 +1070,8 @@ async def _selective_pipeline(job: dict, options: dict):
         p = result["profile"]
         library.update_person(jid, {"name": p.get("name"), "title": p.get("title"), "institution": p.get("institution"),
             "department": p.get("department"), "photo": (p.get("yok") or {}).get("photo"), "papers": result["unique_count"]})
+        if "news" in options["sections"]:
+            _spawn_news(jid, result)
         if job.get("wos", True) and "publications" in options["sections"] and "wos" in options["sources"]:
             await start_wos(jid, retry=True)
         await log("verify", "done", "Seçilen bilgiler güncellendi.")

@@ -13,7 +13,7 @@ from .dedup import resolve
 from .sources import crossref_works, openalex_by_doi, openalex_works, orcid_works, scholar_works, yok_works
 from .text import doi_key, fold, title_key
 
-SECTIONS = {"profile", "institution", "publications", "career", "courses", "theses", "projects", "industry", "patents"}
+SECTIONS = {"profile", "institution", "publications", "career", "courses", "theses", "projects", "industry", "patents", "news"}
 SOURCES = {"yok", "openalex", "crossref", "orcid", "scholar", "trdizin", "openaire", "tez", "wos", "scopus"}
 SOURCE_NAMES = {"yok": "YÖK", "openalex": "OpenAlex", "crossref": "Crossref", "orcid": "ORCID", "scholar": "Google Scholar",
                 "trdizin": "TR Dizin", "openaire": "OpenAIRE", "tez": "Tez Merkezi", "wos": "Web of Science", "scopus": "Scopus"}
@@ -372,7 +372,7 @@ async def collect(old: dict, sections: set[str], sources: set[str], llm, log) ->
         if site_card.get("bio") and not p.get("bio", ""):
             p.set("bio", site_card["bio"], "institution", site_card["url"], override=True)
 
-    yok_sections = sections - {"institution", "publications"}
+    yok_sections = sections - {"institution", "publications", "news"}  # news are collected apart (main._spawn_news)
     needs_yok = bool(yok_sections) and bool(yok_sections - {"patents"}) or ("publications" in sections and "yok" in sources)
     if "patents" in sections and p.links.get("yok"):
         needs_yok = True

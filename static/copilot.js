@@ -183,10 +183,10 @@
     let prefs = {};
     try { prefs = JSON.parse(localStorage.getItem("extractPrefs") || "{}") || {}; } catch { /* the defaults */ }
     const every = REFRESH_SECTIONS.map(([id]) => id), sections = prefs.sections ? uniq(["profile", ...prefs.sections]) : every;
-    const some = sections.length < every.length ? sections : null, papers = sections.includes("publications"), wos = papers && prefs.wos !== false;
+    const some = every.every((id) => id === "news" || sections.includes(id)) ? null : sections, papers = sections.includes("publications"), wos = papers && prefs.wos !== false;
     const known = new Set(Object.keys(S.jobs));
     await startJob(p.university || "", p.name, () => post("/api/jobs", { name: p.name, yok_url: p.url, university: p.university || "", department: p.department || p.faculty || "",
-      email: p.email || "", sections: some, wos, scopus: papers && Boolean(prefs.scopus) }), "hazırlanıyor", some, wos);
+      email: p.email || "", sections: !some && !prefs.news ? every : sections, wos, scopus: papers && Boolean(prefs.scopus) }), "hazırlanıyor", some, wos);
     const id = Object.keys(S.jobs).find((x) => !known.has(x));
     if (!id) { ended(who(p)); tell("Profil çıkarma başlatılamadı. Biraz sonra yeniden deneyelim."); return; }
     panel.classList.add("cp-away");
