@@ -328,29 +328,51 @@ function openCvMatch(x) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (!cv) { toast("Önce CV'ni seç."); return; }
-    const btn = $("[type=submit]", form), label = btn.innerHTML;
-    btn.disabled = true; btn.textContent = "Karşılaştırılıyor…";
-    out.innerHTML = `<p class="loading-line"><span class="spinner"></span>CV okunuyor ve ilandaki şartlarla karşılaştırılıyor. Bir iki dakika sürebilir.</p>`;
+    const btn = $("[type=submit]", form);
+    btn.disabled = true; form.hidden = true;
+    const sheet = (label, rows) => `<div class="cm-sheet"><b>${label}</b>${rows.map((w) => `<i style="width:${w}%"></i>`).join("")}</div>`;
+    out.innerHTML = `<div class="cm-wait" role="status"><div class="cm-desk" aria-hidden="true">${sheet("İlan", [88, 64, 78, 52, 70])}<span class="cm-link"><u></u><u></u><u></u></span>${sheet("CV", [58, 84, 66, 80, 46])}</div>
+      <b>CV'n ilanla karşılaştırılıyor</b><p>İlandaki her şart CV'nde tek tek aranıyor. Bir iki dakika sürebilir, bu pencere açık kalsın.</p></div>`;
     try {
       const data = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(",")[1] || ""); r.onerror = () => reject(new Error("Dosya okunamadı; yeniden seç.")); r.readAsDataURL(cv); });
       const r = await api("/api/cv-match", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: cv.name.slice(-200), data, person: $("[data-cv-person]", form).value.trim(), job: x.description.slice(0, 14000), title: title.slice(0, 200) }) });
       if (!out.isConnected) return;
-      form.hidden = true; drawCv(out, r);
-    } catch (err) { if (out.isConnected) { out.innerHTML = `<div class="notice warn">${icon("info")}<div>${esc(err.message)}</div></div>`; hydrateIcons(out); } }
-    btn.disabled = false; btn.innerHTML = label; hydrateIcons(btn);
+      drawCv(out, r, () => { out.innerHTML = ""; form.hidden = false; });
+    } catch (err) { if (out.isConnected) { form.hidden = false; out.innerHTML = `<div class="notice warn">${icon("info")}<div>${esc(err.message)}</div></div>`; hydrateIcons(out); } }
+    btn.disabled = false;
   };
 }
 
-function drawCv(out, r) {
+function drawCv(out, r, again) {
   const must = r.rows.filter((x) => x.must), plus = r.rows.filter((x) => !x.must), has = (rows) => rows.filter((x) => x.state === "var").length;
-  const item = (x) => { const [label, ic, tone] = CV_STATE[x.state]; return `<li class="tz-item ${tone}"><span class="tz-state">${icon(ic)}${label}</span><div><b>${esc(x.need)}</b>${x.why ? `<p>${esc(x.why)}</p>` : ""}${x.cv ? `<small>CV'nde geçen yer</small><blockquote>${esc(x.cv)}</blockquote>` : ""}${x.advice ? `<p class="tz-fix"><strong>${x.advice_kind === "yaz" ? "Doğruysa CV'ne açık yaz:" : "Bunu öğren ya da tamamla:"}</strong> ${esc(x.advice)}</p>` : ""}<details class="cv-src"><summary>İlandaki ifade</summary><p>${esc(x.posting)}</p></details></div></li>`; };
-  const group = (title, rows) => rows.length ? `<h3>${title}</h3><ul class="tz-list">${rows.map(item).join("")}</ul>` : "";
-  const lead = must.length ? must : plus;
-  out.innerHTML = `<section class="card tz-panel tz-sum cv-out"><header><div><h2>${fmtNum(lead.length)} ${must.length ? "şarttan" : "tercihten"} ${fmtNum(has(lead))} tanesi CV'nde var</h2><p>${r.title ? `${esc(r.title)}. ` : ""}${must.length && plus.length ? `Tercih sebebi sayılan ${fmtNum(plus.length)} maddeden ${fmtNum(has(plus))} tanesi de var. ` : ""}${r.count.belirsiz ? `${fmtNum(r.count.belirsiz)} madde belirsiz; onlara kendin bak.` : ""}</p></div>
-      <div class="st-bar"><button class="btn sm primary" type="button" data-cv-word>${icon("download")}Sonucu indir</button></div></header>
-    ${group("Aranan şartlar", must)}${group("Tercih sebebi olanlar", plus)}
-    <p class="faint">Karşılaştırmayı ${esc(r.provider)} yaptı ve yanılabilir. CV'nde gösterilemeyen hiçbir şart "var" sayılmaz. Yapmadığın bir şeyi CV'ne yazma.</p></section>`;
+  const lead = must.length ? must : plus, n = lead.length, met = has(lead), word = must.length ? "şart" : "tercih", related = r.related || [];
+  const head = n === 1 ? { var: `Aranan tek ${word} CV'nde var`, belirsiz: `Aranan tek ${word} için durum belirsiz`, yok: `Aranan tek ${word} CV'nde görünmüyor` }[lead[0].state]
+    : met === n ? `Aranan ${fmtNum(n)} ${word}ın hepsi CV'nde var`.replace("tercihın", "tercihin") : `${fmtNum(n)} ${must.length ? "şarttan" : "tercihten"} ${fmtNum(met)} tanesi CV'nde var`;
+  // One arc for each requirement, coloured by its state; the counts beside it say the same in words.
+  const step = 100 / n, gap = n > 1 ? Math.min(2.2, step * .3) : 0;
+  const ring = `<div class="cm-ring" aria-hidden="true"><svg viewBox="0 0 120 120">${lead.map((x, i) => `<circle class="${CV_STATE[x.state][2]}" cx="60" cy="60" r="51" pathLength="100" stroke-dasharray="${step - gap} ${100 - step + gap}" stroke-dashoffset="${-i * step}"/>`).join("")}</svg><b>${fmtNum(met)}<small>/${fmtNum(n)}</small></b></div>`;
+  const chips = ["var", "belirsiz", "yok"].map((s) => [s, lead.filter((x) => x.state === s).length]).filter(([, c]) => c).map(([s, c]) => `<li class="${CV_STATE[s][2]}">${icon(CV_STATE[s][1])}${fmtNum(c)} ${CV_STATE[s][0].toLocaleLowerCase("tr")}</li>`).join("");
+  const pair = (x) => `<div class="cm-pair"><div><small>İlanda</small><q>${esc(x.posting)}</q></div><div class="${x.cv ? "" : "none"}"><small>CV'nde</small>${x.cv ? `<q>${esc(x.cv)}</q>` : `<span>Bunu gösteren bir yer bulunamadı</span>`}</div></div>`;
+  const item = (x) => { const [label, ic, tone] = CV_STATE[x.state]; return `<li class="cm-item ${tone}"><header><i class="cm-mark" aria-hidden="true">${icon(ic)}</i><h4>${esc(x.need)}</h4><span>${label}</span></header>
+      ${x.why ? `<p>${esc(x.why)}</p>` : ""}${pair(x)}${x.advice ? `<div class="cm-tip">${icon("info")}<p><strong>${x.advice_kind === "yaz" ? "Doğruysa CV'ne açık yaz" : "Ne yapabilirsin?"}</strong>${esc(x.advice)}</p></div>` : ""}</li>`; };
+  const near = (x) => `<li class="cm-item near"><header><i class="cm-mark" aria-hidden="true">${icon("briefcase")}</i><h4>${esc(x.what)}</h4></header>${x.why ? `<p>${esc(x.why)}</p>` : ""}${pair(x)}</li>`;
+  const group = (title, note, rows, draw) => rows.length ? `<section class="cm-group"><h3>${title}</h3>${note ? `<p>${note}</p>` : ""}<ul>${rows.map(draw).join("")}</ul></section>` : "";
+  out.innerHTML = `<div class="cm-out"><section class="cm-sum">${ring}<div><h3 tabindex="-1">${head}</h3>
+        ${must.length && plus.length ? `<p>Tercih sebebi sayılan ${fmtNum(plus.length)} maddeden ${fmtNum(has(plus))} tanesi de var.</p>` : ""}${r.rows.length < 3 ? `<p>İlan kısa yazılmış, adaydan ${r.rows.length === 1 ? "yalnız bir şey" : "yalnız iki şey"} istiyor.</p>` : ""}<ul class="cm-chips">${chips}</ul></div></section>
+    ${group("Aranan şartlar", "", must, item)}${group("Tercih sebebi olanlar", "", plus, item)}${group("CV'nde bu işe yakın olanlar", "İlanda şart değil, ama başvururken öne çıkarabilirsin.", related, near)}
+    <footer class="cm-foot"><p>Karşılaştırmayı ${esc(r.provider)} yaptı ve yanılabilir. Yapmadığın bir şeyi CV'ne yazma.</p><div><button class="btn sm" type="button" data-cv-again>${icon("refresh")}Başka CV dene</button><button class="btn sm primary" type="button" data-cv-word>${icon("download")}Sonucu indir</button></div></footer></div>`;
   hydrateIcons(out);
-  $("[data-cv-word]", out).onclick = () => saveDocx("CV karşılaştırma", [{ h: 1, text: "CV karşılaştırma" }, ...(r.title ? [{ text: r.title }] : []),
-    ...[["Aranan şartlar", must], ["Tercih sebebi olanlar", plus]].flatMap(([t, rows]) => rows.length ? [{ h: 2, text: t }, ...rows.map((x) => ({ text: `[${CV_STATE[x.state][0]}] ${x.need}. ${x.why}${x.cv ? ` CV: “${x.cv}”` : ""}${x.advice ? ` Öneri: ${x.advice}` : ""}` }))] : [])]);
+  $("#modalBody").scrollTop = 0; $(".modal-box").scrollTop = 0; $(".cm-sum h3", out).focus({ preventScroll: true });
+  if (!calmMotion()) {
+    const rise = (el, delay) => el.animate([{ opacity: 0, transform: "translateY(18px)" }, { opacity: 1, transform: "none" }], { duration: 420, delay, easing: SLIDE, fill: "backwards" });
+    const each = Math.min(140, 900 / n);
+    rise($(".cm-sum", out), 0);
+    $$(".cm-ring circle", out).forEach((el, i) => el.animate([{ strokeDasharray: "0 100", opacity: 0 }, { opacity: 1, offset: .15 }, { strokeDasharray: `${step - gap} ${100 - step + gap}`, opacity: 1 }], { duration: n === 1 ? 900 : 420, delay: 200 + i * each, easing: SLIDE, fill: "backwards" }));
+    $$(".cm-group > h3, .cm-item", out).forEach((el, i) => { const delay = 260 + Math.min(i, 8) * 80; rise(el, delay);
+      $(".cm-mark", el)?.animate([{ transform: "scale(0)" }, { transform: "scale(1.18)", offset: .7 }, { transform: "scale(1)" }], { duration: 380, delay: delay + 160, easing: "ease-out", fill: "backwards" }); });
+  }
+  $("[data-cv-again]", out).onclick = again;
+  $("[data-cv-word]", out).onclick = () => saveDocx("CV karşılaştırma", [{ h: 1, text: "CV karşılaştırma" }, ...(r.title ? [{ text: r.title }] : []), { text: `${head}.` },
+    ...[["Aranan şartlar", must], ["Tercih sebebi olanlar", plus]].flatMap(([t, rows]) => rows.length ? [{ h: 2, text: t }, ...rows.map((x) => ({ text: `[${CV_STATE[x.state][0]}] ${x.need}. ${x.why}${x.cv ? ` CV: “${x.cv}”` : ""}${x.advice ? ` Öneri: ${x.advice}` : ""}` }))] : []),
+    ...(related.length ? [{ h: 2, text: "CV'nde bu işe yakın olanlar" }, ...related.map((x) => ({ text: `${x.what}. ${x.why} CV: “${x.cv}”` }))] : [])]);
 }
