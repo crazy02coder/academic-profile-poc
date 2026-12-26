@@ -40,27 +40,47 @@
 .tg-bar i {display:block;height:100%;border-radius:inherit;background:var(--ok)}
 .tg-up {color:var(--ok);font-size:16px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
 
-/* Kinds in the left menu, with a line that says what each is for */
-.sn.solo {grid-template-columns:minmax(0,1fr)!important}
-.sn.solo>.sn-side {display:none}
-.sn-kinds {gap:6px}
-.sn-kinds a {align-items:flex-start;gap:13px;padding:14px 13px}
-.sn-kinds span {display:grid;gap:3px}
-.sn-kinds b {font:600 16px/1.25 var(--font-ui);letter-spacing:-.01em}
-.sn-kinds small {margin:0;padding:0;font-size:12.5px;line-height:1.35}
-.sn-kinds [aria-current=page] small {color:#ffffffe0}
-.sn-kinds svg {width:21px;height:21px}
+/* Research page: the five tools in one menu, the chosen one beside it */
+#view .sn.rs {grid-template-columns:262px minmax(0,1fr);gap:22px}
+.sn-tools {gap:4px;padding:10px}
+.sn-tools a[data-tool] {gap:13px;padding:11px 12px}
+.sn-tools a[data-tool]>i[data-icon] {display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;background:var(--primary-soft);color:var(--primary)}
+.sn-tools svg {width:21px;height:21px}
+.sn-tools a>span {display:grid;gap:2px}
+.sn-tools b {font:600 15.5px/1.25 var(--font-ui);letter-spacing:-.01em}
+.sn-tools small {margin:0;padding:0;font-size:12.5px;line-height:1.35}
+.sn-tools [aria-current=page] small {color:#ffffffe0}
+.sn-tools a[aria-current=page]>i[data-icon] {background:#ffffff26;color:#fff}
+.sn-tools a.sub {position:relative;width:auto;min-height:40px;margin-left:31px;padding:8px 12px 8px 22px;border-left:2px solid var(--line-2);border-radius:0 10px 10px 0}
+.sn-tools a.sub[aria-current=true] {border-left-color:var(--brand);background:var(--primary-soft);color:var(--primary);font-weight:600}
+
+/* Row of pills: topic categories, sections of a literature review */
+.pill-nav {display:flex;flex-wrap:wrap;gap:8px}
+.pill-nav button {
+  display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:8px 16px;border:1px solid var(--line-2);border-radius:999px;background:var(--surface);color:var(--text-2);
+  font:500 14px/1.2 var(--font-ui);cursor:pointer;transition:background-color .15s,border-color .15s,color .15s
+}
+.pill-nav svg {display:block;width:17px;height:17px}
+.pill-nav small {color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.pill-nav [aria-pressed=true] {border-color:var(--brand);background:var(--brand);color:#fff;font-weight:600}
+.pill-nav [aria-pressed=true] small {color:#fff}
+.pill-nav button:focus-visible {outline:3px solid var(--glow);outline-offset:2px}
+.tg>.pill-nav {padding:22px 24px 0}
+.st-page>#litOut>.pill-nav {margin-bottom:16px}
+#shelves {container-type:inline-size}
 
 /* Question sheet */
 .fd-desk {margin:0 0 26px;border:1px solid var(--line);border-radius:22px;background:var(--surface);box-shadow:var(--shadow);transition:border-color .18s,box-shadow .18s}
 .fd-desk:focus-within {border-color:var(--iris);box-shadow:0 0 0 4px var(--glow),var(--shadow)}
 .fd-ask {display:grid;gap:8px;padding:28px 32px 20px;border-radius:21px 21px 0 0;background:linear-gradient(180deg,var(--wash),var(--surface));cursor:text}
 .fd-ask>span {color:var(--primary);font:600 15px/1.3 var(--font-ui)}
-#view .fd-ask textarea {
-  width:100%;min-height:104px;padding:0;border:0;outline:0;resize:vertical;background:none;box-shadow:none;color:var(--text);
+#view .fd-ask :is(textarea,input) {
+  width:100%;padding:0;border:0;outline:0;resize:vertical;background:none;box-shadow:none;color:var(--text);
   font:500 clamp(21px,2.1vw,28px)/1.35 var(--font-display);letter-spacing:-.015em
 }
-.fd-ask textarea::placeholder {color:var(--faint);opacity:.85}
+#view .fd-ask textarea {min-height:104px}
+#view .fd-ask input {height:48px}
+.fd-ask :is(textarea,input)::placeholder {color:var(--faint);opacity:.85}
 .fd-bar {display:flex;align-items:flex-end;flex-wrap:wrap;gap:14px;padding:18px 32px 22px;border-top:1px solid var(--line)}
 .fd-field {display:grid;gap:7px;min-width:0;flex:1 1 210px}
 .fd-field>span {color:var(--text-2);font-size:13px;font-weight:600}
@@ -69,6 +89,11 @@
 .fd-extra {display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;padding:0 32px 20px;color:var(--muted);font-size:13px;line-height:1.5}
 .fd-extra p {flex:1 1 320px;margin:0}
 .fd-extra:has(>.chips:empty) {display:none}
+/* The source list opens over the results below the form. */
+#searchForm.fd-desk {position:relative;z-index:4}
+#view .fd-bar>.source-picker {margin:0}
+#view .fd-bar .source-picker>summary {min-height:48px;padding-inline:18px;border-radius:12px;font-size:14px}
+#view .fd-bar .source-menu {right:auto;left:0}
 
 /* Before the first search: example cards and the order of work */
 .fd-start h2 {margin:0 0 14px;font:600 21px/1.3 var(--font-display);letter-spacing:-.015em}
@@ -133,6 +158,7 @@
 
 /* Literature review and thesis check (study.js) */
 .st-page {margin-top:18px;container-type:inline-size}
+.sn-main>.st-page {margin-top:0}
 #view .st-page .sn {margin-top:0}
 .st-old {margin-top:34px}
 .st-old h2 {margin:0 0 12px;font:600 21px/1.3 var(--font-display)}
@@ -154,18 +180,18 @@
 .st-paper header p {margin:0;color:var(--muted);font-size:14px}
 .st-paper header .st-bar {margin-top:8px}
 .st-paper h3 {margin:30px 0 8px;font:600 22px/1.3 var(--font-display);letter-spacing:-.01em}
-.st-paper>p {max-width:74ch;margin:0 0 16px;font:500 18px/1.72 var(--font-display)}
+.st-paper>p {margin:0 0 16px;font:500 18px/1.72 var(--font-display)}
 .st-cite {color:var(--muted);font:500 14.5px/1.5 var(--font-ui)}
 .st-cite button {display:inline;padding:0;border:0;background:none;color:var(--link);font:inherit;text-align:left;cursor:pointer}
 .st-cite button:hover,.st-refs button:hover {text-decoration:underline;text-underline-offset:3px}
 :is(.st-cite,.st-refs) button:focus-visible {outline:3px solid var(--glow);outline-offset:2px;border-radius:4px}
-.st-paper footer {display:flex;gap:11px;max-width:80ch;margin-top:30px;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:13.5px;line-height:1.55}
+.st-paper footer {display:flex;gap:11px;margin-top:30px;padding-top:18px;border-top:1px solid var(--line);color:var(--muted);font-size:13.5px;line-height:1.55}
 .st-paper footer svg {display:block;width:18px;height:18px;margin-top:2px}
 .st-paper footer p {margin:0}
 .st-asks {display:grid;gap:0;margin:0;padding:0;list-style:none}
 .st-asks li {display:flex;align-items:center;justify-content:space-between;gap:18px;padding:13px 0;border-top:1px solid var(--line);font-size:15.5px;line-height:1.5}
 .st-asks .btn {flex:none}
-.st-refs {display:grid;gap:14px;max-width:88ch;margin:0;padding:0;list-style:none}
+.st-refs {display:grid;gap:14px;margin:0;padding:0;list-style:none}
 .st-refs button {width:100%;padding:0 0 0 32px;border:0;background:none;color:var(--text);font:400 15px/1.6 var(--font-ui);text-align:left;text-indent:-32px;overflow-wrap:anywhere;cursor:pointer}
 .st-words {margin:0 0 12px;font-size:13px}
 #view .tg-row.st-thesis {grid-template-columns:34px minmax(0,1fr) 18px}
@@ -210,7 +236,7 @@ div.tg-row.st-thesis {cursor:default}
 #view .tz-panel {padding:clamp(18px,3cqi,34px);border-radius:22px}
 .tz-panel h2 {margin:0 0 14px;font:600 26px/1.25 var(--font-display);letter-spacing:-.02em}
 .tz-panel h3 {margin:30px 0 12px;font:600 20px/1.3 var(--font-display)}
-.tz-panel>p {max-width:82ch;font-size:14px;line-height:1.55}
+.tz-panel>p {font-size:14px;line-height:1.55}
 .tz-sum header {display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:22px}
 .tz-sum header>div:first-child {flex:1 1 320px;min-width:0}
 .tz-sum header h2 {margin-bottom:6px;font-size:clamp(26px,3vw,36px)}
@@ -239,8 +265,8 @@ div.tg-row.st-thesis {cursor:default}
 .tz-item>div {display:grid;gap:5px;min-width:0}
 .tz-item b {font-size:15.5px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
 .tz-item small {color:var(--primary);font-size:13px;font-weight:600}
-.tz-item p {max-width:78ch;margin:0;color:var(--text-2);font-size:14.5px;line-height:1.55;overflow-wrap:anywhere}
-.tz-item blockquote {max-width:74ch;margin:4px 0;padding:0 0 0 14px;border-left:3px solid var(--line-2);color:var(--text-2);font:500 16px/1.55 var(--font-display);overflow-wrap:anywhere}
+.tz-item p {margin:0;color:var(--text-2);font-size:14.5px;line-height:1.55;overflow-wrap:anywhere}
+.tz-item blockquote {margin:4px 0;padding:0 0 0 14px;border-left:3px solid var(--line-2);color:var(--text-2);font:500 16px/1.55 var(--font-display);overflow-wrap:anywhere}
 .tz-fine {margin-top:18px;border-top:1px solid var(--line)}
 .tz-fine summary {padding:14px 0;color:var(--text-2);font-size:15px;font-weight:600;cursor:pointer}
 .tz-fine summary small {margin-left:6px;color:var(--muted)}
@@ -248,6 +274,7 @@ div.tg-row.st-thesis {cursor:default}
 .tz-plain {display:grid;gap:10px;margin:12px 0 0;padding-left:18px;color:var(--text-2);font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
 
 @media(hover:hover) {
+  .pill-nav button:not([aria-pressed=true]):hover {border-color:var(--brand);color:var(--text)}
   .sn-nav :is(a,button):not([aria-current=page],[aria-pressed=true]):hover {background:var(--surface-3);color:var(--text)}
   .tg-row:is(a,button):hover {background:var(--surface-2)}
   .tg-row:hover>i[data-icon] {transform:translateX(3px)}
@@ -268,6 +295,7 @@ div.tg-row.st-thesis {cursor:default}
   .fd-examples,.fd-start ol,.tz-what {grid-template-columns:minmax(0,1fr)}
   .fd-examples button {min-height:0;padding:16px}
   .tg-head {padding:18px 16px 14px}
+  .tg>.pill-nav {padding:16px 16px 0}
   .tg-row {grid-template-columns:34px minmax(0,1fr) auto;gap:12px;padding:11px 16px}
   .tg-bar,.tg-row[data-ag-topic]>i[data-icon] {display:none}
   :is(#view,#modal) .t-adv.pc,#view .sn-main .t-adv.pc.lead {gap:14px;padding:18px 16px}
@@ -287,9 +315,12 @@ div.tg-row.st-thesis {cursor:default}
   .st-asks li {flex-direction:column;align-items:flex-start;gap:8px}
 }
 @media(max-width:1020px) {
-  #view .sn {grid-template-columns:minmax(0,1fr);gap:14px}
+  #view :is(.sn,.sn.rs) {grid-template-columns:minmax(0,1fr);gap:14px}
+  .sn-tools a[data-tool] small {display:none}
+  .sn-tools a[data-tool]>i[data-icon] {width:32px;height:32px}
+  .sn-tools a.sub {margin-left:0;border-left:0;border-radius:12px;padding-left:12px}
   .sn-side {position:static}
   .sn-nav {display:flex;overflow-x:auto;scrollbar-width:none}
   .sn-nav :is(a,button) {width:auto;flex:none;white-space:nowrap}
 }
-@media(prefers-reduced-motion:reduce) {.sn-nav :is(a,button),.tg-row,.tg-row>i[data-icon],.fd-examples button,.tz-sheet {transition:none}}
+@media(prefers-reduced-motion:reduce) {.sn-nav :is(a,button),.pill-nav button,.tg-row,.tg-row>i[data-icon],.fd-examples button,.tz-sheet {transition:none}}

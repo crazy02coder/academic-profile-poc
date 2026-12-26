@@ -19,10 +19,10 @@ const studySteps = (steps, stage) => {
   const at = steps.findIndex(([k]) => k === stage);
   return `<ol class="st-steps" role="status" aria-live="polite">${steps.map(([, label], i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}"><span aria-hidden="true">${i < at ? icon("check") : i === at ? `<i class="spinner"></i>` : i + 1}</span>${label}</li>`).join("")}</ol>`;
 };
-// One panel at a time, chosen in the left menu.
-function studyPanels(host, rows, extra = "") {
-  host.innerHTML = `<div class="sn"><aside class="sn-side"><nav class="sn-nav" aria-label="Bölümler">${rows.map(([key, ic, label, n]) => `<button type="button" data-st-go="${key}" aria-pressed="false">${icon(ic)}<span>${label}</span>${n != null ? `<small>${fmtNum(n)}</small>` : ""}</button>`).join("")}</nav>${extra}</aside>
-    <div class="sn-main" data-st-panel></div></div>`;
+// One panel at a time, chosen in the left menu, or in a row of pills where the left side already holds the tools.
+function studyPanels(host, rows, pills = false) {
+  const nav = `<nav class="${pills ? "pill-nav" : "sn-nav"}" aria-label="Bölümler">${rows.map(([key, ic, label, n]) => `<button type="button" data-st-go="${key}" aria-pressed="false">${icon(ic)}<span>${label}</span>${n != null ? `<small>${fmtNum(n)}</small>` : ""}</button>`).join("")}</nav>`;
+  host.innerHTML = pills ? `${nav}<div data-st-panel></div>` : `<div class="sn"><aside class="sn-side">${nav}</aside><div class="sn-main" data-st-panel></div></div>`;
   const panel = $("[data-st-panel]", host);
   const go = (key, scroll) => {
     const row = rows.find(([k]) => k === key) || rows[0];
@@ -32,7 +32,7 @@ function studyPanels(host, rows, extra = "") {
     hydrateIcons(panel);
     if (scroll) host.scrollIntoView({ block: "start", behavior: calmMotion() ? "auto" : "smooth" });
   };
-  host.onclick = (e) => { const b = e.target.closest("[data-st-go]"); if (b) go(b.dataset.stGo, !b.closest(".sn-side")); };
+  host.onclick = (e) => { const b = e.target.closest("[data-st-go]"); if (b) go(b.dataset.stGo, !b.closest("nav")); };
   go(rows[0][0]);
 }
 // blocks: { h: 1|2, text } for a heading, { text } for a paragraph, { text, hang: true } for a reference
@@ -61,9 +61,11 @@ const nameParts = (full) => {
 const calmName = (s) => s.length > 3 && s === s.toLocaleUpperCase("tr") ? s.toLocaleLowerCase("tr").replace(/(^|[\s-])(\S)/g, (_, a, b) => a + b.toLocaleUpperCase("tr")) : s;
 const surname = (full) => calmName(nameParts(full)[0]);
 const apaName = (full) => { const [last, first] = nameParts(full), initials = first.split(/[\s.-]+/).filter(Boolean).map((w) => `${w[0].toLocaleUpperCase("tr")}.`).join(" "); return [calmName(last), initials].filter(Boolean).join(", "); };
+// Some records carry affiliation marks in the names ("Ladde*1") or the whole author list in one entry.
+const authorsOf = (p) => (p.authors || []).flatMap((x) => /[*†‡§¶\d]/.test(x) ? String(x).split(/[,;]/) : [x]).map((x) => String(x || "").replace(/[*†‡§¶\d]+/g, " ").replace(/\s+/g, " ").trim()).filter((x) => /\p{L}{2}/u.test(x));
 function citeLabels(papers) {
   const base = papers.map((p) => {
-    const a = (p.authors || []).filter(Boolean);
+    const a = authorsOf(p);
     const who = !a.length ? `“${p.title.split(/\s+/).slice(0, 4).join(" ")}…”` : a.length === 1 ? surname(a[0]) : a.length === 2 ? `${surname(a[0])} ve ${surname(a[1])}` : `${surname(a[0])} vd.`;
     return [who, p.year || "t.y."];
   });
@@ -73,7 +75,7 @@ function citeLabels(papers) {
   return base.map((b) => { const k = b.join("|"), n = used[k] = (used[k] || 0) + 1; return { who: b[0], year: b[1] + (same[k] > 1 ? String.fromCharCode(96 + n) : "") }; });
 }
 const apaRef = (p, label) => {
-  const a = (p.authors || []).filter(Boolean).map(apaName), end = (s) => /[.?!]$/.test(s) ? s : `${s}.`;
+  const a = authorsOf(p).map(apaName), end = (s) => /[.?!]$/.test(s) ? s : `${s}.`;
   // Sources cut long author lists at 12, so the last name of a longer list is not known.
   const who = !a.length ? "" : a.length === 1 ? a[0] : a.length >= 12 ? `${a.join(", ")}, …` : `${a.slice(0, -1).join(", ")} ve ${a[a.length - 1]}`;
   return [who ? `${end(who)} (${label.year}). ${end(p.title)}` : `${end(p.title)} (${label.year}).`, p.venue ? end(p.venue) : "", p.doi ? `https://doi.org/${p.doi}` : p.url || ""].filter(Boolean).join(" ");
@@ -86,9 +88,7 @@ const litHash = (r) => `#/literatur?q=${encodeURIComponent(r.q)}&level=${r.level
 
 async function viewLiterature(params, refresh = false) {
   const q = (params.get("q") || "").trim(), level = STUDY_LEVELS[params.get("level")] ? params.get("level") : "yl", since = Number(params.get("since")) || 0, now = new Date().getFullYear();
-  setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Literatür tara" }]);
-  setView(`<div class="section-head"><div><h1>Literatür tara</h1><p>Sorunu yaz; yayınlar ve tezler bulunsun, özetleri okunup kaynaklı bir tarama metni çıkarılsın.</p></div></div>
-    <div class="st-page">${finderDesk("litForm", { label: "Neyi araştırıyorsun?", area: `<textarea id="litQ" rows="3" maxlength="500" placeholder="ör. Uzaktan çalışma, çalışanların iş-yaşam dengesini nasıl etkiliyor?">${esc(q)}</textarea>`,
+  researchPage("literatur", "Literatür tara", "Sorunu yaz; yayınlar ve tezler bulunsun, özetleri okunup kaynaklı bir tarama metni çıkarılsın.", `<div class="st-page">${finderDesk("litForm", { label: "Neyi araştırıyorsun?", area: `<textarea id="litQ" rows="3" maxlength="500" placeholder="ör. Uzaktan çalışma, çalışanların iş-yaşam dengesini nasıl etkiliyor?">${esc(q || takeDraft())}</textarea>`,
       fields: `<label class="fd-field"><span>Ne için?</span><select id="litLevel" class="select">${Object.entries(STUDY_LEVELS).map(([k, l]) => `<option value="${k}" ${k === level ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="fd-field"><span>Yıllar</span><select id="litSince" class="select">${[[0, "Bütün yıllar"], [now - 5, "Son 5 yıl"], [now - 10, "Son 10 yıl"]].map(([v, l]) => `<option value="${v}" ${v === since ? "selected" : ""}>${l}</option>`).join("")}</select></label>`,
       button: `${icon("search")}Literatürü tara` })}<div id="litOut"></div></div>`);
@@ -156,7 +156,7 @@ function drawLiterature(out, r, again) {
   };
   const empty = !all.length;
   studyPanels(out, [...(empty ? [] : [["text", "book", "Tarama metni", null, review]]), ...(t.gaps.length ? [["gaps", "search", "Boşluklar", t.gaps.length, gaps]] : []), ["theses", "cap", "Yapılmış tezler", r.theses.length, theses],
-    ...(cited.length ? [["refs", "layers", "Kaynakça", cited.length, refs]] : []), ["all", "grid", "Bütün yayınlar", papers.length, list]]);
+    ...(cited.length ? [["refs", "layers", "Kaynakça", cited.length, refs]] : []), ["all", "grid", "Bütün yayınlar", papers.length, list]], true);
   if (empty) out.insertAdjacentHTML("afterbegin", `<div class="notice warn">${icon("info")}<div>${r.ai ? "Tarama metni yazılamadı: özeti olan yeterli yayın bulunamadı ya da yapay zekâ yanıt vermedi." : "Yapay zekâ kapalı olduğu için tarama metni yazılamadı."} Yayın ve tez listeleri aşağıda.</div></div>`);
   hydrateIcons(out);
   const nav = out.onclick;

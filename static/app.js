@@ -2023,7 +2023,7 @@ function viewHome() {
     ["#/firmalar", "briefcase", "Firmalar", "cFirms", "Ar-Ge ve tasarım firması"]];
   // İkinci satır: araçlar (konu araması ve danışman bulucu).
   const tools = [["#/ara", "compass", "Konu bul", "Bir alanda yazılmış yayınlar ve o alanda çalışanlar"], ["#/danisman", "cap", "Danışman bul", "Tez ya da TÜBİTAK 2209 için konuna uygun, aktif akademisyenler"],
-    ["#/karsilastir", "scale", "Karşılaştır", "Üniversiteleri, akademisyenleri ya da firmaları yan yana koy"]];
+    ["#/literatur", "book", "Literatür tara", "Sorunu yaz, özetlerden kaynaklı tarama metni çıksın"], ["#/karsilastir", "scale", "Karşılaştır", "Üniversiteleri, akademisyenleri ya da firmaları yan yana koy"]];
   setView(`
     <section class="hero atlas">
       <div class="atlas-art" aria-hidden="true">${bookPlate()}</div>
@@ -2107,8 +2107,8 @@ function quickSearch() {
   }
   const dialog = $("#quickSearch");
   dialog.innerHTML = `<header><h2>Hızlı arama</h2><button type="button" class="icon-btn" aria-label="Kapat">${icon("x")}</button></header>
-    ${searchBox()}<nav aria-label="Kısayollar">${$$("#nav a[data-nav]").slice(1).map(a =>
-      `<a href="${a.hash}">${icon($("i",a).dataset.icon)}${esc($(".nav-label",a).textContent)}</a>`).join("")}</nav>`;
+    ${searchBox()}<nav aria-label="Kısayollar">${$$("#nav a[data-nav]").slice(1).flatMap(a => a.dataset.nav === "ara" ? RESEARCH_TOOLS.map(([k, ic, label]) => ["#/" + k, ic, label]) : [[a.hash, $("i",a).dataset.icon, $(".nav-label",a).textContent]])
+      .map(([href, ic, label]) => `<a href="${href}">${icon(ic)}${esc(label)}</a>`).join("")}</nav>`;
   $("header button",dialog).onclick = closeQuickSearch;
   setupOmni();
   dialog.showModal();
@@ -5741,13 +5741,10 @@ async function viewSearch(q, requestedSources = "") {
   if (!selected?.length) { try { selected = JSON.parse(localStorage.getItem("topic-sources")); } catch { /* tercih */ } }
   if (!Array.isArray(selected) || !selected.filter((key) => TOPIC_SOURCES.includes(key)).length) selected = [...TOPIC_SOURCES];
   selected = selected.filter((key) => TOPIC_SOURCES.includes(key));
-  setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Konu bul" }]);
-  setView(`<div class="section-head"><div><h1>Konu bul</h1><p>${q ? "OpenAlex, Crossref, Semantic Scholar, TR Dizin, OpenAIRE ve WoS kayıtları kaynaklarıyla birleştirilir." : "Konunuzu Türkçe veya İngilizce arayın, yayınları kaynaklarına göre karşılaştırın."}</p></div>${q ? `<div class="actions"><a class="btn sm" href="#/ara">${icon("arrow")}Yeni arama</a></div>` : ""}</div>
-    <form class="card quick-search" id="searchForm" style="margin-top:0">
-      <div class="input">${icon("search")}<input id="sInput" value="${esc(q)}" placeholder="ör. göğüs hastalıkları, makine öğrenmesi, deprem mühendisliği"></div>
-      ${sourcePicker("topicSourcePicker", TOPIC_SOURCES, selected)}<button class="btn primary" type="submit">Ara</button></form>
-    <div id="sResults" style="margin-top:18px"></div>
-    ${q ? "" : `<div id="shelves"></div>`}`);
+  researchPage("ara", "Konu bul", q ? "OpenAlex, Crossref, Semantic Scholar, TR Dizin, OpenAIRE ve WoS kayıtları kaynaklarıyla birleştirilir." : "Konunu Türkçe ya da İngilizce yaz; yayınları kaynaklarına göre karşılaştır.",
+    `${finderDesk("searchForm", { label: "Hangi konuyu arıyorsun?", area: `<input id="sInput" value="${esc(q || takeDraft())}" maxlength="300" placeholder="ör. deprem mühendisliği" autocomplete="off">`,
+      fields: sourcePicker("topicSourcePicker", TOPIC_SOURCES, selected), button: `${icon("search")}Ara` })}
+    <div id="sResults"></div>${q ? "" : `<div id="shelves"></div>`}`, { actions: q ? `<a class="btn sm" href="#/ara">${icon("arrow")}Yeni arama</a>` : "" });
   const search = () => {
     const value = $("#sInput").value.trim();
     if (value.length < 3) return;
@@ -7119,7 +7116,7 @@ function route() {
     location.replace(`#/kutuphane?tab=${parts[0] === "favori-makaleler" ? "papers" : "people"}`); return undefined;
   }
   setNav({ akademisyenler: "akademisyenler", profil: "akademisyenler", is: "akademisyenler", universiteler: "universiteler", universite: "universiteler", kurum: "universiteler",
-    firmalar: "firmalar", firma: "firmalar", ara: "ara", kutuphane: "kutuphane", sistem: "sistem", danisman: "danisman", ortak: "ortak", karsilastir: "karsilastir", hakem: "hakem", literatur: "literatur", "tez-kontrol": "tez-kontrol" }[parts[0]] || (parts.length ? "" : "home"));
+    firmalar: "firmalar", firma: "firmalar", ara: "ara", kutuphane: "kutuphane", sistem: "sistem", danisman: "ara", ortak: "ara", karsilastir: "karsilastir", hakem: "ara", literatur: "ara", "tez-kontrol": "tez-kontrol" }[parts[0]] || (parts.length ? "" : "home"));
   switch (parts[0]) {
     case "ara": return viewSearch(params.get("q") || "", params.get("sources") || "");
     case "kurum": return viewDirectory(params.get("u") || "");
@@ -7275,6 +7272,7 @@ window.addEventListener("hashchange", () => {
   const a = routeInfo(lastRouteHash), b = routeInfo(location.hash), root = document.documentElement;
   lastRouteHash = location.hash;
   if (a.path === b.path && b.key === "universite" && syncUniversityFromHash()) return;
+  if (isResearchTool(a.key) && isResearchTool(b.key)) { route(); return; } // the same page with another tool
   if (!document.startViewTransition || calmMotion() || root.classList.contains("page-vt") || a.path === b.path) { route(); return; }
   // Menu to menu turns like a box; list to detail moves in depth and reverses on the way back (CSS: tx-box, tx-perspective).
   const kind = !a.detail && !b.detail ? "tx-box" : "tx-perspective";
