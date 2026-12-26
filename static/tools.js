@@ -143,22 +143,25 @@ document.addEventListener("click", (e) => {
 });
 
 // ------------------------------------------------------------------ danışman bulucu
-// Finder pages (thesis advisor, 2209-A, project partner, reviewer) share one layout: section menu on the left, form and candidates on the right.
-const FINDERS = [["tez", "cap", "Tez danışmanı"], ["2209", "award", "TÜBİTAK 2209-A"], ["ortak", "users", "Proje ortağı"], ["hakem", "file", "Hakem"]];
-const finderHash = (key) => key === "ortak" || key === "hakem" ? `#/${key}` : `#/danisman?mode=${key}`;
+// Finder pages (advisor, partner, reviewer) share one layout: section menu on the left, question sheet and candidates on the right.
+// The advisor page has two kinds in that menu; on the others the menu appears with the results, to narrow them down.
+const ADVISOR_KINDS = [["tez", "cap", "Tez danışmanı", "Yüksek lisans ve doktora tezleri"], ["2209", "award", "TÜBİTAK 2209-A", "Lisans öğrencisi projeleri"]];
 let finderDraft = "";
 const takeDraft = () => { const text = finderDraft; finderDraft = ""; return text; };
-function finderPage(key, title, lead, form) {
+function finderPage(kind, title, lead, form) {
   setView(`<div class="section-head"><div><h1>${title}</h1><p>${lead}</p></div></div>
-    <div class="sn"><aside class="sn-side"><nav class="sn-nav" aria-label="Ne arıyorsun?">${FINDERS.map(([k, ic, label]) => `<a href="${finderHash(k)}" data-finder="${k}" ${k === key ? 'aria-current="page"' : ""}>${icon(ic)}<span>${label}</span></a>`).join("")}</nav>
+    <div class="sn ${kind ? "" : "solo"}"><aside class="sn-side">${kind ? `<nav class="sn-nav sn-kinds" aria-label="Ne için arıyorsun?">${ADVISOR_KINDS.map(([k, ic, label, note]) => `<a href="#/danisman?mode=${k}" data-finder="${k}" ${k === kind ? 'aria-current="page"' : ""}>${icon(ic)}<span><b>${label}</b><small>${note}</small></span></a>`).join("")}</nav>` : ""}
       <nav class="sn-nav" data-sn-filter aria-label="Adayları süz" hidden></nav></aside><div class="sn-main">${form}</div></div>`);
-  // The text already typed goes along to the next finder; the search itself waits for the button.
+  // The text already typed goes along to the other kind; the search itself waits for the button.
   $$("[data-finder]").forEach((a) => a.onclick = () => { finderDraft = $(".sn-main textarea")?.value.trim() || ""; });
 }
+// The question is written on a sheet; the choices and the button sit on the bar below it.
+const finderDesk = (id, { label, area, fields = "", button, extra = "" }) => `<form id="${id}" class="fd-desk"><label class="fd-ask"><span>${label}</span>${area}</label>
+  <div class="fd-bar">${fields}<button class="btn primary" type="submit">${button}</button></div>${extra ? `<div class="fd-extra">${extra}</div>` : ""}</form>`;
 function finderStart(box, field, examples, steps) {
-  box.innerHTML = `<section class="fd-start"><div><h2>Örnekle başla</h2><div class="fd-examples">${examples.map((x) => `<button type="button" data-example>${esc(x)}</button>`).join("")}</div></div>
-    <div><h2>Nasıl çalışır?</h2><ol>${steps.map((x) => `<li>${x}</li>`).join("")}</ol></div></section>`;
-  $$("[data-example]", box).forEach((b) => b.onclick = () => { field.value = b.textContent; field.focus(); });
+  box.innerHTML = `<section class="fd-start"><h2>Örnekle başla</h2><div class="fd-examples">${examples.map((x) => `<button type="button" data-example>${esc(x)}</button>`).join("")}</div>
+    <h2>Nasıl çalışır?</h2><ol>${steps.map((x) => `<li>${x}</li>`).join("")}</ol></section>`;
+  $$("[data-example]", box).forEach((b) => b.onclick = () => { field.value = b.textContent; field.focus(); field.closest("form").scrollIntoView({ block: "nearest", behavior: calmMotion() ? "auto" : "smooth" }); });
 }
 // Candidate groups in the left menu; a group is shown only when it narrows the list.
 function finderFilters(items, pager, groups) {
@@ -167,7 +170,7 @@ function finderFilters(items, pager, groups) {
     .filter(([, , hits], i) => !i || hits.length && hits.length < items.length);
   if (rows.length < 2) return;
   nav.innerHTML = rows.map(([label, ic, hits], i) => `<button type="button" aria-pressed="${!i}">${icon(ic)}<span>${label}</span><small>${fmtNum(hits.length)}</small></button>`).join("");
-  nav.hidden = false;
+  nav.hidden = false; nav.closest(".sn").classList.remove("solo");
   const buttons = $$("button", nav);
   buttons.forEach((b, i) => b.onclick = () => { buttons.forEach((x) => x.setAttribute("aria-pressed", x === b)); pager.only(rows[i][2]); });
 }
@@ -177,14 +180,14 @@ function personCard(a, i, { flags = "", open = "", more = "", works = 3 } = {}) 
   const profile = a.chat_id ? `<a class="btn sm primary" href="#/profil/${encodeURIComponent(a.chat_id)}" data-close-modal>${icon("user")}Profili aç</a>`
     : open || `<a class="btn sm primary" href="#/akademisyenler?q=${encodeURIComponent(a.name)}" data-close-modal>${icon("user")}Profili incele</a>`;
   return `<article class="card t-adv pc" ${yokAttrs(a)}>
-    <div class="pc-photo">${avatar(a.name, a.job_id ? `/api/jobs/${encodeURIComponent(a.job_id)}/photo?v=2` : "")}<span class="t-adv-rank">${i + 1}</span></div>
-    <div class="t-adv-main"><div class="t-adv-head"><div>${yokTitle(a)}<h3>${esc(a.name)}</h3><p class="t-adv-unit">${esc([a.institution, a.department].filter(Boolean).join(" · "))}</p></div>
-        <div class="pc-match" style="--m:${Number(a.match) || 0}" role="img" aria-label="Uyum yüzde ${Number(a.match) || 0}"><b>%${a.match}</b><span>uyum</span></div></div>
+    <header class="pc-top"><div class="pc-photo">${avatar(a.name, a.job_id ? `/api/jobs/${encodeURIComponent(a.job_id)}/photo?v=2` : "")}<span class="t-adv-rank">${i + 1}</span></div>
+      <div class="pc-who">${yokTitle(a)}<h3>${esc(a.name)}</h3><p class="t-adv-unit">${esc([a.institution, a.department].filter(Boolean).join(" · "))}</p></div>
+      <div class="pc-match" style="--m:${Number(a.match) || 0}" role="img" aria-label="Uyum yüzde ${Number(a.match) || 0}"><b>%${a.match}</b><span>uyum</span></div></header>
       ${facts.length ? `<dl class="pc-facts">${facts.map(([n, label]) => `<div><dd>${n}</dd><dt>${label}</dt></div>`).join("")}</dl>` : ""}
       <div class="chips t-adv-chips">${flags}${a.works ? a.active ? `<span class="chip teal">Bu konuda aktif</span>` : "" : `<span class="chip gold">Bu konuda yayını bulunmadı</span>`}${(a.expertise || []).slice(0, 3).map((x) => `<span class="chip blue">Uzmanlık: ${esc(x)}</span>`).join("")}${thesisChip(a)}</div>
       ${a.samples?.length ? `<ul class="t-adv-works" aria-label="Bu konudaki yayınları">${a.samples.slice(0, works).map((w) => `<li>${w.doi ? `<a href="https://doi.org/${esc(w.doi)}" target="_blank" rel="noopener">${esc(w.title)}</a>` : `<span>${esc(w.title)}</span>`}<small>${w.year || ""}${w.citations ? `, ${fmtNum(w.citations)} atıf` : ""}</small></li>`).join("")}</ul>` : ""}
       <p class="t-adv-thesis" ${a.thesis_titles?.length ? "" : "hidden"}>${a.thesis_titles?.length ? `<b>Yönettiği son tezler:</b> ${a.thesis_titles.map(esc).join(" · ")}` : ""}</p>
-      <div class="t-adv-actions">${more}${profile}${yokButtons(a)}${a.orcid ? `<a class="btn sm ghost" href="https://orcid.org/${esc(a.orcid)}" target="_blank" rel="noopener">ORCID</a>` : ""}</div></div></article>`;
+      <div class="t-adv-actions">${more}${profile}${yokButtons(a)}${a.orcid ? `<a class="btn sm ghost" href="https://orcid.org/${esc(a.orcid)}" target="_blank" rel="noopener">ORCID</a>` : ""}</div></article>`;
 }
 
 async function viewAdvisor(params) {
@@ -192,11 +195,10 @@ async function viewAdvisor(params) {
   const q = params.get("q") || "", mode = params.get("mode") === "2209" ? "2209" : "tez", uni = params.has("uni") ? params.get("uni") : (mode === "2209" ? own : ""), project = mode === "2209";
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Danışman bul" }]);
   finderPage(mode, "Danışman bul", "Konunu ya da proje fikrini yaz; uygun akademisyenleri sıralayalım. Okul seçersen o okulun kadrosuna bakılır.",
-    `<form id="aForm" class="card t-form fd-form"><label class="fd-field"><span>${project ? "Proje fikrin" : "Tez konun"}</span><textarea id="aQ" rows="3" maxlength="400" placeholder="${project ? "ör. tarım arazilerinde drone görüntüsünden hastalık tespiti" : "ör. deprem sonrası hasar tespiti için derin öğrenme"}">${esc(q || takeDraft())}</textarea></label>
-      <div class="fd-row"><label class="fd-field"><span>Üniversite</span><select id="aUni" class="select"><option value="">${project ? "Kendi üniversiteni seç" : "Tüm üniversiteler"}</option></select></label>
-        <button class="btn primary" type="submit">${icon("search")}Danışman ara</button></div>
-      <label class="t-own"><input type="checkbox" id="aOwn" ${uni && uni === own ? "checked" : ""}>Kendi üniversitem olarak hatırla</label>
-      ${project ? `<p class="faint t-hint">2209-A'da danışman, öğrencinin kendi üniversitesinden bir öğretim üyesi ya da doktoralı öğretim elemanı olur; güncel çağrı metnini kontrol et.</p>` : ""}</form>
+    `${finderDesk("aForm", { label: project ? "Proje fikrin ne?" : "Tezin ne hakkında?", area: `<textarea id="aQ" rows="3" maxlength="400" placeholder="${project ? "ör. tarım arazilerinde drone görüntüsünden hastalık tespiti" : "ör. deprem sonrası hasar tespiti için derin öğrenme"}">${esc(q || takeDraft())}</textarea>`,
+      fields: `<label class="fd-field"><span>Üniversite</span><select id="aUni" class="select"><option value="">${project ? "Kendi üniversiteni seç" : "Tüm üniversiteler"}</option></select></label>`,
+      button: `${icon("search")}Danışman ara`,
+      extra: `<label class="t-own"><input type="checkbox" id="aOwn" ${uni && uni === own ? "checked" : ""}>Kendi üniversitem olarak hatırla</label>${project ? `<p>2209-A'da danışman, öğrencinin kendi üniversitesinden bir öğretim üyesi ya da doktoralı öğretim elemanı olur; güncel çağrı metnini kontrol et.</p>` : ""}` })}
     <div id="aResults"></div>`);
   const go = (m = mode) => {
     const text = $("#aQ").value.trim(), u = $("#aUni").value;
@@ -224,7 +226,7 @@ async function viewAdvisor(params) {
     ["Konunu Türkçe yaz; İngilizce karşılığıyla birlikte aranır.", "Okul seçersen kadrosunun uzmanlığına ve bütün yayınlarına, seçmezsen son 5 yılın konu yayınlarına bakılır.", "Unvan ve tez bilgisi YÖK'ten, karttaki düğmeye basınca gelir."]);
     return;
   }
-  box.innerHTML = `<div class="loading-line" role="status"><span class="spinner"></span>Konuya uygun danışmanlar aranıyor…</div>${skeleton(4)}`;
+  box.innerHTML = scanAnim("advisor", q, "Konuya uygun danışmanlar aranıyor…");
   let r;
   try { r = await api(`/api/tools/advisors?q=${encodeURIComponent(q)}&uni=${encodeURIComponent(uni)}&mode=${mode}`); }
   catch (e) { if (location.hash === hash) { box.innerHTML = `<div class="notice err"><div>${esc(e.message)}</div></div>`; } return; }
@@ -264,7 +266,7 @@ function tPager(list, size, onPage) {
   bar.className = "t-pager"; bar.setAttribute("aria-label", "Sayfalar");
   const show = (p) => {
     const seen = new Set(cards.slice(p * size, (p + 1) * size));
-    all.forEach((c) => { c.hidden = !seen.has(c); });
+    all.forEach((c) => { c.hidden = !seen.has(c); c.classList.toggle("lead", !p && c === cards[0]); });
     bar.hidden = cards.length <= size;
     bar.innerHTML = Array.from({ length: Math.ceil(cards.length / size) }, (_, i) => `<button type="button" class="btn sm${i === p ? " primary" : ""}" data-pg="${i}" ${i === p ? `aria-current="page"` : ""}>${i * size + 1}–${Math.min(cards.length, (i + 1) * size)}</button>`).join("");
     onPage?.();
@@ -446,11 +448,11 @@ document.addEventListener("click", (e) => {
 async function viewReviewer(params) {
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Hakem bul" }]);
   const q = params.get("q") || "", exclude = params.get("exclude") || "", inst = params.get("inst") || "";
-  finderPage("hakem", "Hakem bul", "Makalenin başlığını ya da özetini yaz; konuda yayın yapan akademisyenleri sıralayalım. Yazarlar listeden çıkarılır.",
-    `<form id="rvForm" class="card t-form fd-form"><label class="fd-field"><span>Makalenin başlığı ya da özeti</span><textarea id="rvQ" rows="3" maxlength="400" placeholder="Başlık ya da özetin ilk cümleleri">${esc(q || takeDraft())}</textarea></label>
-      <div class="fd-row"><label class="fd-field"><span>Yazarlar</span><div class="input">${icon("users")}<input id="rvEx" maxlength="400" placeholder="Virgülle ayır; listeden çıkarılır" value="${esc(exclude)}"></div></label>
-        <label class="fd-field"><span>Yazarın kurumu (isteğe bağlı)</span><div class="input">${icon("building")}<input id="rvInst" maxlength="160" placeholder="ör. Gazi Üniversitesi" value="${esc(inst)}"></div></label>
-        <button class="btn primary" type="submit">${icon("search")}Hakem öner</button></div></form>
+  finderPage("", "Hakem bul", "Makalenin başlığını ya da özetini yaz; konuda yayın yapan akademisyenleri sıralayalım. Yazarlar listeden çıkarılır.",
+    `${finderDesk("rvForm", { label: "Makale ne hakkında?", area: `<textarea id="rvQ" rows="3" maxlength="400" placeholder="Başlık ya da özetin ilk cümleleri">${esc(q)}</textarea>`,
+      fields: `<label class="fd-field"><span>Yazarlar</span><div class="input">${icon("users")}<input id="rvEx" maxlength="400" placeholder="Virgülle ayır; listeden çıkarılır" value="${esc(exclude)}"></div></label>
+        <label class="fd-field"><span>Yazarın kurumu (isteğe bağlı)</span><div class="input">${icon("building")}<input id="rvInst" maxlength="160" placeholder="ör. Gazi Üniversitesi" value="${esc(inst)}"></div></label>`,
+      button: `${icon("search")}Hakem öner` })}
     <div id="rvOut"></div>`);
   $("#rvForm").onsubmit = (e) => {
     e.preventDefault(); const v = $("#rvQ").value.trim(); if (v.length < 10) { toast("En az 10 karakterlik bir başlık ya da özet yaz."); return; }
@@ -463,7 +465,7 @@ async function viewReviewer(params) {
       ["Başlıktaki anlamlı kelimelerle Türkiye adresli yayınlar taranır.", "Yazarları yazarsan listeden çıkarılır; ortak yayını olanlar işaretlenip sona alınır.", "Kurumu yazarsan aynı kurumdaki adaylar da işaretlenir."]);
     return;
   }
-  out.innerHTML = `<div class="loading-line" role="status"><span class="spinner"></span>Konuda yayın yapanlar taranıyor…</div>${skeleton(4)}`;
+  out.innerHTML = scanAnim("reviewer", q, "Konuda yayın yapanlar taranıyor…");
   let d;
   try { d = await api(`/api/tools/reviewers?q=${encodeURIComponent(q)}&exclude=${encodeURIComponent(exclude)}&institution=${encodeURIComponent(inst)}`); }
   catch (e) { if (location.hash === hash) out.innerHTML = `<div class="notice err"><div>${esc(e.message)}</div></div>`; return; }
@@ -480,18 +482,17 @@ async function viewReviewer(params) {
 
 // ------------------------------------------------------------------ ortak bul: aynı konuda çalışan, hiç ortak yayını olmayan akademisyenler ve ekip
 async function viewPartners(params) {
-  setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Danışman bul", href: "#/danisman" }, { label: "Proje ortağı" }]);
+  setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Proje ortağı bul" }]);
   const hash = location.hash;
   if (!S.chats.length) await loadChats();
   if (location.hash !== hash) return;
   const people = S.chats.filter((c) => c.job_id), job = params.get("job") || "", uni = params.get("uni") || "", q = params.get("q") || "";
   const topicsOf = (id) => { const c = people.find((x) => x.job_id === id); return c ? chatInterests(c).slice(0, 8) : []; };
-  finderPage("ortak", "Proje ortağı bul", "Aynı konuda çalışan ama seçtiğin akademisyenle hiç ortak yayını olmayan kişiler listelenir. Beğendiklerini ekibe ekle.",
-    `<form id="oForm" class="card t-form fd-form"><div class="fd-row"><label class="fd-field"><span>Kimin için?</span><select id="oJob" class="select"><option value="">Akademisyen seç</option>${people.map((c) => `<option value="${esc(c.job_id)}" ${c.job_id === job ? "selected" : ""}>${esc([c.title, c.name].filter(Boolean).join(" "))}</option>`).join("")}</select></label>
-        <label class="fd-field"><span>Ortağın üniversitesi</span><select id="oUni" class="select"><option value="">Tüm üniversiteler</option></select></label></div>
-      <label class="fd-field"><span>Proje ya da çağrı konusu</span><textarea id="oQ" rows="2" maxlength="400" placeholder="ör. enerji verimli binalar için yapay zekâ">${esc(q || takeDraft())}</textarea></label>
-      <div class="chips" id="oTopics"></div>
-      <div class="fd-row"><button class="btn primary" type="submit">${icon("search")}Ortak ara</button></div></form>
+  finderPage("", "Proje ortağı bul", "Aynı konuda çalışan ama seçtiğin akademisyenle hiç ortak yayını olmayan kişiler listelenir. Beğendiklerini ekibe ekle.",
+    `${finderDesk("oForm", { label: "Proje ya da çağrı ne hakkında?", area: `<textarea id="oQ" rows="3" maxlength="400" placeholder="ör. enerji verimli binalar için yapay zekâ">${esc(q)}</textarea>`,
+      fields: `<label class="fd-field"><span>Kimin için?</span><select id="oJob" class="select"><option value="">Akademisyen seç</option>${people.map((c) => `<option value="${esc(c.job_id)}" ${c.job_id === job ? "selected" : ""}>${esc([c.title, c.name].filter(Boolean).join(" "))}</option>`).join("")}</select></label>
+        <label class="fd-field"><span>Ortağın üniversitesi</span><select id="oUni" class="select"><option value="">Tüm üniversiteler</option></select></label>`,
+      button: `${icon("search")}Ortak ara`, extra: `<div class="chips" id="oTopics"></div>` })}
     <div id="oTeam"></div><div id="oResults"></div>`);
   const drawTopics = () => {
     $("#oTopics").innerHTML = topicsOf($("#oJob").value).map((t) => `<button type="button" class="chip" data-topic="${esc(t)}">${esc(t)}</button>`).join("");
@@ -517,7 +518,7 @@ async function viewPartners(params) {
       ["Profili çıkarılmış bir akademisyen seç; daha önce birlikte çalıştığı kişiler listeden çıkarılır.", "Konuyu yaz ya da akademisyenin ilgi alanlarından birine bas.", "Uygun kişileri ekibe ekle, listeyi kopyala."]);
     return;
   }
-  box.innerHTML = `<div class="loading-line" role="status"><span class="spinner"></span>Ortak yayını olmayan akademisyenler aranıyor…</div>${skeleton(4)}`;
+  box.innerHTML = scanAnim("reviewer", q, "Ortak yayını olmayan akademisyenler aranıyor…");
   let r;
   try { r = await api(`/api/tools/partners?job_id=${encodeURIComponent(job)}&q=${encodeURIComponent(q)}&uni=${encodeURIComponent(uni)}`); }
   catch (e) { if (location.hash === hash && box.isConnected) box.innerHTML = `<div class="notice err"><div>${esc(e.message)}</div></div>`; return; }

@@ -44,6 +44,8 @@ from . import directory, firms, industry, library, patents, person_page, profile
 app = FastAPI(title="Akademik İz")
 from .tools_routes import router as tools_router  # noqa: E402
 app.include_router(tools_router)
+from .study_routes import router as study_router  # noqa: E402
+app.include_router(study_router)
 from .geo import router as geo_router  # noqa: E402
 app.include_router(geo_router)
 from .copilot import router as copilot_router  # noqa: E402

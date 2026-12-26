@@ -1169,18 +1169,19 @@ async def library_tool(args: dict, ctx: Ctx) -> Out:
 PAGES = {"home": ("Ana sayfa", "#/"), "people": ("Akademisyenler", "#/akademisyenler"), "universities": ("Üniversiteler", "#/universiteler"),
          "firms": ("Firmalar", "#/firmalar"), "topics": ("Konu bul", "#/ara"), "advisor": ("Danışman bul", "#/danisman"),
          "compare": ("Karşılaştır", "#/karsilastir"), "library": ("Kütüphanem", "#/kutuphane"), "settings": ("Ayarlar", "#/sistem"),
-         "partners": ("Ortak bul", "#/ortak"), "reviewers": ("Hakem bul", "#/hakem")}
+         "partners": ("Ortak bul", "#/ortak"), "reviewers": ("Hakem bul", "#/hakem"),
+         "literature": ("Literatür tara", "#/literatur"), "thesis": ("Tez kontrol", "#/tez-kontrol")}
 
 
 @tool("open_page", "Uygulamanın bir sayfasını açar.", "Sayfa açılıyor",
       {"section": "home | people (akademisyenler) | universities | firms | topics (konu bul) | advisor (danışman bul) | compare | library (kütüphanem) | "
-                  "settings | partners (proje ortağı bul) | reviewers (hakem bul)", "query": "sayfada aranacak söz (isteğe bağlı)"}, required=("section",))
+                  "settings | partners (proje ortağı bul) | reviewers (hakem bul) | literature (literatür tara) | thesis (tez kontrol)", "query": "sayfada aranacak söz (isteğe bağlı)"}, required=("section",))
 async def open_page(args: dict, ctx: Ctx) -> Out:
     key = _pick(args["section"], {k: v[0] for k, v in PAGES.items()})
     if not key:
         return Out(f"Böyle bir sayfa yok. Sayfalar: {', '.join(v[0] for v in PAGES.values())}.", say="Böyle bir sayfa bulamadım.", ok=False)
     label, hash_ = PAGES[key]
-    query = args.get("query", "") if key in ("people", "firms", "topics", "advisor", "partners", "reviewers") else ""
+    query = args.get("query", "") if key in ("people", "firms", "topics", "advisor", "partners", "reviewers", "literature") else ""
     more = {"universities": " Adını yazarsan doğrudan o üniversiteyi açarım.", "people": " Adını yazarsan profilini çıkarırım."}.get(key, "") if not query else ""
     return Out(f"{label} sayfası açıldı.", say=f"**{label}** sayfasını açtım{f': “{_cut(query, 60)}”' if query else ''}.{more}",
                actions=[_go(hash_ + (f"?q={quote(query)}" if query else ""))])

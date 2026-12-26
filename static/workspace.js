@@ -10,7 +10,9 @@
     ara: ["compass", "Literatür taraması", "#213768", "#4679b8", "network"],
     danisman: ["cap", "Akademik rehberlik", "#274461", "#658db5", "cap"],
     hakem: ["file", "Akademik değerlendirme", "#213768", "#4679b8", "people"],
-    ortak: ["users", "Araştırma ağı", "#10343d", "#168574", "network"],
+    ortak: ["partners", "Araştırma ağı", "#10343d", "#168574", "network"],
+    literatur: ["book", "Kaynak taraması", "#213768", "#4679b8", "books"],
+    "tez-kontrol": ["filecheck", "Tez öncesi kontrol", "#274461", "#658db5", "cap"],
     karsilastir: ["scale", "Karşılaştırmalı analiz", "#173453", "#4a6bba", "columns"],
     kutuphane: ["bookmark", "Kişisel arşiv", "#4a253e", "#a55662", "books"],
     sistem: ["settings", "Çalışma alanı", "#242b4a", "#566687", "sliders"]

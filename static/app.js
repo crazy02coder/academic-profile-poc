@@ -22,6 +22,8 @@ const fmtNum = (n) => (n == null ? "—" : Number(n).toLocaleString("tr-TR"));
 
 // ------------------------------------------------------------------- simgeler
 const ICONS = {
+  partners: '<circle cx="8.5" cy="12" r="5.5"/><circle cx="15.5" cy="12" r="5.5"/>',
+  filecheck: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><polyline points="14 3 14 8 19 8"/><polyline points="8.8 14.5 11 16.7 15.2 12.3"/>',
   trend: '<polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/>',
   check: '<polyline points="20 6 9 17 4 12"/>',
   dots: '<circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>',
@@ -3762,7 +3764,8 @@ document.addEventListener("click", (e) => {
 });
 // Arama canlandırması (Konu bul, Danışman bul, hakem): ortadaki sorgudan kaynaklara uzanan ağ. Kaynak düğümleri sırayla
 // yanar, sorgudan onlara sinyal gider; üstüne gelinen düğüm öne çıkar. "Hareketi azalt" ayarında durağan kalır.
-const SCAN_SOURCES = { topic: ["OpenAlex", "Crossref", "Semantic Scholar", "TR Dizin", "OpenAIRE"], advisor: ["OpenAlex", "YÖK Akademik", "Tez Merkezi", "TR Dizin"], reviewer: ["OpenAlex", "YÖK Akademik", "Crossref"] };
+const SCAN_SOURCES = { topic: ["OpenAlex", "Crossref", "Semantic Scholar", "TR Dizin", "OpenAIRE"], advisor: ["OpenAlex", "YÖK Akademik", "Tez Merkezi", "TR Dizin"], reviewer: ["OpenAlex", "YÖK Akademik", "Crossref"],
+  literature: ["OpenAlex", "Crossref", "Semantic Scholar", "TR Dizin", "OpenAIRE", "Tez Merkezi"] };
 function scanAnim(kind, query, text) {
   const names = SCAN_SOURCES[kind] || SCAN_SOURCES.topic, n = names.length, cx = 300, cy = 120;
   const nodes = names.map((name, i) => { const a = -Math.PI / 2 + (i / n) * Math.PI * 2; return { name, i, x: cx + Math.cos(a) * 210, y: cy + Math.sin(a) * 82 }; });
@@ -7116,7 +7119,7 @@ function route() {
     location.replace(`#/kutuphane?tab=${parts[0] === "favori-makaleler" ? "papers" : "people"}`); return undefined;
   }
   setNav({ akademisyenler: "akademisyenler", profil: "akademisyenler", is: "akademisyenler", universiteler: "universiteler", universite: "universiteler", kurum: "universiteler",
-    firmalar: "firmalar", firma: "firmalar", ara: "ara", kutuphane: "kutuphane", sistem: "sistem", danisman: "danisman", ortak: "danisman", karsilastir: "karsilastir", hakem: "hakem" }[parts[0]] || (parts.length ? "" : "home"));
+    firmalar: "firmalar", firma: "firmalar", ara: "ara", kutuphane: "kutuphane", sistem: "sistem", danisman: "danisman", ortak: "ortak", karsilastir: "karsilastir", hakem: "hakem", literatur: "literatur", "tez-kontrol": "tez-kontrol" }[parts[0]] || (parts.length ? "" : "home"));
   switch (parts[0]) {
     case "ara": return viewSearch(params.get("q") || "", params.get("sources") || "");
     case "kurum": return viewDirectory(params.get("u") || "");
@@ -7134,6 +7137,8 @@ function route() {
     case "ortak": return viewPartners(params);
     case "karsilastir": return viewCompare(params);
     case "hakem": return viewReviewer(params);
+    case "literatur": return viewLiterature(params);
+    case "tez-kontrol": return viewThesis(params);
     default: return viewHome();
   }
 }
@@ -7261,7 +7266,7 @@ $("#themeBtn").addEventListener("click", toggleTheme);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => { if (!storedTheme()) applyTheme(e.matches ? "dark" : "light"); });
 let lastRouteHash = location.hash;
 // Sidebar order: decides which way the box turns between menu pages.
-const NAV_ORDER = ["", "akademisyenler", "universiteler", "firmalar", "ara", "danisman", "hakem", "karsilastir", "kutuphane", "sistem"];
+const NAV_ORDER = ["", "akademisyenler", "universiteler", "firmalar", "ara", "danisman", "hakem", "ortak", "literatur", "tez-kontrol", "karsilastir", "kutuphane", "sistem"];
 const routeInfo = (hash) => {
   const parts = (hash || "#/").slice(1).split("?")[0].split("/").filter(Boolean);
   return { key: parts[0] || "", path: parts.join("/"), detail: ["profil", "is", "universite", "kurum", "firma"].includes(parts[0]) };
