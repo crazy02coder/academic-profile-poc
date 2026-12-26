@@ -347,20 +347,16 @@ div.tg-row.st-thesis {cursor:default}
 }
 @media(prefers-reduced-motion:reduce) {.sn-nav :is(a,button),.pill-nav button,.tg-row,.tg-row>i[data-icon],.fd-examples button,.tz-sheet {transition:none}}
 
-/* CV against a job posting */
+/* CV against a job posting, in a dialog */
+.cv-form {display:grid;gap:16px}
+.cv-form[hidden] {display:none}
+.cv-form .tz-drop {position:relative;min-height:150px}
+.cv-form input[type=file] {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.cv-form .btn {justify-content:center;min-height:48px}
+.cv-form p {margin:0;font-size:13px;line-height:1.5}
 .cv-field {display:grid;gap:8px}
 .cv-field>span {font-size:14px;font-weight:600}
-.cv-job {display:grid;gap:12px;min-width:0}
-.cv-job [hidden] {display:none}
-.cv-job textarea {display:block;width:100%;min-height:190px;padding:14px 16px;border:1px solid var(--line-2);border-radius:18px;background:var(--surface);color:var(--text);font:400 15px/1.55 var(--font-ui);resize:vertical}
-.cv-job textarea:focus-visible {outline:3px solid var(--glow);outline-offset:1px;border-color:var(--brand)}
-.cv-find {display:flex;gap:8px}
-.cv-find .input {flex:1;min-width:0}
-.cv-list {display:grid;max-height:250px;margin-top:10px;overflow-y:auto}
-.cv-list button {display:grid;gap:2px;min-height:48px;padding:9px 12px;border:0;border-top:1px solid var(--line);background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer}
-.cv-list button:hover {background:var(--primary-soft)}
-.cv-list button:focus-visible {outline:3px solid var(--glow);outline-offset:-3px}
-.cv-list b {font-size:14.5px;font-weight:600;overflow-wrap:anywhere}
-.cv-list small {color:var(--muted);font-size:13px}
+.cv-field small {color:var(--muted);font-size:13px}
+.cv-modal [data-cv-result]:not(:empty) {margin-top:16px}
 .cv-src summary {width:max-content;color:var(--muted);font-size:13px;cursor:pointer}
-[data-cv-result]:not(:empty) {margin-top:24px;scroll-margin-top:16px}
+.job-card-foot {flex-wrap:wrap;gap:8px}

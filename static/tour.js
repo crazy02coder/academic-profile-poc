@@ -72,7 +72,6 @@
     { sel: '#nav [data-nav="firmalar"]', side: "right", title: "Firmalar", text: "Ar-Ge yapan firmalar. Bir firmayı açınca hangi akademisyenlerle çalıştığını, projelerini ve patentlerini görürsünüz." },
     { sel: '#nav [data-nav="ara"]', side: "right", title: "Araştırma", text: "Beş araç bir arada: konu bulma, danışman bulma, proje ortağı bulma, hakem bulma ve literatür tarama. Açılan sayfanın solundaki menüden araç değiştirilir." },
     { sel: '#nav [data-nav="tez-kontrol"]', side: "right", title: "Tez kontrol", text: "Yüksek lisans ya da doktora tezinizi yüklersiniz; eksik bölümler, bölüm dağılımı, kaynakça ve içerik kontrol edilir." },
-    { sel: '#nav [data-nav="cv"]', side: "right", title: "CV karşılaştır", text: "CV'nizi bir iş ilanıyla karşılaştırır: ilandaki her şart için CV'nizde var mı, yok mu, hangi cümlede geçiyor, tek tek gösterilir." },
     { sel: '#nav [data-nav="karsilastir"]', side: "right", title: "Karşılaştır", text: "Üniversite, akademisyen veya firma seçin. Yayın ve proje sayıları gibi ölçütleri grafik ve tabloda yan yana inceleyebilirsiniz." },
     { sel: '#nav [data-nav="kutuphane"]', side: "right", title: "Kütüphanem", text: "Yıldızladığınız yayınlar ile favorilere eklediğiniz akademisyen, üniversite ve firmalar burada toplanır." },
     { sel: '#side [data-nav="sistem"]', side: "right", title: "Ayarlar", text: "Yapay zekâ, arama servisleri ve tarama hızı ayarları buradadır." },
@@ -238,7 +237,8 @@
       { sel: "#firmPatentsBox", side: "top", wait: 9000, title: "Patent listesi", text: "Patentin adı, başvuru yılı ve buluş sahipleri. Bir patente basınca özeti açılır." },
 
       { pre: tab("jobs"), sel: menuFor('.tabs .tab[data-tab="jobs"]'), side: "bottom", title: "İlanlar", text: "Firmanın LinkedIn'deki açık iş ilanları (en çok 25). Sekmeye basınca ilanlar yüklenir." },
-      { sel: "#firmJobsBox", side: "top", wait: 9000, title: "Açık ilanlar", text: "İlanın adı, yeri ve tarihi. İlana basınca ayrıntısı açılır; altındaki bağlantıyla firmanın LinkedIn'deki bütün ilanlarına gidebilirsiniz. Ayrıntıdaki <b>CV'mi karşılaştır</b> düğmesi ilanı CV sayfasına taşır." },
+      { sel: "#firmJobsBox", side: "top", wait: 9000, title: "Açık ilanlar", text: "İlanın adı, yeri ve tarihi. İlana basınca ayrıntısı açılır; altındaki bağlantıyla firmanın LinkedIn'deki bütün ilanlarına gidebilirsiniz." },
+      { sel: "#firmJobsBox [data-job-cv]", side: "top", title: "CV'mi karşılaştır", text: "CV'nizi yüklersiniz; ilandaki her şart için CV'nizde var mı, yok mu, hangi cümlede geçiyor gösterilir. CV kaydedilmez." },
 
       { pre: tab("news"), sel: menuFor('.tabs .tab[data-tab="news"]'), side: "bottom", title: "Haberler", text: "Firmanın kendi sitesindeki ve basındaki güncel haberler." },
       { sel: "#firmNewsBox", side: "top", wait: 9000, title: "Haber listesi", text: "Bir habere basınca kısa özeti ve kaynağı açılır." },
@@ -268,11 +268,6 @@
     { sel: "[data-tz-drop]", side: "bottom", title: "Tezinizi yükleyin", text: "PDF ya da Word dosyasını buraya bırakın. Dosya diske kaydedilmez." },
     { sel: ".tz-guide", side: "left", title: "Okul kılavuzu", text: "Enstitünüzün yazım kılavuzunu da eklerseniz biçim kuralları onunla karşılaştırılır." },
     { sel: ".tz-ai", side: "left", title: "Yapay zekâ incelemesi", text: "Açıkken içerik de okunur. Kapatırsanız yalnızca sayılabilen kurallara bakılır ve metin yapay zekâya gitmez." },
-
-    { pre: go("#/cv"), sel: ".section-head", must: true, side: "bottom", title: "CV karşılaştır", text: "CV'nizi bir iş ilanındaki şartlarla tek tek karşılaştırır." },
-    { sel: "[data-cv-drop]", side: "bottom", title: "CV'nizi yükleyin", text: "PDF ya da Word. CV kaydedilmez; adınız, telefonunuz ve e-postanız yapay zekâya gitmeden silinir." },
-    { sel: ".cv-job", side: "left", title: "İlanı seçin", text: "İlanın metnini yapıştırın ya da bir firma arayıp açık ilanlarından birini seçin." },
-    { sel: "#cvForm [type=submit]", side: "top", title: "Karşılaştırın", text: "Her şart için <b>var</b>, <b>yok</b> ya da <b>belirsiz</b> yazar ve CV'nizde dayandığı cümleyi gösterir. Puan uydurulmaz." },
 
     { pre: go("#/karsilastir"), sel: "#cmpPick", must: true, wait: 6000, side: "bottom", title: "Karşılaştır", text: "Üniversite, akademisyen ya da firma ekleyin; en az iki, en çok altı seçim yapılır. Sonuç grafik ve tabloda yan yana gelir." },
 
@@ -307,7 +302,7 @@
     { id: "university", title: "Üniversite: OSTİM", sub: "Görünümler, fakülteler, aday, haberler", build: university },
     { id: "firm", title: "Firma: HAVELSAN", sub: "Akademisyenler, projeler, ilanlar, haberler", build: firm },
     { id: "research", title: "Araştırma", sub: "Konu, danışman, proje ortağı, hakem, literatür", build: research },
-    { id: "tools", title: "Araçlar", sub: "Tez kontrol, CV, karşılaştırma, kütüphanem", build: tools },
+    { id: "tools", title: "Araçlar", sub: "Tez kontrol, karşılaştırma, kütüphanem", build: tools },
     { id: "settings", title: "Ayarlar", sub: "Yapay zekâ, arama, WhatsApp, e-posta", build: settings },
   ];
 

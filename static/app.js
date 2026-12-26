@@ -7084,7 +7084,7 @@ async function loadFirmJobs(fid, refresh = false) {
         <h3 class="job-card-title">${esc(x.title)}</h3>
         <div class="job-card-meta">${x.company ? `<span>${icon("building")}${esc(x.company)}</span>` : ""}${x.location ? `<span>${icon("map")}${esc(x.location)}</span>` : ""}</div>
         ${crit.length ? `<dl class="job-card-crit">${crit.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}
-        <div class="job-card-foot">${x.description ? `<button class="btn sm" type="button" data-job-open="${i}">${icon("file")}Açıklamayı oku</button>` : "<span></span>"}
+        <div class="job-card-foot">${x.description ? `<button class="btn sm" type="button" data-job-open="${i}">${icon("file")}Açıklamayı oku</button>${x.description.trim().length >= 60 ? `<button class="btn sm primary" type="button" data-job-cv="${i}">${icon("cv")}CV'mi karşılaştır</button>` : ""}` : "<span></span>"}
           ${url ? `<a class="btn sm ghost" href="${esc(url)}" target="_blank" rel="noopener" data-job-link>${esc(x.source || "İlan")}${icon("external")}</a>` : ""}</div></article>`;
     }).join("")}</div>
     ${t.items.length ? "" : `<p class="faint" style="margin:0">LinkedIn'de şu anda açık ilan bulunamadı.</p>`}
@@ -7096,7 +7096,10 @@ async function loadFirmJobs(fid, refresh = false) {
   });
   const open = (card) => { const x = t.items[+card.dataset.job]; if (x) openJobModal(x); };
   box.querySelectorAll(".job-card").forEach((card) => {
-    card.onclick = (e) => { if (!e.target.closest("[data-job-link]")) open(card); };
+    card.onclick = (e) => {
+      if (e.target.closest("[data-job-link]")) return;
+      if (e.target.closest("[data-job-cv]")) openCvMatch(t.items[+card.dataset.job]); else open(card);
+    };
     card.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === card) { e.preventDefault(); open(card); } };
   });
   hydrateIcons(box);
@@ -7111,9 +7114,9 @@ function openJobModal(x) {
     <div class="chips" style="margin-bottom:14px"><span class="chip ${kindTone}">${esc(x.kind)}</span>${x.source ? `<span class="chip">${esc(x.source)}</span>` : ""}</div>
     ${crit.length ? `<dl class="job-modal-crit">${crit.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}
     <div class="job-modal-desc">${x.description ? esc(x.description) : `<span class="faint">Bu ilanın açıklaması alınamadı.</span>`}</div>
-    <div class="modal-footer"><button class="btn" type="button" data-close>Kapat</button>${x.description ? `<button class="btn" type="button" data-job-cv>${icon("cv")}CV'mi karşılaştır</button>` : ""}${url ? `<a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener">${icon("external")}${esc(x.source || "İlan")} sayfasında aç</a>` : ""}</div></div>`);
+    <div class="modal-footer"><button class="btn" type="button" data-close>Kapat</button>${(x.description || "").trim().length >= 60 ? `<button class="btn" type="button" data-job-cv>${icon("cv")}CV'mi karşılaştır</button>` : ""}${url ? `<a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener">${icon("external")}${esc(x.source || "İlan")} sayfasında aç</a>` : ""}</div></div>`);
   const cv = $(".modal-box [data-job-cv]");
-  if (cv) cv.onclick = () => { cvPosting(x); closeModal(); location.hash = "#/cv"; };
+  if (cv) cv.onclick = () => openCvMatch(x);
   $(".modal-box").setAttribute("aria-labelledby", "jobModalTitle");
 }
 // AB projeleri (CORDIS açık verisi): firmanın koordinatör ya da katılımcı olduğu projeler.
@@ -7200,7 +7203,7 @@ function route() {
     location.replace(`#/kutuphane?tab=${parts[0] === "favori-makaleler" ? "papers" : "people"}`); return undefined;
   }
   setNav({ akademisyenler: "akademisyenler", profil: "akademisyenler", is: "akademisyenler", universiteler: "universiteler", universite: "universiteler", kurum: "universiteler",
-    firmalar: "firmalar", firma: "firmalar", ara: "ara", kutuphane: "kutuphane", sistem: "sistem", danisman: "ara", ortak: "ara", karsilastir: "karsilastir", hakem: "ara", literatur: "ara", "tez-kontrol": "tez-kontrol", cv: "cv" }[parts[0]] || (parts.length ? "" : "home"));
+    firmalar: "firmalar", firma: "firmalar", ara: "ara", kutuphane: "kutuphane", sistem: "sistem", danisman: "ara", ortak: "ara", karsilastir: "karsilastir", hakem: "ara", literatur: "ara", "tez-kontrol": "tez-kontrol" }[parts[0]] || (parts.length ? "" : "home"));
   switch (parts[0]) {
     case "ara": return viewSearch(params.get("q") || "", params.get("sources") || "");
     case "kurum": return viewDirectory(params.get("u") || "");
@@ -7220,7 +7223,6 @@ function route() {
     case "hakem": return viewReviewer(params);
     case "literatur": return viewLiterature(params);
     case "tez-kontrol": return viewThesis(params);
-    case "cv": return viewCv();
     default: return viewHome();
   }
 }
@@ -7348,7 +7350,7 @@ $("#themeBtn").addEventListener("click", toggleTheme);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => { if (!storedTheme()) applyTheme(e.matches ? "dark" : "light"); });
 let lastRouteHash = location.hash;
 // Sidebar order: decides which way the box turns between menu pages.
-const NAV_ORDER = ["", "akademisyenler", "universiteler", "firmalar", "ara", "danisman", "hakem", "ortak", "literatur", "tez-kontrol", "cv", "karsilastir", "kutuphane", "sistem"];
+const NAV_ORDER = ["", "akademisyenler", "universiteler", "firmalar", "ara", "danisman", "hakem", "ortak", "literatur", "tez-kontrol", "karsilastir", "kutuphane", "sistem"];
 const routeInfo = (hash) => {
   const parts = (hash || "#/").slice(1).split("?")[0].split("/").filter(Boolean);
   return { key: parts[0] || "", path: parts.join("/"), detail: ["profil", "is", "universite", "kurum", "firma"].includes(parts[0]) };

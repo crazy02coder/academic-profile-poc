@@ -108,7 +108,6 @@ _ASK = {
     "hakem": ("Hangi konudaki makale için hakem arıyorsunuz?", "Hangi konudaki makale için hakem arıyorsun?"),
     "literatur": ("Hangi soruyu araştırıyorsunuz?", "Hangi soruyu araştırıyorsun?"),
     "tez-kontrol": ("Tezinizi bu sayfadan yükleyebilirsiniz. Tezinizle ilgili nasıl yardımcı olabilirim?", "Tezini bu sayfadan yükleyebilirsin. Tezinle ilgili nasıl yardımcı olabilirim?"),
-    "cv": ("CV'nizi bu sayfadan yükleyip bir ilanla karşılaştırabilirsiniz. Nasıl yardımcı olabilirim?", "CV'ni bu sayfadan yükleyip bir ilanla karşılaştırabilirsin. Nasıl yardımcı olabilirim?"),
     "karsilastir": ("Kimleri karşılaştıralım? Adlarını söylemeniz yeterli.", "Kimleri karşılaştıralım? Adlarını söylemen yeterli."),
     "kutuphane": ("Kütüphanenizdesiniz. Neyi açmamı istersiniz?", "Kütüphanendesin. Neyi açmamı istersin?"),
     "sistem": ("Ayarlar sayfasındasınız. Nasıl yardımcı olabilirim?", "Ayarlar sayfasındasın. Nasıl yardımcı olabilirim?"),

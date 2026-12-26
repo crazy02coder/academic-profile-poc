@@ -1170,12 +1170,12 @@ PAGES = {"home": ("Ana sayfa", "#/"), "people": ("Akademisyenler", "#/akademisye
          "firms": ("Firmalar", "#/firmalar"), "topics": ("Konu bul", "#/ara"), "advisor": ("Danışman bul", "#/danisman"),
          "compare": ("Karşılaştır", "#/karsilastir"), "library": ("Kütüphanem", "#/kutuphane"), "settings": ("Ayarlar", "#/sistem"),
          "partners": ("Ortak bul", "#/ortak"), "reviewers": ("Hakem bul", "#/hakem"),
-         "literature": ("Literatür tara", "#/literatur"), "thesis": ("Tez kontrol", "#/tez-kontrol"), "cv": ("CV karşılaştır", "#/cv")}
+         "literature": ("Literatür tara", "#/literatur"), "thesis": ("Tez kontrol", "#/tez-kontrol")}
 
 
 @tool("open_page", "Uygulamanın bir sayfasını açar.", "Sayfa açılıyor",
       {"section": "home | people (akademisyenler) | universities | firms | topics (konu bul) | advisor (danışman bul) | compare | library (kütüphanem) | "
-                  "settings | partners (proje ortağı bul) | reviewers (hakem bul) | literature (literatür tara) | thesis (tez kontrol) | cv (CV'yi iş ilanıyla karşılaştır)", "query": "sayfada aranacak söz (isteğe bağlı)"}, required=("section",))
+                  "settings | partners (proje ortağı bul) | reviewers (hakem bul) | literature (literatür tara) | thesis (tez kontrol)", "query": "sayfada aranacak söz (isteğe bağlı)"}, required=("section",))
 async def open_page(args: dict, ctx: Ctx) -> Out:
     key = _pick(args["section"], {k: v[0] for k, v in PAGES.items()})
     if not key:
