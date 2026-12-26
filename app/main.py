@@ -258,39 +258,41 @@ def _spawn_site_photo(job_id: str) -> None:
 
 
 async def _site_photo_later(job_id: str) -> None:
+    """Portrait from the university site: the staff card with the same name, else the person's own (identity-checked) page."""
+    from .config import USER_AGENT
+    from .org_assets import public_client, read_public
     try:
-        result = history_store.load_result(job_id) or {}
-        profile = result.get("profile") or {}
+        profile = (history_store.load_result(job_id) or {}).get("profile") or {}
         yok = profile.get("yok") or {}
-        if profile.get("photo") or yok.get("photo") or not profile.get("name"):
+        if profile.get("photo") or (profile.get("site") or {}).get("photo") or not profile.get("name"):
             return
         path = yok.get("path") or []
-        if len(path) < 2:
-            return
-        uid = yokdir.uni_id(path[0])
-        if not await yokdir._university(uid):
-            return
-        found = await university_site_photos(uid, path[1], path[2] if len(path) > 2 else "")
         tokens = lambda value: tuple(sorted(yokdir.name_tokens(value)))  # noqa: E731 — ad birebir (sıra önemsiz) eşleşmeli
-        want = tokens(profile["name"])
-        src = next((url for name, url in (found.get("photos") or {}).items() if tokens(name) == want), "")
+        want, src = tokens(profile["name"]), ""
+        if len(path) > 1 and await yokdir._university(yokdir.uni_id(path[0])):
+            found = await university_site_photos(yokdir.uni_id(path[0]), path[1], path[2] if len(path) > 2 else "")
+            src = next((url for name, url in (found.get("photos") or {}).items() if tokens(name) == want), "")
         if not src:
-            return
-        from .config import USER_AGENT
-        from .org_assets import public_client, read_public
-        async with public_client(timeout=15, headers={"User-Agent": USER_AGENT}) as client:
-            raw, mime, _ = await read_public(client, src, 3_000_000)
-        if not (mime or "").startswith("image/") or len(raw) < 800:
-            return
+            page = await person_page.find(profile_refresh.restore_profile(profile), wait=SITE_TIMEOUT)
+            words = profile["name"].split()  # the page may leave out the middle name
+            src = (await profile_refresh._page_info(page, f"{words[0]} {words[-1]}")).get("photo", "") if page else ""
+        photo = ""
+        if src:
+            async with public_client(timeout=15, headers={"User-Agent": USER_AGENT}) as client:
+                raw, mime, _ = await read_public(client, src, 3_000_000)
+            if (mime or "").startswith("image/") and len(raw) >= 800:
+                photo = f"data:{mime.split(';')[0]};base64,{base64.b64encode(raw).decode()}"
         # Bu arada kayıt yenilenmiş olabilir: en güncelini okuyup yalnız fotoğrafı yaz
-        result = history_store.load_result(job_id) or result
-        target = result.get("profile") or {}
-        if target.get("photo") or (target.get("yok") or {}).get("photo"):
+        result = history_store.load_result(job_id)
+        target = (result or {}).get("profile") or {}
+        if not target or target.get("photo"):
             return
-        target["photo"] = f"data:{mime.split(';')[0]};base64,{base64.b64encode(raw).decode()}"
-        target.setdefault("provenance", {})
-        if isinstance(target["provenance"], dict):
-            target["provenance"]["photo"] = src
+        target["photo_checked"] = time.time()
+        if photo:
+            target["photo"] = photo
+            target.setdefault("provenance", {})
+            if isinstance(target["provenance"], dict):
+                target["provenance"]["photo"] = src
         history_store.save_result(job_id, result)
         if job_id in JOBS:
             JOBS[job_id]["result"] = result
@@ -1094,14 +1096,27 @@ async def analyze_job(jid: str):
 _PHOTO_RUNS: dict = {"mtime": None, "orcid": {}, "name": {}}
 
 
-def _photo_from_other_run(profile: dict, jid: str) -> list:
+PHOTO_LABELS = {"yok": "YÖK Akademik", "site": "Kurum sayfası"}  # in order of priority; without either the initials stay
+PHOTO_RECHECK = 30 * 86400
+
+
+def _own_photos(profile: dict) -> dict:
+    """Portraits stored in one record: {"yok": …, "site": …}, only those that exist."""
+    found = {"yok": (profile.get("yok") or {}).get("photo"),
+             "site": profile.get("photo") or (profile.get("site") or {}).get("photo")}
+    if found["site"] == found["yok"]:
+        found["site"] = ""
+    return {k: v for k, v in found.items() if isinstance(v, str) and v}
+
+
+def _photo_from_other_run(profile: dict, jid: str) -> dict:
     """Kayıtlı profiller arasında aynı ORCID'li (yoksa aynı adlı) ve fotoğrafı olan kaydın fotoğraf alanları. Dizin,
     runs klasörü değişince yeniden kurulur."""
     from .config import RUNS_DIR
     try:
         mtime = RUNS_DIR.stat().st_mtime
     except OSError:
-        return []
+        return {}
     if _PHOTO_RUNS["mtime"] != mtime:
         by_orcid, by_name = {}, {}
         for path in RUNS_DIR.glob("*.json"):
@@ -1109,65 +1124,100 @@ def _photo_from_other_run(profile: dict, jid: str) -> list:
                 other = (json.loads(path.read_text()).get("profile") or {})
             except (OSError, ValueError):
                 continue
-            photos = [x for x in (other.get("photo"), (other.get("yok") or {}).get("photo")) if isinstance(x, str) and x]
-            if not photos:
-                continue
+            photos = _own_photos(other)
             if other.get("orcid"):
-                by_orcid.setdefault(other["orcid"], photos)
+                by_orcid[other["orcid"]] = {**photos, **by_orcid.get(other["orcid"], {})}
             if other.get("name"):
-                by_name.setdefault(fold(other["name"]), photos)
+                by_name[fold(other["name"])] = {**photos, **by_name.get(fold(other["name"]), {})}
         _PHOTO_RUNS.update(mtime=mtime, orcid=by_orcid, name=by_name)
     if profile.get("orcid") and profile["orcid"] in _PHOTO_RUNS["orcid"]:
         return _PHOTO_RUNS["orcid"][profile["orcid"]]
-    return _PHOTO_RUNS["name"].get(fold(profile.get("name") or ""), []) if not profile.get("orcid") else []
+    return _PHOTO_RUNS["name"].get(fold(profile.get("name") or ""), {}) if not profile.get("orcid") else []
+
+
+async def _photos_of(jid: str) -> dict:
+    """Portraits of a person by source; what this record lacks is taken from another record of the same person."""
+    profile = (_result_for(jid) or {}).get("profile") or {}
+    found = _own_photos(profile)
+    if len(found) < len(PHOTO_LABELS):
+        found = {**await asyncio.to_thread(_photo_from_other_run, profile, jid), **found}
+    return found
+
+
+async def _portrait(candidate: str) -> tuple[bytes, str] | None:
+    """Stored portrait (embedded or an address) as bytes; None when it is not a readable image."""
+    import io
+    from PIL import Image
+    raw, mime = b"", ""
+    if match := re.fullmatch(r"data:(image/[a-z+]+);base64,(.+)", candidate, re.S):
+        try:
+            raw, mime = base64.b64decode(match[2], validate=True), match[1]
+        except ValueError:
+            return None
+    elif re.fullmatch(r"https?://[^\s<>\"']+", candidate):
+        # Adres olarak kayıtlı görsel sunucu üzerinden verilir: tarayıcının doğrudan yükleyemediği görseller de görünür.
+        from .config import USER_AGENT
+        from .org_assets import public_client, read_public
+        try:
+            async with public_client(timeout=12, headers={"User-Agent": USER_AGENT}) as client:
+                raw, mime, _ = await read_public(client, candidate, 3_000_000)
+        except (httpx.HTTPError, ValueError, OSError):
+            return None
+        if not (mime or "").startswith("image/") or len(raw) < 800:
+            return None
+    try:
+        with Image.open(io.BytesIO(raw)) as portrait:
+            portrait.verify()
+    except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+        return None
+    return raw, mime
 
 
 @app.get("/api/jobs/{jid}/photo")
-async def job_photo(jid: str):
-    """Serve the largest stored original portrait, without upscaling thumbnails."""
-    import io
-    from PIL import Image
-    result = _result_for(jid)
-    profile = (result or {}).get("profile") or {}
-    candidates = [profile.get("photo"), (profile.get("yok") or {}).get("photo")]
-    if not any(isinstance(c, str) and c for c in candidates):
-        # Bu kayıtta fotoğraf yok (hafif modla yenilenmiş profil): aynı kişinin (ORCID ya da ad) başka kaydındaki fotoğraf.
-        other = await asyncio.to_thread(_photo_from_other_run, profile, jid)
-        if other:
-            candidates = other
-    best = None
-    for candidate in candidates:
-        if not isinstance(candidate, str):
-            continue
-        match = re.fullmatch(r"data:(image/[a-z+]+);base64,(.+)", candidate, re.S)
-        if not match:
-            continue
-        try:
-            raw = base64.b64decode(match[2], validate=True)
-            with Image.open(io.BytesIO(raw)) as portrait:
-                area = portrait.width * portrait.height
-            if best is None or area > best[0]:
-                best = (area, raw, match[1])
-        except (ValueError, OSError):
-            continue
-    if best is None:
-        # Fotoğraf gömülü değil, adres olarak kayıtlı (kurum sayfasındaki ya da YÖK'teki görselin bağlantısı): sunucu
-        # üzerinden verilir. Böylece profil ve liste görünümleri aynı adresten fotoğrafı alır; tarayıcının doğrudan
-        # yükleyemediği (http, bağlantı koruması) görseller de görünür.
-        from .config import USER_AGENT
-        from .org_assets import public_client, read_public
-        for candidate in candidates:
-            if not isinstance(candidate, str) or not re.fullmatch(r"https?://[^\s<>\"']+", candidate):
-                continue
-            try:
-                async with public_client(timeout=12, headers={"User-Agent": USER_AGENT}) as client:
-                    raw, mime, _ = await read_public(client, candidate, 3_000_000)
-            except (httpx.HTTPError, ValueError, OSError):
-                continue
-            if (mime or "").startswith("image/") and len(raw) >= 800:
-                return Response(raw, media_type=mime, headers={"Cache-Control": "public, max-age=3600"})
+async def job_photo(jid: str, source: str = ""):
+    """The portrait of the asked source; without one, YÖK first and then the university page."""
+    found = await _photos_of(jid)
+    for key in ([source] if source else PHOTO_LABELS):
+        if found.get(key) and (portrait := await _portrait(found[key])):
+            return Response(portrait[0], media_type=portrait[1], headers={"Cache-Control": "public, max-age=3600"})
+    raise HTTPException(404)
+
+
+async def _ensure_yok_photo(jid: str) -> None:
+    """YÖK's new site gives the portrait at a separate address; it is read once and stored in the record."""
+    from . import hogwarts
+    profile = (_result_for(jid) or {}).get("profile") or {}
+    yok = profile.get("yok") or {}
+    key = history_store.profile_key((profile.get("links") or {}).get("yok"))
+    if jid == hogwarts.JOB_ID or yok.get("photo") or not key.startswith("yok-") or time.time() - (yok.get("photo_checked") or 0) < PHOTO_RECHECK:
+        return
+    raw = await _yok_photo_bytes(key[4:])
+    result = history_store.load_result(jid) if raw is not None else None
+    if not result or not result.get("profile"):
+        return
+    target = result["profile"].get("yok") or {}
+    result["profile"]["yok"] = target
+    target["photo_checked"] = time.time()
+    if raw:
+        target["photo"] = f"data:image/jpeg;base64,{base64.b64encode(raw).decode()}"
+    history_store.save_result(jid, result)
+    if jid in JOBS:
+        JOBS[jid]["result"] = result
+
+
+@app.get("/api/jobs/{jid}/photos")
+async def job_photos(jid: str):
+    """Every portrait of the person with its source, by priority. `pending`: the university site is still being read."""
+    from . import hogwarts
+    profile = (_result_for(jid) or {}).get("profile") or {}
+    if not profile:
         raise HTTPException(404)
-    return Response(best[1], media_type=best[2], headers={"Cache-Control": "public, max-age=3600"})
+    await _ensure_yok_photo(jid)
+    found = await _photos_of(jid)
+    if jid != hogwarts.JOB_ID and not found.get("site") and time.time() - (profile.get("photo_checked") or 0) > PHOTO_RECHECK:
+        _spawn_site_photo(jid)
+    return {"photos": [{"source": k, "label": label, "url": f"/api/jobs/{jid}/photo?v=5&source={k}"}
+                       for k, label in PHOTO_LABELS.items() if found.get(k)], "pending": jid in _PHOTO_TASKS}
 
 
 @app.post("/api/jobs/{jid}/patents")
@@ -1463,6 +1513,26 @@ _YOK_PHOTOS: dict[str, bytes] = {}
 _YOK_PHOTO_GATE = asyncio.Semaphore(1)
 
 
+async def _yok_photo_bytes(guid: str) -> bytes | None:
+    """Portrait bytes from YÖK; b"" when the person has none, None when YÖK could not be reached."""
+    # YÖK fotoğrafı ayrı bir uçtan verir; uç yalnız görsel isteyen (Accept: image/*) isteğe yanıt verir, yoksa 406 döner.
+    # İstekler tek tek gider: aynı anda yığılan istekler YÖK'ün bağlantıyı kesmesine yol açar.
+    async with _YOK_PHOTO_GATE:
+        if guid not in _YOK_PHOTOS:
+            if yokdir.paused():
+                return None
+            try:
+                async with yokdir._client(15) as client:
+                    r = await client.get(f"{yokdir.API}/akademisyen/{guid}/fotograf", headers={"Accept": "image/*,*/*"})
+            except Exception as exc:  # noqa: BLE001 — YÖK'e ulaşılamadı; sonra yeniden denenir
+                logger.warning("YÖK fotoğrafı okunamadı (%s): %s", guid, type(exc).__name__)
+                return None
+            if r.status_code >= 500 or r.status_code in (403, 429):
+                return None  # a refusal is not "no photo"
+            _YOK_PHOTOS[guid] = r.content if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") else b""
+    return _YOK_PHOTOS[guid]
+
+
 @app.get("/api/yok-photo/{guid}")
 async def yok_photo(guid: str):
     """YÖK Akademik'teki profil fotoğrafı (iş birliği kartları için); oturum boyunca bellekte saklanır."""
@@ -1470,22 +1540,10 @@ async def yok_photo(guid: str):
     from . import yokdir
     if not re.fullmatch(r"[A-Za-z0-9-]{8,64}", guid):
         raise HTTPException(422, "Geçersiz kimlik.")
-    # YÖK fotoğrafı ayrı bir uçtan verir; uç yalnız görsel isteyen (Accept: image/*) isteğe yanıt verir, yoksa 406 döner.
-    # İstekler tek tek gider ve sigorta atmışken hiç atılmaz: aynı anda yığılan istekler YÖK'ün bağlantıyı kesmesine yol açar.
-    async with _YOK_PHOTO_GATE:
-        if guid not in _YOK_PHOTOS:
-            if yokdir.paused():
-                raise HTTPException(404, "YÖK şu an beklemede.")
-            try:
-                async with yokdir._client(15) as client:
-                    r = await client.get(f"{yokdir.API}/akademisyen/{guid}/fotograf", headers={"Accept": "image/*,*/*"})
-                _YOK_PHOTOS[guid] = r.content if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") else b""
-            except Exception as exc:  # noqa: BLE001 — YÖK'e ulaşılamadı; sonra yeniden denenir
-                logger.warning("YÖK fotoğrafı okunamadı (%s): %s", guid, type(exc).__name__)
-                raise HTTPException(404, "Fotoğraf okunamadı.") from None
-    if not _YOK_PHOTOS[guid]:
-        raise HTTPException(404, "Fotoğraf yok.")
-    return Response(_YOK_PHOTOS[guid], media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+    raw = await _yok_photo_bytes(guid)
+    if not raw:
+        raise HTTPException(404, "Fotoğraf okunamadı." if raw is None else "Fotoğraf yok.")
+    return Response(raw, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
 
 @app.get("/api/whatsapp/contacts")

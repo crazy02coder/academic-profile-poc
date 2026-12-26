@@ -564,17 +564,23 @@ body :is(.toast,.welcome-toast,.wos-verification-launcher) {border-radius:16px;b
   border-radius:18px;align-content:stretch;overflow:hidden;color:white
 }
 #view .profile-hero.identity-hero .kpis .kpi,#view [data-workspace="firma"] .stat-row .stat {
-  display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
   border:0!important;background:#ffffff0d;box-shadow:none;padding:12px 16px;border-radius:9px;min-width:0
 }
 #view .profile-hero.identity-hero .kpis .kpi b,#view [data-workspace="firma"] .stat-row .stat b {
   color:white;font:600 26px/1.15 var(--font-ui);font-variant-numeric:tabular-nums
 }
-#view .profile-hero.identity-hero .kpis .kpi.kpi-h b {font-size:15px}
+#view .profile-hero.identity-hero .kpis .kpi.kpi-h b {font-size:15px;justify-content:center;flex-wrap:wrap;max-width:100%}
+#view .profile-hero.identity-hero .kpis .kpi>span,
+#view [data-workspace="firma"] .identity-hero .stat-row .stat>span {
+  margin-top:5px;max-width:100%;line-height:1.4;text-wrap:balance;overflow-wrap:anywhere
+}
 #view .profile-hero .kpis .kpi>span,#view .profile-hero .kpis .kpi small,#view [data-workspace="firma"] .stat-row .stat span {color:#ffffffdf;font-size:12px}
 #view [data-workspace="firma"] .identity-hero .stat-row {grid-template-columns:repeat(2,minmax(0,1fr))}
 #view [data-workspace="firma"] .stat-row .stat.src {grid-column:1/-1}
-#view [data-workspace="firma"] .stat-row .stat.src b {font-size:14px;overflow-wrap:anywhere}
+#view [data-workspace="firma"] .stat-row .stat.src b {
+  max-width:100%;font-size:14px;line-height:1.55;text-align:center;text-wrap:balance;overflow-wrap:anywhere
+}
 #view .identity-hero .kpis .kpi b [data-count] {font:inherit;color:inherit}
 #view .detail-layout {display:grid;grid-template-columns:214px minmax(0,1fr);align-items:start;gap:20px;min-width:0}
 #view .detail-layout>.tabs {

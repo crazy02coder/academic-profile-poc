@@ -4706,6 +4706,29 @@ function mountSlider(box) {
   box.onmouseenter = () => clearInterval(timer); box.onmouseleave = start;
   show(0); start();
 }
+// Portraits by source (YÖK first, then the university page). With more than one the frame looks like a stack.
+async function loadPortraits(button, jobId, round = 0) {
+  let data;
+  try { data = await api(`/api/jobs/${encodeURIComponent(jobId)}/photos`, { quiet: true }); } catch { return; }
+  const loaded = (await Promise.all((data.photos || []).map((p) => new Promise((done) => {
+    const probe = new Image();
+    probe.onload = () => done(p); probe.onerror = () => done(null); probe.src = p.url;
+  })))).filter(Boolean);
+  if (!button.isConnected) return;
+  if (loaded.length) {
+    let img = $("img", button);
+    if (!img) { img = new Image(); img.alt = ""; $(".av", button).append(img); }
+    if (img.getAttribute("src") !== loaded[0].url) img.src = loaded[0].url;
+  }
+  button.portraits = loaded;
+  button.classList.toggle("multi", loaded.length > 1);
+  $(".ph-count", button)?.remove();
+  if (loaded.length > 1) {
+    button.insertAdjacentHTML("beforeend", `<span class="ph-count" aria-hidden="true">${loaded.length} foto</span>`);
+    button.setAttribute("aria-label", `${loaded.length} fotoğraf ve iletişim`);
+  }
+  if (data.pending && round < 5) setTimeout(() => button.isConnected && loadPortraits(button, jobId, round + 1), 5000);
+}
 // Profil fotoğrafı büyür; yanında iletişim düğmeleri çıkar
 function photoPop(src, linksHtml) {
   const layer = document.createElement("div");
@@ -4714,27 +4737,46 @@ function photoPop(src, linksHtml) {
   layer.innerHTML = `<div class="folder-scrim"></div><div class="pp-card" role="dialog" aria-label="Fotoğraf ve iletişim"><button class="icon-btn pp-close" type="button" aria-label="Kapat">${icon("x")}</button><div class="pp-photo">${img ? `<img src="${esc(img.src)}" alt="">` : src.innerHTML}</div>
     <div class="pp-links">${linksHtml || `<span class="faint">İletişim bilgisi yok.</span>`}</div></div>`;
   document.body.appendChild(layer); hydrateIcons(layer);
-  const portrait = $(".pp-photo img", layer);
-  if (portrait) {
-    // Çerçeve fotoğrafın en-boy oranını alır ve fotoğraf çerçeveyi tam doldurur; küçük görsel (YÖK küçük resmi) en çok
-    // iki katına büyütülür, büyük görsel 240×320'yi aşmaz.
-    const fit = () => {
-      const nw = portrait.naturalWidth || 128, nh = portrait.naturalHeight || 160, ratio = nh / nw;
-      let w = Math.min(240, Math.max(150, nw * 2)), h = w * ratio;
-      if (h > 320) { h = 320; w = h / ratio; }
-      Object.assign(portrait.parentElement.style, { width: `${Math.round(w)}px`, height: `${Math.round(h)}px`, aspectRatio: "auto" });
+  const portrait = $(".pp-photo img", layer), shots = src.portraits || [];
+  if (portrait && shots.length > 1) {
+    const frame = portrait.parentElement, gallery = document.createElement("div");
+    gallery.className = "pp-gallery";
+    frame.replaceWith(gallery); gallery.append(frame);
+    gallery.insertAdjacentHTML("beforeend", `<div class="pp-sources" role="group" aria-label="Fotoğraf kaynağı">${shots.map((s, i) => `<button type="button" data-shot="${i}" aria-pressed="${!i}">${esc(s.label)}</button>`).join("")}</div>`);
+    let at = 0;
+    const show = (i) => {
+      at = (i + shots.length) % shots.length; portrait.src = shots[at].url;
+      gallery.querySelectorAll("[data-shot]").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.shot) === at)));
     };
-    portrait.addEventListener("load", fit); if (portrait.complete) fit();
+    gallery.onclick = (e) => { const b = e.target.closest("[data-shot]"); show(b ? Number(b.dataset.shot) : at + 1); };
+  }
+  if (portrait) {
+    const fit = () => {
+      const { naturalWidth: w, naturalHeight: h } = portrait;
+      if (!w || !h) return;
+      const scale = Math.min(1, 240 / w, 320 / h, innerWidth * .65 / w);
+      Object.assign(portrait.parentElement.style, {
+        width: Math.floor(w * scale) + "px", height: Math.floor(h * scale) + "px"
+      });
+    };
+    portrait.addEventListener("load", fit);
+    if (portrait.complete) fit();
+    if (img && shots.length < 2) {
+      const sync = () => { portrait.src = img.src; };
+      img.addEventListener("load", sync);
+      layer.addEventListener("portraitclose", () => img.removeEventListener("load", sync), { once: true });
+    }
   }
   const card = $(".pp-card", layer), scrim = $(".folder-scrim", layer);
   revealCard(card, scrim);
   const close = () => {
     document.removeEventListener("keydown", onKey);
+    layer.dispatchEvent(new Event("portraitclose"));
     dismissCard(card, () => layer.remove(), scrim);
   };
   const onKey = (e) => { if (e.key === "Escape") close(); };
   document.addEventListener("keydown", onKey);
-  layer.addEventListener("click", (e) => { if (!e.target.closest(".pp-links a")) close(); });
+  layer.addEventListener("click", (e) => { if (!e.target.closest(".pp-links a, .pp-gallery")) close(); });
 }
 function evidence(ids) {
   return (ids || []).map((id) => {
@@ -4971,7 +5013,11 @@ function renderProfile(r, chat) {
     <div class="panel" data-panel="score"><div id="scoreBox" class="t-score" data-job-id="${esc(r.job_id || "")}"></div></div>`);
 
   mountSlider($("#phSlider"));
-  $("#phPhoto").onclick = () => photoPop($("#phPhoto"), links);
+  const photoButton = $("#phPhoto");
+  photoButton.onclick = () => photoPop(photoButton, links);
+  if (r.job_id) {
+    loadPortraits(photoButton, r.job_id);
+  }
   // Yayın kaynaklarından (OpenAlex, Crossref…) gelen bir kayıt aslında patentse (türü patent ya da başlığı YÖK/EPO patentleriyle
   // aynı) yayın listesinde değil, Patentler sekmesinde gösterilir; aynı iş iki yerde görünmez.
   const patentKeys = () => new Set([...(sec.patents || []).map((x) => x.title), ...[...(r.patents?.items || []), ...(r.patents?.possible || [])].flatMap((x) => [x.title, x.title_en])].filter(Boolean).map(fold));

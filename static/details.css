@@ -243,7 +243,18 @@
   box-shadow:0 0 0 1px var(--line),0 12px 25px -12px #082e5752!important;
 }
 #view #phPhoto .av {border-radius:0;background:var(--primary-soft);color:var(--primary)}
-#view #phPhoto .av img {width:100%;height:100%;object-fit:cover;object-position:50% 22%;border-radius:0}
+#view #phPhoto .av img {width:100%;height:100%;object-fit:scale-down;object-position:center;border-radius:0;background:var(--surface-2)}
+#view #phPhoto:hover {transform:none}
+.photo-pop .pp-photo img {object-fit:scale-down;object-position:center}
+/* Birden fazla fotoğraf: üst üste duran kartlar ve sayı */
+#view [data-workspace="profil"] #phPhoto.identity-avatar.multi {
+  box-shadow:0 0 0 1px var(--line),7px -6px 0 -1px var(--primary-soft),7px -6px 0 0 var(--line-2,var(--line)),13px -11px 0 -3px var(--surface-2),13px -11px 0 -2px var(--line),0 12px 25px -12px #082e5752!important;
+}
+#phPhoto .ph-count {position:absolute;right:6px;bottom:6px;z-index:2;padding:3px 8px;border-radius:999px;background:#0b2545d9;color:#fff;font-size:11px;font-weight:700;line-height:1.3}
+.pp-gallery {display:flex;flex-direction:column;align-items:center;gap:14px;cursor:pointer}
+.pp-sources {display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.pp-sources button {min-height:36px;padding:0 13px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);color:var(--text-2);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.pp-sources button[aria-pressed="true"] {background:var(--primary);border-color:var(--primary);color:#fff}
 #view .profile-hero .identity-info .ph-title {color:var(--primary);letter-spacing:.12em;font-weight:700}
 #view .profile-hero .identity-info .identity-mail {font-size:14px;overflow-wrap:anywhere;color:var(--link)}
 #view .profile-hero .identity-info .ph-lines {font-size:14px;color:var(--text-2)}
