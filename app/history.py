@@ -1,6 +1,7 @@
 """Kalıcı sohbet geçmişi ve profil sonuçları (data/chats, runs/)."""
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
@@ -10,7 +11,7 @@ from urllib.parse import parse_qsl, urlparse
 
 from . import shared_cache
 from .config import ROOT, RUNS_DIR
-from .text import fold
+from .text import fold, name_tokens
 
 CHATS_DIR = ROOT / "data" / "chats"
 PROFILES_DIR = ROOT / "data" / "profiles"  # ortak depoya giden profil kopyaları (yök-kimliği / adres özeti adıyla)
@@ -37,8 +38,46 @@ def create(job_id: str, result: dict) -> dict:
     return chat
 
 
+def names_clash(a: str | None, b: str | None) -> bool:
+    """Two names without one common word are two people; a changed surname or a missing first name is not a clash."""
+    a, b = set(name_tokens(a or "")), set(name_tokens(b or ""))
+    return bool(a and b and not a & b)
+
+
+@functools.lru_cache(maxsize=512)
+def clean_institution(text: str) -> str:
+    """"Social Media OSTİM Teknik Üniversitesi" -> "OSTİM Teknik Üniversitesi": old records took it from a page title."""
+    from . import yokdir
+    from .patents import UNI_WORDS, _norm, _university_of
+    rows = (yokdir._stale("universities2") or []) if text else []
+    known = _university_of(text, [(u["name"], set(_norm(u["name"]).split()) - UNI_WORDS) for u in rows])
+    if not known or len(_norm(known).split()) >= len(_norm(text).split()):
+        return text
+    return yokdir.tr_title(known)
+
+
+def apply_yok_identity(result: dict, name: str, university: str, department: str) -> bool:
+    """Name, university and department as YÖK lists them now, over what an old scan guessed. True when something changed."""
+    from .discover import tr_title
+    prof = result.get("profile") or {}
+    if names_clash(prof.get("name"), name):
+        return False
+    before = [prof.get(k) for k in ("name", "institution", "department")]
+    if set(name_tokens(prof.get("name") or "")) < set(name_tokens(name or "")):
+        prof["name"] = name  # YÖK has the full name
+    for field, value in (("institution", university), ("department", department)):
+        source = ((prof.get("provenance") or {}).get(field) or {}).get("source")
+        if value and fold(value) != fold(prof.get(field) or "") and (source != "yok" or not prof.get(field)):
+            prof[field] = tr_title(value)
+            prof.setdefault("provenance", {})[field] = {"source": "yok", "url": (prof.get("links") or {}).get("yok", "")}
+            (prof.get("verification") or {}).pop(field, None)
+    return before != [prof.get(k) for k in ("name", "institution", "department")]
+
+
 def same_person(a: dict, b: dict) -> bool:
     """Önce YÖK/ORCID; ad+kurum yedeğinde bölüm ve kişi sayfası çelişkisini reddet."""
+    if names_clash(a.get("name"), b.get("name")):
+        return False  # an old record tied to someone else's YÖK page
     def ids(prof: dict) -> tuple[str, str]:
         links = prof.get("links") or {}
         yok = YOK_ID_RE.search(links.get("yok") or "")
@@ -290,6 +329,8 @@ def load_result(job_id: str) -> dict | None:
     scholar = ((result.get("recon") or {}).get("sources_meta") or {}).get("scholar") or {}
     if scholar.get("mode") == "search":
         scholar["citations"] = None  # the sum of a few name-search hits, not the person's Scholar citations
+    if (prof := result.get("profile") or {}).get("institution"):
+        prof["institution"] = clean_institution(prof["institution"])
     merge_same_works(result)
     return clean_theses(result)  # older records: theses of namesakes are dropped on reading
 

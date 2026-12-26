@@ -288,6 +288,8 @@ def _institution(sel) -> str:
     if not candidates:
         return ""
     best = max(set(candidates), key=lambda c: (candidates.count(c), -len(c)))
+    from .history import clean_institution
+    best = clean_institution(best)  # the words before the name ("Social Media …") are page text
     return tr_title(best) if best.isupper() else best
 
 

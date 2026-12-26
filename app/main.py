@@ -924,6 +924,21 @@ async def _partial_pipeline(job: dict, data: JobIn, sections: set[str]):
         _emit(job, {"type": "end"})
 
 
+def _with_yok_identity(data: JobIn, result: dict) -> dict:
+    """The person was picked from YÖK's list: the saved record takes the name, university and department shown there."""
+    from .sources import yok_guid
+    guid = yok_guid(data.yok_url)
+    if guid and guid == yok_guid((result["profile"].get("links") or {}).get("yok", "")) \
+            and history_store.apply_yok_identity(result, data.name, data.university, data.department):
+        history_store.refresh(result.get("chat_id") or "", result["job_id"], result)
+        history_store.save_result(result["job_id"], result)
+        for job in JOBS.values():
+            if (job.get("result") or {}).get("job_id") == result["job_id"]:
+                job["result"] = result
+        KB_CACHE.pop(result["job_id"], None)
+    return result
+
+
 def _saved_profile(data: JobIn) -> dict | None:
     """Aynı YÖK profilinin (yoksa aynı kurum sayfasının) tam kaydı; tam profil istenirken yalnız yayınları taranmış (light) kayıt sayılmaz."""
     keys = {k.rstrip("/") for k in (data.yok_url, data.url) if k}
@@ -935,14 +950,16 @@ def _saved_profile(data: JobIn) -> dict | None:
             continue  # yalnız bazı bölümleri toplanmış kayıt, istenenleri karşılamıyor
         prof, inp = result.get("profile") or {}, result.get("input") or {}
         mine = {str(k).rstrip("/") for k in ((prof.get("links") or {}).get("yok"), inp.get("yok_url"), inp.get("url"), prof.get("source_url")) if k}
-        if keys & mine:
-            return result
+        if keys & mine and not (data.yok_url and history_store.names_clash(data.name, prof.get("name"))):
+            return _with_yok_identity(data, result)
     # Bu bilgisayarda yok: ortak depoda (başka bilgisayarda çıkarılmış) varsa yerel kayıt olarak alınır
     result = history_store.shared_profile([data.yok_url, data.url], light_ok=data.light)
-    if not result:
+    if not result or data.yok_url and history_store.names_clash(data.name, (result.get("profile") or {}).get("name")):
         return None
     # Aynı kişinin yerel kaydı varsa (ör. yalnız yayınları taranmış) yeni kayıt açılmaz, o kayıt güncellenir:
     # aynı kişi listede iki kez görünmesin. Sohbet mesajları korunur.
+    if data.yok_url:
+        history_store.apply_yok_identity(result, data.name, data.university, data.department)
     same = history_store.find_same(result.get("profile") or {})
     jid = same["job_id"] if same else uuid.uuid4().hex[:12]
     result["job_id"] = jid
