@@ -30,7 +30,7 @@ logger = logging.getLogger("akademik_iz")
 DIR = ROOT / "data" / "news"
 TTL, RETRY = 12 * 3600, 900  # a normal copy; a copy in which a source failed
 PARTS = ("own", "tr", "world")
-LIMIT = 30
+LIMIT = 50
 
 _NEWS = re.compile(r"haber|news|basin|press|bulten|medya|media|duyuru|announce", re.I)
 _RANK = (("haber", 0), ("news", 1), ("press", 2), ("basin", 2), ("bulten", 3), ("medya", 4), ("media", 4), ("duyuru", 5), ("announce", 5))
@@ -345,8 +345,8 @@ def _plain(rows: list[dict]) -> list[dict]:
 # ------------------------------------------------------------------ an academic
 # Pages that are not news: social networks, forums, contact sellers, publication indexes.
 _NOT_NEWS = re.compile(r"(?:^|\.)(?:linkedin|instagram|facebook|twitter|x|youtube|tiktok|threads|pinterest|eksisozluk|rocketreach|zoominfo|signalhire|"
-                       r"researchgate|academia|semanticscholar|scholar\.google|wikipedia|dergipark|yok\.gov|orcid|sciencedirect|springer|ieee|mdpi|"
-                       r"doktortakvimi|kitapyurdu|amazon)\.", re.I)
+                       r"researchgate|academia|semanticscholar|google|wikipedia|dergipark|yok\.gov|orcid|sciencedirect|springer|ieee|mdpi|"
+                       r"doktortakvimi|kitapyurdu|amazon|hepsiburada|trendyol)\.", re.I)
 _COMPANY_TAIL = re.compile(r"\b(?:a\.?\s?ş\.?|ltd\.?|şti\.?|inc\.?|gmbh|san\.?|tic\.?|limited şirketi|anonim şirketi)(?=\W|$).*", re.I)
 _COMMON_CAPS = {"tubitak", "turkiye", "ankara", "istanbul", "izmir", "proje", "projesi", "teydeb", "ardeb", "bilimsel", "arastirma", "universitesi",
                 "yazilim", "sistem", "sistemi", "horizon", "erasmus", "avrupa", "teknoloji"}
@@ -364,10 +364,23 @@ def _name_forms(name: str) -> list[str]:
     return list(dict.fromkeys(forms))
 
 
-class _Ties:
-    """What connects a story to this person and not to a namesake: universities, workplaces and projects."""
+# "Yülek'in “Ulusların Yükselişi” adlı kitabı": a title in quotation marks next to the word for book
+_QUOTED = r"[“\"«‘']([^“”\"«»‘’'\n]{6,90})[”\"»’']"
+_BOOK_WORD = r"(?:kitap|kitab|eser|book)"
+_BOOK_IN_TEXT = re.compile(rf"{_QUOTED}[^.“”\"\n]{{0,45}}?\b{_BOOK_WORD}|\b{_BOOK_WORD}\w*[^.“”\"\n]{{0,45}}?{_QUOTED}", re.I)
 
-    def __init__(self, profile: dict, university_names: list[str]):
+
+def _book_names(title: str) -> list[str]:
+    """The whole title and its part before the subtitle; one-word titles ("Singapur") prove nothing."""
+    whole = clean(title).strip(" .“”\"'")
+    main = re.split(r"\s*[:.–—(]\s*", whole)[0]
+    return [t for t in dict.fromkeys((whole, main)) if len(t) >= 10 and len(fold(t).split()) >= 2]
+
+
+class _Ties:
+    """What connects a story to this person and not to a namesake: universities, workplaces, projects and books."""
+
+    def __init__(self, profile: dict, university_names: list[str], publications: list[dict] = ()):
         yok = profile.get("yok") or {}
         sections = yok.get("sections") or {}
         self.name = " ".join(strip_titles(profile.get("name") or "").split())
@@ -387,7 +400,10 @@ class _Ties:
         # Project names written in capitals ("MİLGEM", "GENESIS") in the project titles
         caps = [w for t in self.projects if not t.isupper() for w in re.findall(r"\b[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ0-9-]{4,}\b", t)]
         self.codes = [w for w in caps if fold(w) not in _COMMON_CAPS | own]
-        for key in ("universities", "workplaces", "projects", "codes"):
+        self.books = [name for row in publications if row.get("type") == "book" or
+                      row.get("type") != "book-chapter" and "Bilimsel Kitap" in (row.get("labels") or [])
+                      for name in _book_names(row.get("title") or "")]
+        for key in ("universities", "workplaces", "projects", "codes", "books"):
             first: dict[str, str] = {}
             for value in getattr(self, key):
                 if fold(value):
@@ -426,8 +442,15 @@ class _Ties:
                     return True
         return False
 
+    def learn_books(self, text: str) -> None:
+        """Books missing from the record (a translation, a new edition), read from a story that is surely about this person."""
+        for m in _BOOK_IN_TEXT.finditer(text):
+            if self.named(text[max(0, m.start() - 160):m.end() + 160]):
+                known = {fold(b) for b in self.books}
+                self.books += [b for b in _book_names(m[1] or m[2]) if fold(b) not in known]
+
     def tied(self, text: str) -> bool:
-        if any(_phrase(p, text) for p in (*self.universities, *self.workplaces, *self.codes)):
+        if any(_phrase(p, text) for p in (*self.universities, *self.workplaces, *self.codes, *self.books)):
             return True
         words = set(fold(text).split())
         for title in self.projects:
@@ -448,6 +471,7 @@ async def _person_press(ties: _Ties, world: bool) -> list[dict]:
     if not world:
         searches += [("organic", f"{name} {u} {word}") for u in former[:2]]
         searches += [("organic", f"{name} {' '.join(t.split()[:6])} {word}") for t in (ties.codes or ties.projects)[:2]]
+    searches.append(("organic", f"{name} {'book' if world else 'kitabı'}"))
     if ties.short != ties.name:
         searches.append(("news", ties.name))
     searches = list(dict.fromkeys(searches))
@@ -471,16 +495,25 @@ async def _person_press(ties: _Ties, world: bool) -> list[dict]:
     picked.sort(key=lambda r: not ties.named(f"{r['title']} {r.get('snippet', '')}"))
     gate = asyncio.Semaphore(8)
 
+    texts: dict[str, str] = {}
+
     async def check(row: dict) -> bool:
-        text = f"{row['title']} {row.get('snippet', '')}"
+        text = texts[row["url"]] = f"{row['title']} {row.get('snippet', '')}"
         if ties.about(text):
             return True
         async with gate:
             page = await _page(row["url"], 10)
         if page:
             text += " " + page.selector.get_all_text(separator=" ", ignore_tags=("script", "style", "nav", "footer"))
+        texts[row["url"]] = text
         return ties.about(text)
-    keep = await asyncio.gather(*(check(r) for r in picked[:30]))
+    picked = picked[:45]
+    keep = await asyncio.gather(*(check(r) for r in picked))
+    # Second look: books named in the accepted stories settle the ones that mention nothing but the book.
+    for row, ok in zip(picked, keep):
+        if ok:
+            ties.learn_books(texts[row["url"]])
+    keep = [ok or ties.about(texts[r["url"]]) for r, ok in zip(picked, keep)]
     return _tidy(_plain([r for r, ok in zip(picked, keep) if ok]))
 
 
@@ -516,8 +549,8 @@ async def _collect(key: str, refresh: bool, build) -> dict:
                     logger.warning("Haber bölümü alınamadı (%s, %s): %s", key, part, type(value).__name__)
                     data["errors"].append(part)
                     data[part] = old.get(part) or []
-                else:
-                    data[part] = value
+                else:  # searches answer a little differently every time: a story found once stays in the list
+                    data[part] = _tidy(value + (old.get(part) or []))
             return shared_cache.save_record(path, data)
         task = _RUNNING[key] = asyncio.create_task(run())
         task.add_done_callback(lambda _: _RUNNING.pop(key, None))
@@ -567,8 +600,8 @@ async def for_university(uid: str, refresh: bool = False) -> dict | None:
     return await _collect(f"uni-{uid}", refresh, build)
 
 
-async def for_person(jid: str, profile: dict, refresh: bool = False) -> dict:
-    """An academic: a story must carry the name and one of the person's universities, workplaces or projects."""
+async def for_person(jid: str, profile: dict, refresh: bool = False, publications: list[dict] = ()) -> dict:
+    """An academic: a story must carry the name and one of the person's universities, workplaces, projects or books."""
     from . import history, hogwarts, yokdir
     institution = ((profile.get("yok") or {}).get("path") or [""])[0] or profile.get("institution") or ""
     uid = yokdir.uni_id(institution) if institution else ""
@@ -576,7 +609,7 @@ async def for_person(jid: str, profile: dict, refresh: bool = False) -> dict:
     async def build() -> dict:
         known = bool(uid and await yokdir._university(uid))
         places = (await _university_names(uid))[0] if known else []
-        ties = _Ties(profile, places or ([tr_title(institution)] if institution else []))
+        ties = _Ties(profile, places or ([tr_title(institution)] if institution else []), publications)
         if len(ties.name.split()) < 2 or jid == hogwarts.JOB_ID:
             return {p: _nothing() for p in PARTS}
 
@@ -585,7 +618,7 @@ async def for_person(jid: str, profile: dict, refresh: bool = False) -> dict:
             return [r for r in (data or {}).get("own") or [] if ties.named(r["title"])]
         return {"own": own(), "tr": _person_press(ties, False), "world": _person_press(ties, True)}
     key = history.profile_key((profile.get("links") or {}).get("yok")) or jid
-    return await _collect(f"person-v3-{key}", refresh, build)
+    return await _collect(f"person-v4-{key}", refresh, build)
 
 
 # ------------------------------------------------------------------ one story, for the dialog

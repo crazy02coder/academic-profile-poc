@@ -2501,10 +2501,10 @@ async def university_news(uid: str, refresh: bool = False):
 @app.get("/api/jobs/{jid}/news")
 async def person_news(jid: str, refresh: bool = False):
     from . import news
-    profile = (_result_for(jid) or {}).get("profile")
-    if not profile:
+    result = _result_for(jid) or {}
+    if not result.get("profile"):
         raise HTTPException(404, "Profil sonucu bulunamadı.")
-    return await news.for_person(jid, profile, refresh)
+    return await news.for_person(jid, result["profile"], refresh, result.get("publications") or [])
 
 
 @app.get("/api/firms/{fid}/teydeb")
