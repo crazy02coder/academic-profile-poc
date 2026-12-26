@@ -272,13 +272,18 @@ async def fetch_plain(url: str, timeout: int = 25) -> Page:
     """An ordinary curl request under curl's own name; it does not pretend to be a browser."""
     proc = await asyncio.create_subprocess_exec(
         "curl", "-sS", "-L", "--compressed", "--proto", "=https", "--proto-redir", "=https", "--max-time", str(timeout),
-        "-w", "\n%{http_code} %{url_effective}", "--url", url,
+        "-w", "\n%{http_code} %{url_effective} %{content_type}", "--url", url,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **hidden_process())
     out, err = await proc.communicate()
     if proc.returncode:
         raise RuntimeError(f"curl {proc.returncode}: {err.decode(errors='replace')[:120]}")
-    html, _, tail = out.decode("utf-8", errors="replace").rpartition("\n")
-    status, _, final = tail.partition(" ")
+    body, _, tail = out.rpartition(b"\n")
+    status, final, kind = (tail.decode("utf-8", errors="replace").split(" ", 2) + ["", ""])[:3]
+    charset = re.search(r"charset=[\"']?([\w-]+)", kind, re.I)  # Scholar answers in ISO-8859-1, not UTF-8
+    try:
+        html = body.decode(charset[1] if charset else "utf-8", errors="replace")
+    except LookupError:
+        html = body.decode("utf-8", errors="replace")
     return Page(url=final or url, status=int(status), html=html, via="curl", selector=parse(html, final or url))
 
 

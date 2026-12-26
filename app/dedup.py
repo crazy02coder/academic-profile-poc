@@ -2,7 +2,7 @@
 
 Klasik ER hattı: bloklama → çift puanlama → (belirsiz çiftlerde) LLM hakemliği → union-find.
   * Kesin eşleşme : aynı DOI veya aynı normalize başlık
-  * Bulanık       : rapidfuzz token_set_ratio ≥ 92 ve yıl farkı ≤ 1
+  * Bulanık       : _close_titles ve yıl farkı ≤ 1
   * Çapraz dil    : TR/EN farklı dilde, yıl ±1, ortak yazar veya aynı dergi → Gemini'ye
                     "bu iki başlık aynı makalenin çevirisi mi?" sorulur; LLM yoksa
                     sınırlı TR→EN sözlükle terim örtüşmesi kullanılır.
@@ -221,6 +221,14 @@ def clean_theses(result: dict) -> dict:
     return result
 
 
+def _close_titles(a: str, b: str) -> bool:
+    """Shared words alone are not enough: "X cycle" and "X in Africa" are two papers. The whole title must be
+    close, or one title must be the start of the other (a source that leaves out the subtitle)."""
+    if fuzz.token_set_ratio(a, b) < 92:
+        return False
+    return fuzz.token_sort_ratio(a, b) >= 85 or a.startswith(b) or b.startswith(a)
+
+
 async def resolve(records: list[dict], subject: str, llm=None, log=None) -> tuple[list[dict], dict]:
     recs = [r for r in records if r.get("title") and len(r["title"]) > 5]
     for r in recs:
@@ -254,7 +262,7 @@ async def resolve(records: list[dict], subject: str, llm=None, log=None) -> tupl
                 continue  # farklı DOI asla birleşmez
             if a["year"] and b["year"] and abs(a["year"] - b["year"]) > 1:
                 continue
-            if fuzz.token_set_ratio(title_key(a["title"]), title_key(b["title"])) >= 92 and \
+            if _close_titles(title_key(a["title"]), title_key(b["title"])) and \
                     abs(len(a["title"]) - len(b["title"])) < 0.4 * max(len(a["title"]), len(b["title"])):
                 uf.union(i, j)
                 stats["fuzzy"] += 1
