@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from typing import Literal
+from typing import Annotated, Literal
 
 from . import advisors, identity as identity_rules, rea, recipes, org_assets, student_view, student_assistant, uni_facts, firm_facts, reading, unit_names
 from .consensus import save_run, verify_papers, verify_profile
@@ -2700,19 +2700,22 @@ async def tez_detail(kayitno: str = Query(max_length=80), tezno: str = Query(max
 _TEZ_DETAIL: dict = {}
 
 
+Region = Annotated[str, Query(pattern="^(world|[A-Z]{2})$")]
+
+
 @app.get("/api/topics/trending")
-async def topics_trending(cat: str = ""):
-    """Türkiye gündemi: son 12 ayda en hızlı büyüyen konular (OpenAlex). cat verilirse o alanın gündemi."""
+async def topics_trending(cat: str = "", where: Region = "TR"):
+    """Gündem: Türkiye'de, dünyada ("world") ya da bir ülkede son 12 ayda en hızlı büyüyen konular (OpenAlex). cat verilirse o alanın gündemi."""
     if cat and cat not in reading.CATEGORIES:
         raise HTTPException(404, "Kategori bulunamadı.")
     try:
-        return {"items": await reading.trending(12 if cat else 14, llm=await LLM().probe(), cat=cat)}
+        return {"items": await reading.trending(12 if cat else 14, llm=await LLM().probe(), cat=cat, where=where)}
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"OpenAlex'e ulaşılamadı ({type(exc).__name__}).") from None
 
 
 @app.get("/api/topic-works")
-async def topic_works(id: str = "", q: str = ""):
+async def topic_works(id: str = "", q: str = "", where: Region = "TR"):
     """Raftaki bir konu kitabının içi: gündem konusu (OpenAlex kimliği) ya da aranmış konu (metin)."""
     q = q.strip()[:160]
     en = ""
@@ -2722,7 +2725,7 @@ async def topic_works(id: str = "", q: str = ""):
         except Exception:  # noqa: BLE001  çeviri yoksa Türkçe metinle aranır
             en = ""
     try:
-        return await reading.topic_works(id, q, en)
+        return await reading.topic_works(id, q, en, where)
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"OpenAlex'e ulaşılamadı ({type(exc).__name__}).") from None
 
@@ -2733,10 +2736,10 @@ async def reading_categories():
 
 
 @app.get("/api/reading/{cat}")
-async def reading_shelf(cat: str):
-    """Okuma köşesi rafı: alanda Türkiye adresli, açık erişimli, çok atıf alan güncel yayınlar."""
+async def reading_shelf(cat: str, where: Region = "TR"):
+    """Okuma köşesi rafı: alanda Türkiye (ya da `where`) adresli, açık erişimli, çok atıf alan güncel yayınlar."""
     try:
-        d = await reading.shelf(cat)
+        d = await reading.shelf(cat, where)
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"OpenAlex'e ulaşılamadı ({type(exc).__name__}).") from None
     if not d:

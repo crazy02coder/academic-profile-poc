@@ -44,25 +44,46 @@
 #view .sn.rs {grid-template-columns:262px minmax(0,1fr);gap:22px}
 .sn-tools {gap:4px;padding:10px}
 .sn-tools a[data-tool] {gap:13px;padding:11px 12px}
-.sn-tools a[data-tool]>i[data-icon] {display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;background:var(--primary-soft);color:var(--primary)}
-.sn-tools svg {width:21px;height:21px}
+.sn-tools a[data-tool]>i[data-icon] {display:grid;place-items:center;flex:none;width:40px;height:40px;padding:9.5px;border-radius:12px;background:var(--primary-soft);color:var(--primary)}
 .sn-tools a>span {display:grid;gap:2px}
 .sn-tools b {font:600 15.5px/1.25 var(--font-ui);letter-spacing:-.01em}
 .sn-tools small {margin:0;padding:0;font-size:12.5px;line-height:1.35}
 .sn-tools [aria-current=page] small {color:#ffffffe0}
 .sn-tools a[aria-current=page]>i[data-icon] {background:#ffffff26;color:#fff}
-.sn-tools a.sub {position:relative;width:auto;min-height:40px;margin-left:31px;padding:8px 12px 8px 22px;border-left:2px solid var(--line-2);border-radius:0 10px 10px 0}
-.sn-tools a.sub[aria-current=true] {border-left-color:var(--brand);background:var(--primary-soft);color:var(--primary);font-weight:600}
+.sn-tools {position:relative}
+.sn-tools a[data-tool] {position:relative;z-index:1}
+#view .sn-tools a[aria-current=page] {background:none}
+.rs-stage {min-width:0}
+.rs-slide {position:relative;min-width:0}
+.rs-slide.moving {overflow:clip}
+
+/* Sliding marker behind the chosen item */
+.thumb {position:absolute;z-index:0;left:0;top:0;border-radius:12px;background:var(--brand);pointer-events:none}
+.thumb[hidden] {display:none}
+
+/* Tabs */
+.slide-tabs {position:relative;display:inline-flex;gap:4px;max-width:100%;padding:5px;border:1px solid var(--line);border-radius:16px;background:var(--surface-3)}
+.slide-tabs :is(a,button) {
+  position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:8px 22px;border:0;border-radius:12px;background:none;
+  color:var(--text-2);font:600 14.5px/1.2 var(--font-ui);text-decoration:none;white-space:nowrap;cursor:pointer;transition:color .25s
+}
+.slide-tabs :is([aria-current=page],[aria-pressed=true]) {color:#fff}
+.slide-tabs :focus-visible {outline:3px solid var(--glow);outline-offset:1px}
+.rs-tabs {margin-bottom:14px}
+.ag-where {display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:22px 24px 0}
+#view .ag-where .select {width:auto;min-width:170px;max-width:100%;height:52px;border-radius:16px}
 
 /* Row of pills: topic categories, sections of a literature review */
-.pill-nav {display:flex;flex-wrap:wrap;gap:8px}
+.pill-nav {position:relative;display:flex;flex-wrap:wrap;gap:8px}
+.pill-nav .thumb {border-radius:999px}
 .pill-nav button {
+  position:relative;z-index:1;
   display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:8px 16px;border:1px solid var(--line-2);border-radius:999px;background:var(--surface);color:var(--text-2);
   font:500 14px/1.2 var(--font-ui);cursor:pointer;transition:background-color .15s,border-color .15s,color .15s
 }
 .pill-nav svg {display:block;width:17px;height:17px}
 .pill-nav small {color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
-.pill-nav [aria-pressed=true] {border-color:var(--brand);background:var(--brand);color:#fff;font-weight:600}
+.pill-nav [aria-pressed=true] {border-color:transparent;background:none;color:#fff;font-weight:600}
 .pill-nav [aria-pressed=true] small {color:#fff}
 .pill-nav button:focus-visible {outline:3px solid var(--glow);outline-offset:2px}
 .tg>.pill-nav {padding:22px 24px 0}
@@ -208,7 +229,7 @@ div.tg-row.st-thesis {cursor:default}
 .tz-drop.has {border-style:solid}
 .tz-sheet {display:grid;place-items:center;width:92px;height:118px;margin-bottom:14px;border:1px solid var(--rim);border-radius:6px 24px 10px 10px;background:var(--surface);color:var(--primary);box-shadow:var(--shadow);transition:transform .25s}
 .tz-drop:is(.over,.has) .tz-sheet {transform:translateY(-6px) rotate(-3deg)}
-.tz-sheet svg {display:block;width:38px;height:38px}
+.tz-sheet i[data-icon] {width:38px;height:38px}
 .tz-drop b {max-width:100%;font:600 23px/1.3 var(--font-display);overflow-wrap:anywhere}
 .tz-drop small {color:var(--muted);font-size:14px}
 .tz-side {display:grid;gap:14px;align-content:space-between}
@@ -223,7 +244,7 @@ div.tg-row.st-thesis {cursor:default}
 .tz-side label b {font-size:15.5px;font-weight:600;overflow-wrap:anywhere}
 .tz-side label small {color:var(--muted);font-size:13px;line-height:1.45}
 :is(.tz-guide,.tz-ai) {position:relative;display:flex;gap:14px;padding:16px;border:1px solid var(--line);border-radius:18px;background:var(--surface);cursor:pointer}
-.tz-guide svg {display:block;width:24px;height:24px;color:var(--primary)}
+.tz-guide i[data-icon] {width:24px;height:24px;color:var(--primary)}
 .tz-ai input {flex:none;width:20px;height:20px;margin:2px}
 #view .tz-side>.btn {justify-content:center;min-height:52px;font-size:16px}
 .tz-what {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 40px;margin-top:36px}
@@ -243,7 +264,7 @@ div.tg-row.st-thesis {cursor:default}
 .tz-sum header p {margin:0;color:var(--muted);font-size:14.5px;overflow-wrap:anywhere}
 .tz-tiles {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .tz-tiles button {display:grid;justify-items:start;gap:5px;padding:17px;border:1px solid var(--line);border-radius:18px;background:var(--surface-2);color:var(--text);font:inherit;text-align:left;cursor:pointer;transition:border-color .15s}
-.tz-tiles svg {display:block;width:22px;height:22px;margin-bottom:6px;color:var(--primary)}
+.tz-tiles i[data-icon] {width:22px;height:22px;margin-bottom:6px;color:var(--primary)}
 .tz-tiles b {font-size:15px;font-weight:600}
 .tz-tiles span {color:var(--muted);font-size:13.5px}
 .tz-tiles .miss span {color:var(--err);font-weight:600}
@@ -295,7 +316,9 @@ div.tg-row.st-thesis {cursor:default}
   .fd-examples,.fd-start ol,.tz-what {grid-template-columns:minmax(0,1fr)}
   .fd-examples button {min-height:0;padding:16px}
   .tg-head {padding:18px 16px 14px}
-  .tg>.pill-nav {padding:16px 16px 0}
+  .tg>.pill-nav,.ag-where {padding:16px 16px 0}
+  .slide-tabs {display:flex;overflow-x:auto;scrollbar-width:none}
+  .slide-tabs :is(a,button) {flex:1 0 auto;padding-inline:14px}
   .tg-row {grid-template-columns:34px minmax(0,1fr) auto;gap:12px;padding:11px 16px}
   .tg-bar,.tg-row[data-ag-topic]>i[data-icon] {display:none}
   :is(#view,#modal) .t-adv.pc,#view .sn-main .t-adv.pc.lead {gap:14px;padding:18px 16px}
@@ -317,8 +340,7 @@ div.tg-row.st-thesis {cursor:default}
 @media(max-width:1020px) {
   #view :is(.sn,.sn.rs) {grid-template-columns:minmax(0,1fr);gap:14px}
   .sn-tools a[data-tool] small {display:none}
-  .sn-tools a[data-tool]>i[data-icon] {width:32px;height:32px}
-  .sn-tools a.sub {margin-left:0;border-left:0;border-radius:12px;padding-left:12px}
+  .sn-tools a[data-tool]>i[data-icon] {width:32px;height:32px;padding:7px}
   .sn-side {position:static}
   .sn-nav {display:flex;overflow-x:auto;scrollbar-width:none}
   .sn-nav :is(a,button) {width:auto;flex:none;white-space:nowrap}

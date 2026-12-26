@@ -5625,9 +5625,10 @@ async function fillReadingList(url, emptyTitle, note = (d) => "") {
     return d;
   } catch (e) { if (list?.isConnected) list.innerHTML = `<p class="notice warn">${esc(e.message)}</p>`; return null; }
 }
-async function openReadingShelf(cat, label) {
-  openModal(readingModalHtml("book", label || "Okuma köşesi", "Türkiye adresli, açık erişimli, son iki yılın en çok atıf alan yayınları · OpenAlex"));
-  const d = await fillReadingList(`/api/reading/${encodeURIComponent(cat)}`, "Bu rafta yayın yok");
+async function openReadingShelf(cat, label, where = "TR") {
+  const place = where === "world" ? "Dünya genelinden" : `${where === "TR" ? "Türkiye" : new Intl.DisplayNames(["tr"], { type: "region" }).of(where)} adresli`;
+  openModal(readingModalHtml("book", label || "Okuma köşesi", `${place}, açık erişimli, son iki yılın en çok atıf alan yayınları · OpenAlex`));
+  const d = await fillReadingList(`/api/reading/${encodeURIComponent(cat)}?where=${where}`, "Bu rafta yayın yok");
   if (d?.icon && $(".reading-ic")) $(".reading-ic").innerHTML = icon(d.icon);
 }
 // Konu kitabı: konu bulucuya gitmeden konunun öne çıkan yayınları modalda listelenir
@@ -5636,7 +5637,7 @@ async function openTopicShelf(t) {
     : "Konunun en çok atıf alan güncel yayınları · OpenAlex";
   openModal(readingModalHtml(t.trend ? "flame" : "search", t.label, sub,
     `<footer class="reading-foot"><span class="muted">Daha geniş tarama için Crossref, TR Dizin, OpenAIRE ve diğer kaynaklar da aranabilir.</span><button class="btn" type="button" data-finder="${esc(t.q || t.label)}">${icon("search")}Bütün kaynaklarda ara</button></footer>`));
-  await fillReadingList(t.id ? `/api/topic-works?id=${encodeURIComponent(t.id)}` : `/api/topic-works?q=${encodeURIComponent(t.q)}`, "Bu konuda yayın bulunamadı",
+  await fillReadingList(t.id ? `/api/topic-works?id=${encodeURIComponent(t.id)}&where=${t.where || "TR"}` : `/api/topic-works?q=${encodeURIComponent(t.q)}`, "Bu konuda yayın bulunamadı",
     (d) => d.scope === "world" ? "Türkiye adresli yayın az olduğu için dünya genelinden en çok atıf alanlar gösteriliyor." : "");
 }
 // Raf levhası: o raftaki bütün kitaplar

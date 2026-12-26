@@ -150,16 +150,55 @@ const ADVISOR_KINDS = [["tez", "Tez danışmanı"], ["2209", "TÜBİTAK 2209-A"]
 const isResearchTool = (key) => RESEARCH_TOOLS.some(([k]) => k === key);
 let finderDraft = "";
 const takeDraft = () => { const text = finderDraft; finderDraft = ""; return text; };
+// The marker behind the chosen item of a menu or tab row; it glides from the previous place to the new one.
+function slideThumb(box, from = box?._at) {
+  if (!box) return;
+  let thumb = $(":scope > .thumb", box);
+  if (!thumb) { thumb = document.createElement("span"); thumb.className = "thumb"; thumb.setAttribute("aria-hidden", "true"); box.prepend(thumb); }
+  const chosen = () => $(":scope > [aria-current=page], :scope > [aria-pressed=true]", box);
+  const place = () => {
+    const on = chosen(); thumb.hidden = !on; if (!on) return null;
+    const at = { transform: `translate(${on.offsetLeft}px, ${on.offsetTop}px)`, width: `${on.offsetWidth}px`, height: `${on.offsetHeight}px` };
+    Object.assign(thumb.style, at);
+    return box._at = at;
+  };
+  const at = place();
+  if (at && from && from.transform !== at.transform && !calmMotion()) thumb.animate([from, at], { duration: 380, easing: SLIDE });
+  if (!box._watch) { box._watch = new ResizeObserver(place); box._watch.observe(box); }
+}
+const SLIDE = "cubic-bezier(.22,.8,.24,1)";
+const slideIn = (el, dir) => { if (el && dir && !calmMotion()) el.animate([{ opacity: 0, transform: `translateX(${dir * 56}px)` }, { opacity: 1, transform: "none" }], { duration: 320, easing: SLIDE }); };
+
 function researchPage(tool, title, lead, main, { kind = "", actions = "" } = {}) {
-  const kinds = kind ? ADVISOR_KINDS.map(([k, label]) => `<a class="sub" href="#/danisman?mode=${k}" data-finder="${k}" ${k === kind ? 'aria-current="true"' : ""}><span>${label}</span></a>`).join("") : "";
-  setView(`<div class="section-head"><div><h1>${title}</h1><p>${lead}</p></div>${actions ? `<div class="actions">${actions}</div>` : ""}</div>
-    <div class="sn rs"><aside class="sn-side"><nav class="sn-nav sn-tools" aria-label="Araştırma araçları">${RESEARCH_TOOLS.map(([k, ic, label, note]) => `<a href="#/${k}" data-tool="${k}" ${k === tool ? 'aria-current="page"' : ""}>${icon(ic)}<span><b>${label}</b><small>${note}</small></span></a>${k === tool ? kinds : ""}`).join("")}</nav>
-      <nav class="sn-nav" data-sn-filter aria-label="Adayları süz" hidden></nav></aside><div class="sn-main">${main}</div></div>`);
+  // What is on screen now, when another tool of this page is open: it slides out while the new one slides in.
+  const shell = $("#view .sn.rs"), place = (t, k) => RESEARCH_TOOLS.findIndex(([x]) => x === t) * 10 + Math.max(0, ADVISOR_KINDS.findIndex(([x]) => x === k));
+  const before = shell && { at: place(shell.dataset.tool, shell.dataset.kind), tool: shell.dataset.tool, main: $(".rs-slide > .sn-main:not([inert])", shell), scroll: view().scrollTop,
+    menu: $(".sn-tools", shell)?._at, tabs: $(".rs-tabs", shell)?._at };
+  const dir = before?.main && !calmMotion() ? Math.sign(place(tool, kind) - before.at) : 0;
+  if (dir) before.main.remove();
+  const root = setView(`<div class="section-head"><div><h1>${title}</h1><p>${lead}</p></div>${actions ? `<div class="actions">${actions}</div>` : ""}</div>
+    <div class="sn rs" data-tool="${tool}" data-kind="${kind}"><aside class="sn-side"><nav class="sn-nav sn-tools" aria-label="Araştırma araçları">${RESEARCH_TOOLS.map(([k, ic, label, note]) => `<a href="#/${k}" data-tool="${k}" ${k === tool ? 'aria-current="page"' : ""}>${icon(ic)}<span><b>${label}</b><small>${note}</small></span></a>`).join("")}</nav>
+      <nav class="sn-nav" data-sn-filter aria-label="Adayları süz" hidden></nav></aside>
+      <div class="rs-stage">${kind ? `<nav class="slide-tabs rs-tabs" aria-label="Ne için arıyorsun?">${ADVISOR_KINDS.map(([k, label]) => `<a href="#/danisman?mode=${k}" data-kind="${k}" ${k === kind ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</nav>` : ""}
+        <div class="rs-slide"><div class="sn-main">${main}</div></div></div></div>`);
   setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "Araştırma", href: "#/ara" }, { label: title }]);
   // The text already typed goes along to the next tool; the search itself waits for the button.
-  $$(".sn-tools a").forEach((a) => a.onclick = (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) finderDraft = $(".fd-ask :is(textarea,input)")?.value.trim() || ""; });
-  const now = $(".sn-tools [aria-current=page]"), bar = now?.parentElement;
-  if (bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = now.offsetLeft - 12;
+  $$(".sn-tools a, .rs-tabs a").forEach((a) => a.onclick = (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) finderDraft = $(".sn-main .fd-ask :is(textarea,input)")?.value.trim() || ""; });
+  const menu = $(".sn-tools"), now = $("[aria-current=page]", menu);
+  if (menu.scrollWidth > menu.clientWidth) menu.scrollLeft = now.offsetLeft - 12;
+  slideThumb(menu, before?.menu);
+  slideThumb($(".rs-tabs"), before?.tabs);
+  if (!dir) return;
+  root.style.animation = "none";
+  const stage = $(".rs-slide"), fresh = $(".sn-main", stage), old = before.main, time = { duration: 440, easing: SLIDE };
+  old.inert = true; old.setAttribute("aria-hidden", "true");
+  $$("[id]", old).forEach((el) => el.removeAttribute("id"));
+  Object.assign(old.style, { position: "absolute", left: 0, top: `${-before.scroll}px`, width: "100%" });
+  stage.classList.add("moving"); stage.append(old);
+  old.animate([{ transform: "none", opacity: 1 }, { transform: `translateX(${-dir * 100}%)`, opacity: 0 }], { ...time, fill: "forwards" });
+  fresh.animate([{ transform: `translateX(${dir * 100}%)`, opacity: .3 }, { transform: "none", opacity: 1 }], time);
+  setTimeout(() => { old.remove(); stage.classList.remove("moving"); }, time.duration);
+  if (before.tool !== tool) $$(".section-head h1, .section-head p", root).forEach((el, i) => el.animate([{ opacity: 0, transform: `translateX(${dir * 36}px)` }, { opacity: 1, transform: "none" }], { duration: 360, delay: i * 50, easing: SLIDE, fill: "backwards" }));
 }
 // The question is written on a sheet; the choices and the button sit on the bar below it.
 const finderDesk = (id, { label, area, fields = "", button, extra = "" }) => `<form id="${id}" class="fd-desk"><label class="fd-ask"><span>${label}</span>${area}</label>
@@ -215,9 +254,9 @@ async function viewAdvisor(params) {
   $("#aForm").onsubmit = (e) => { e.preventDefault(); if ($("#aQ").value.trim().length >= 3) go(); };
   $("#aQ").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#aForm").requestSubmit(); } };
   // Between the two advisor modes a finished search is repeated at once, as long as the school it needs is known.
-  $$('[data-finder="tez"],[data-finder="2209"]').forEach((a) => {
+  $$(".rs-tabs [data-kind]").forEach((a) => {
     const keep = a.onclick;
-    a.onclick = (e) => { const m = a.dataset.finder; if (q.length >= 3 && $("#aQ").value.trim().length >= 3 && (m !== "2209" || $("#aUni").value)) { e.preventDefault(); go(m); } else keep(e); };
+    a.onclick = (e) => { const m = a.dataset.kind; if (q.length >= 3 && $("#aQ").value.trim().length >= 3 && (m !== "2209" || $("#aUni").value)) { e.preventDefault(); go(m); } else keep(e); };
   });
   const hash = location.hash;
   api("/api/universities").then((r) => {
@@ -356,19 +395,42 @@ document.addEventListener("click", async (e) => {
   applyYok(card, d);
 });
 
-// ------------------------------------------------------------------ konu bul: Türkiye gündemi ve kategori gündemi
+// ------------------------------------------------------------------ topic search: what is rising in Türkiye, in the world or in one country
+const AGENDA_COUNTRIES = "US CN GB DE FR IT ES NL BE CH AT SE NO DK FI IE PT GR PL CZ HU RO BG RS HR SI SK UA RU BY EE LV LT IS LU CY MT AL BA MK ME GE AM AZ KZ UZ KG TM IN PK BD LK NP IR IQ SY JO LB IL PS SA AE QA KW BH OM YE EG LY TN DZ MA SD ET KE NG GH ZA TZ UG CM SN JP KR TW HK SG MY ID TH VN PH AU NZ CA MX BR AR CL CO PE EC UY VE CU".split(" ");
 function renderAgenda(host) {
   if (!host) return;
-  let view = "tr"; try { view = localStorage.getItem("agenda-cat") || "tr"; } catch { /* preference */ }
+  let view = "tr", where = "TR";
+  try { view = localStorage.getItem("agenda-cat") || "tr"; where = localStorage.getItem("agenda-where") || "TR"; } catch { /* preference */ }
+  const names = new Intl.DisplayNames(["tr"], { type: "region" }), place = () => where === "world" ? "Dünya" : where === "TR" ? "Türkiye" : names.of(where);
+  const countries = AGENDA_COUNTRIES.map((c) => [c, names.of(c)]).sort((a, b) => a[1].localeCompare(b[1], "tr"));
+  if (where !== "TR" && where !== "world" && !AGENDA_COUNTRIES.includes(where)) where = "TR";
   const papers = readRecentPapers().slice(0, 12), topics = readRecentVisits().filter((v) => v.kind === "topic").slice(0, 24), cache = new Map();
   const mine = [["topics", "search", "Son aradıkların", topics.length], ["papers", "clock", "Son okudukların", papers.length]];
   let cats = [], shown = [];
-  host.innerHTML = `<section class="card tg"><nav class="pill-nav" aria-label="Gündem alanları" data-ag-cats></nav>
+  host.innerHTML = `<section class="card tg"><div class="ag-where"><nav class="slide-tabs" aria-label="Hangi ülkenin gündemi?" data-ag-region></nav>
+      <select class="select" data-ag-country aria-label="Başka bir ülke seç"><option value="">Ülke seç</option>${countries.map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join("")}</select></div>
+    <nav class="pill-nav" aria-label="Gündem alanları" data-ag-cats></nav>
     <header class="tg-head"><div><h2 data-ag-title></h2><p data-ag-note></p></div><button class="btn sm" type="button" data-ag-read hidden>${icon("book")}Öne çıkan yayınlar</button></header><div data-ag-body>${skeleton(4)}</div></section>`;
   const body = $("[data-ag-body]", host);
   const drawCats = () => {
 const pill = (id, ic, label, n) => `<button type="button" data-ag-cat="${esc(id)}" aria-pressed="${id === view}">${icon(ic)}<span>${esc(label)}</span>${n ? `<small>${n}</small>` : ""}</button>`;
-    $("[data-ag-cats]", host).innerHTML = pill("tr", "flame", "Türkiye gündemi") + cats.map((c) => pill(c.id, c.icon, c.label)).join("") + mine.map((m) => pill(...m)).join("");
+    $("[data-ag-cats]", host).innerHTML = pill("tr", "flame", "Bütün alanlar") + cats.map((c) => pill(c.id, c.icon, c.label)).join("") + mine.map((m) => pill(...m)).join("");
+    slideThumb($("[data-ag-cats]", host));
+  };
+  const drawRegion = () => {
+    const box = $("[data-ag-region]", host), other = where !== "TR" && where !== "world";
+    box.innerHTML = [["TR", "Türkiye"], ["world", "Dünya"], ...(other ? [[where, place()]] : [])].map(([id, label]) => `<button type="button" data-ag-where="${id}" aria-pressed="${id === where}">${esc(label)}</button>`).join("");
+    $("[data-ag-country]", host).value = other ? where : "";
+    slideThumb(box);
+  };
+  const order = () => $$("[data-ag-cat]", host).map((b) => b.dataset.agCat);
+  const setRegion = (id) => {
+    if (!id || id === where) { drawRegion(); return; }
+    const dir = id === "TR" || id === "world" && where !== "TR" ? -1 : 1;
+    where = id; try { localStorage.setItem("agenda-where", id); } catch { /* preference */ }
+    drawRegion();
+    slideIn(body, dir);
+    pick(mine.some(([k]) => k === view) ? "tr" : view);
   };
   const topicList = (items, emptyText) => {
     shown = items;
@@ -380,37 +442,43 @@ const pill = (id, ic, label, n) => `<button type="button" data-ag-cat="${esc(id)
     if (!calmMotion()) $$(".tg-row", body).forEach((b, i) => b.animate([{ opacity: 0, transform: "translateX(8px)" }, { opacity: 1, transform: "none" }], { duration: 240, delay: i * 18, easing: EASE, fill: "backwards" }));
   };
   const pick = async (id) => {
+    const ids = order(), dir = Math.sign(ids.indexOf(id) - ids.indexOf(view)), region = where, key = `${where}|${id}`;
     view = id;
     const cat = cats.find((c) => c.id === id), own = mine.find(([k]) => k === id);
     if (!own) { try { localStorage.setItem("agenda-cat", id); } catch { /* preference */ } }
     $$("[data-ag-cat]", host).forEach((b) => b.setAttribute("aria-pressed", b.dataset.agCat === id));
-    $("[data-ag-title]", host).textContent = own ? own[2] : cat ? cat.label : "Türkiye gündemi";
-    $("[data-ag-note]", host).textContent = own ? (id === "topics" ? "Bir konuya basınca araması yeniden açılır." : "Bir yayına basınca kaldığın yerden okursun.") : "Türkiye adresli yayınlarda son 12 ayda en hızlı büyüyen konular";
+    slideThumb($("[data-ag-cats]", host)); slideIn(body, dir);
+    $("[data-ag-title]", host).textContent = own ? own[2] : cat ? `${place()}: ${cat.label}` : `${place()} gündemi`;
+    $("[data-ag-note]", host).textContent = own ? (id === "topics" ? "Bir konuya basınca araması yeniden açılır." : "Bir yayına basınca kaldığın yerden okursun.") : `${where === "world" ? "Dünya genelindeki" : `${place()} adresli`} yayınlarda son 12 ayda en hızlı büyüyen konular`;
     $("[data-ag-read]", host).hidden = !cat;
     if (id === "topics") { body.innerHTML = topics.length ? `<div class="tg-list">${topics.map((t) => `<a class="tg-row" href="#/ara?q=${encodeURIComponent(t.name)}"><span class="tg-no">${icon("search")}</span><span class="tg-name"><b>${esc(t.name)}</b></span>${icon("chevron")}</a>`).join("")}</div>` : `<p class="faint tg-empty">Aradığın konular burada birikir.</p>`; return; }
     if (id === "papers") { body.innerHTML = papers.length ? `<div class="tg-list">${papers.map((p, i) => `<button type="button" class="tg-row" data-ag-paper="${i}"><span class="tg-no">${icon("book")}</span><span class="tg-name"><b>${esc(p.title)}</b><small>${esc([p.year, p.venue, (p.authors || []).slice(0, 2).join(", ")].filter(Boolean).join(" · "))}</small></span>${icon("chevron")}</button>`).join("")}</div>` : `<p class="faint tg-empty">Açtığın makaleler burada listelenir.</p>`; return; }
     const none = cat ? "Bu alanda belirgin bir yükseliş hesaplanamadı." : "Gündem şu an hesaplanamadı.";
-    if (!cache.has(id)) body.innerHTML = skeleton(4);
+    const still = () => view === id && where === region;
+    if (!cache.has(key)) body.innerHTML = skeleton(4);
     try {
-      if (!cache.has(id)) cache.set(id, (await api(`/api/topics/trending${cat ? `?cat=${encodeURIComponent(id)}` : ""}`, { quiet: true })).items || []);
-      if (view === id) topicList(cache.get(id), none);
-    } catch (e) { if (view === id) topicList([], e.message || none); }
+      if (!cache.has(key)) cache.set(key, (await api(`/api/topics/trending?cat=${cat ? encodeURIComponent(id) : ""}&where=${region}`, { quiet: true })).items || []);
+      if (still()) topicList(cache.get(key), none);
+    } catch (e) { if (still()) topicList([], e.message || none); }
   };
-  drawCats();
+  drawRegion(); drawCats();
   if (view === "tr") pick("tr");
   api("/api/reading", { quiet: true }).then((d) => { cats = d.items || []; }).catch(() => {}).then(() => {
     if (!host.isConnected) return;
     drawCats();
     if (view !== "tr" && !mine.some(([id]) => id === view)) pick(cats.some((c) => c.id === view) ? view : "tr");
   });
+  $("[data-ag-country]", host).onchange = (e) => setRegion(e.target.value);
   host.onclick = (e) => {
+    const area = e.target.closest("[data-ag-where]");
+    if (area) { setRegion(area.dataset.agWhere); return; }
     const tab = e.target.closest("[data-ag-cat]");
     if (tab) { pick(tab.dataset.agCat); return; }
     const topic = e.target.closest("[data-ag-topic]");
-    if (topic) { const t = shown[+topic.dataset.agTopic]; if (t) openTopicShelf({ id: t.id, name: t.name, label: t.name_tr || t.name, trend: t }); return; }
+    if (topic) { const t = shown[+topic.dataset.agTopic]; if (t) openTopicShelf({ id: t.id, name: t.name, label: t.name_tr || t.name, trend: t, where }); return; }
     const paper = e.target.closest("[data-ag-paper]");
     if (paper) { const p = papers[+paper.dataset.agPaper]; if (p) openPaper(reg(p, {})); return; }
-    if (e.target.closest("[data-ag-read]")) { const c = cats.find((x) => x.id === view); if (c) openReadingShelf(c.id, c.label); }
+    if (e.target.closest("[data-ag-read]")) { const c = cats.find((x) => x.id === view); if (c) openReadingShelf(c.id, c.label, where); }
   };
 }
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 import time
 from datetime import date, timedelta
 
@@ -27,6 +28,17 @@ CACHE = ROOT / "data" / "reading"
 DAY = 24 * 3600
 PDF_MAX = 30_000_000
 TR = "institutions.country_code:TR"
+
+
+def region(where: str) -> str:
+    """OpenAlex filter of a region: "world" has none, otherwise a two-letter country code (Türkiye by default)."""
+    return "" if where == "world" else f"institutions.country_code:{where}" if re.fullmatch(r"[A-Z]{2}", where or "") else TR
+
+
+def _scope(*parts: str) -> str:
+    return ",".join(p for p in parts if p)
+
+
 # Okuma köşesi rafları: OpenAlex alan/domain kimlikleriyle
 CATEGORIES = {
     "tip": ("Tıp ve Sağlık", "heart", "primary_topic.domain.id:4"),
@@ -80,11 +92,14 @@ async def _turkish(rows: list[dict], llm) -> list[dict]:
     return rows
 
 
-async def trending(limit: int = 14, llm=None, cat: str = "") -> list[dict]:
-    """Son 12 ayda Türkiye adresli yayınlarda en hızlı büyüyen konular (önceki 12 aya göre). cat: okuma köşesi alanı."""
+async def trending(limit: int = 14, llm=None, cat: str = "", where: str = "TR") -> list[dict]:
+    """Son 12 ayda Türkiye (ya da `where`: ülke kodu, "world") adresli yayınlarda en hızlı büyüyen konular (önceki 12 aya göre). cat: okuma köşesi alanı."""
     name_ = f"trending-{cat}" if cat in CATEGORIES else "trending"
-    scope = f"{TR},{CATEGORIES[cat][2]}" if cat in CATEGORIES else TR
+    scope = _scope(region(where), CATEGORIES[cat][2] if cat in CATEGORIES else "")
     floor = 20 if cat in CATEGORIES else 60
+    if where != "TR":
+        name_ = f"trending-in-{where}-{cat or 'all'}"
+        floor = 200 if where == "world" else 20  # smaller countries publish less than Türkiye
     cached = _load(name_, DAY)
     if cached is not None:
         if llm is not None and any(not r.get("name_tr") for r in cached):
@@ -98,7 +113,7 @@ async def trending(limit: int = 14, llm=None, cat: str = "") -> list[dict]:
 
         async def groups(start, end):
             r = await client.get(f"{OPENALEX}/works", params={
-                "filter": f"{scope},from_publication_date:{start},to_publication_date:{end}", "group_by": "primary_topic.id", "per_page": 200})
+                "filter": _scope(scope, f"from_publication_date:{start}", f"to_publication_date:{end}"), "group_by": "primary_topic.id", "per_page": 200})
             r.raise_for_status()
             return {g["key"]: (g["key_display_name"], g["count"]) for g in r.json().get("group_by", [])}
         async with _client() as client:
@@ -108,7 +123,7 @@ async def trending(limit: int = 14, llm=None, cat: str = "") -> list[dict]:
             if key not in prev:  # önceki dönemin ilk 200'ünde yoksa sayısı bilinmiyor: büyüme hesaplanmaz
                 continue
             before = prev[key][1]
-            if n >= floor:
+            if n >= floor and (n > before or where == "TR"):
                 rows.append({"id": key.rsplit("/", 1)[-1], "name": name, "count": n, "prev": before,
                              "growth": round((n - before) / max(before, 1) * 100)})
         rows.sort(key=lambda r: -(r["count"] - r["prev"]) / (r["prev"] + 40))
@@ -127,42 +142,43 @@ def _abstract(inverted: dict | None) -> str:
     return clean(" ".join(word for _i, word in words))[:2500]
 
 
-def _work(w: dict) -> dict:
+def _work(w: dict, where: str = "TR") -> dict:
     oa = w.get("best_oa_location") or {}
     src = ((w.get("primary_location") or {}).get("source") or {})
     return {"id": (w.get("id") or "").rsplit("/", 1)[-1], "title": clean_title(w.get("title") or ""), "year": w.get("publication_year"),
             "doi": (w.get("doi") or "").replace("https://doi.org/", ""), "venue": src.get("display_name") or "",
             "authors": [clean((a.get("author") or {}).get("display_name") or "") for a in (w.get("authorships") or [])[:4]],
             "institutions": sorted({clean(i.get("display_name") or "") for a in (w.get("authorships") or [])
-                                    for i in a.get("institutions") or [] if i.get("country_code") == "TR"})[:3],
+                                    for i in a.get("institutions") or [] if where == "world" or i.get("country_code") == where})[:3],
             "is_oa": bool(oa), "topic_id": ((w.get("primary_topic") or {}).get("id") or "").rsplit("/", 1)[-1], "field_id": (((w.get("primary_topic") or {}).get("field") or {}).get("id") or "").rsplit("/", 1)[-1],
             "pdf": oa.get("pdf_url") or "", "url": oa.get("landing_page_url") or w.get("doi") or "",
             "citations": w.get("cited_by_count") or 0, "topic": ((w.get("primary_topic") or {}).get("display_name") or ""),
             "abstract": _abstract(w.get("abstract_inverted_index"))}
 
 
-async def shelf(cat: str) -> dict | None:
+async def shelf(cat: str, where: str = "TR") -> dict | None:
     """Bir alanın okuma rafı: son iki yılda Türkiye adresli, açık erişimli, en çok atıf alan yayınlar."""
     if cat not in CATEGORIES:
         return None
     label, icon, filt = CATEGORIES[cat]
-    cached = _load(f"shelf3-{cat}", DAY)
+    name_ = f"shelf3-{cat}" if where == "TR" else f"shelf3-in-{where}-{cat}"
+    cached = _load(name_, DAY)
     if cached is not None:
         return cached
     since = date.today() - timedelta(days=730)
     async with _client() as client:
         r = await client.get(f"{OPENALEX}/works", params={
-            "filter": f"{TR},is_oa:true,{filt},from_publication_date:{since},type:article", "sort": "cited_by_count:desc",
+            "filter": _scope(region(where), f"is_oa:true,{filt},from_publication_date:{since},type:article"), "sort": "cited_by_count:desc",
             "per_page": 24, "select": "id,doi,title,publication_year,authorships,primary_location,best_oa_location,cited_by_count,primary_topic,abstract_inverted_index"})
         r.raise_for_status()
-    items = [x for x in (_work(w) for w in r.json().get("results", [])) if x["title"]]
+    items = [x for x in (_work(w, where) for w in r.json().get("results", [])) if x["title"]]
     out = {"id": cat, "label": label, "icon": icon, "items": items}
     if items:
-        _save(f"shelf3-{cat}", out)
+        _save(name_, out)
     return out
 
 
-async def topic_works(topic_id: str = "", q: str = "", en: str = "") -> dict:
+async def topic_works(topic_id: str = "", q: str = "", en: str = "", where: str = "TR") -> dict:
     """Bir konunun rafı. Gündem konusu OpenAlex kimliğiyle (son 12 ay, Türkiye adresli); kullanıcının aradığı
     konu metinle aranır (önce Türkiye adresli, azsa bütün dünyadan). En çok atıf alanlar önde."""
     topic_id = topic_id.strip().rsplit("/", 1)[-1]
@@ -171,7 +187,7 @@ async def topic_works(topic_id: str = "", q: str = "", en: str = "") -> dict:
     text = clean(en or q)[:160]
     if not topic_id and len(text) < 3:
         return {"items": [], "scope": ""}
-    key = "topic3-" + hashlib.sha1(f"{topic_id}|{fold_key(text)}".encode()).hexdigest()[:16]
+    key = "topic3-" + hashlib.sha1((f"{topic_id}|{fold_key(text)}" + ("" if where == "TR" else f"|{where}")).encode()).hexdigest()[:16]
     cached = _load(key, DAY)
     if cached is not None:
         return cached
@@ -183,10 +199,10 @@ async def topic_works(topic_id: str = "", q: str = "", en: str = "") -> dict:
                 params["search"] = search
             r = await client.get(f"{OPENALEX}/works", params=params)
             r.raise_for_status()
-            return [x for x in (_work(w) for w in r.json().get("results", [])) if x["title"]]
+            return [x for x in (_work(w, where) for w in r.json().get("results", [])) if x["title"]]
         if topic_id:
             since = date.today() - timedelta(days=365)
-            items, scope = await get(f"{TR},primary_topic.id:{topic_id},from_publication_date:{since}"), "tr-year"
+            items, scope = await get(_scope(region(where), f"primary_topic.id:{topic_id},from_publication_date:{since}")), "tr-year" if where == "TR" else "year"
         else:
             since = date.today() - timedelta(days=5 * 365)
             items, scope = await get(f"{TR},from_publication_date:{since}", text), "tr"
