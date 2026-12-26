@@ -56,6 +56,8 @@ def drop_name_matched_scholar(result: dict) -> None:
 
 def merge_publications(result: dict, incoming: list[dict]):
     """Eski P# kimlikleri, WoS kanıtı, seçilmeyen kaynaklar ve alınan tüm yayınlar korunur."""
+    from .dedup import absorb, absorb_citations, merge_same_works
+    merge_same_works(result)  # a doubled row makes the match below ambiguous, and the source is lost
     papers = result.setdefault("publications", [])
     max_id = max((int(p["id"][1:]) for p in papers if re.fullmatch(r"P\d+", p.get("id", ""))), default=0)
     for raw in incoming:
@@ -89,29 +91,10 @@ def merge_publications(result: dict, incoming: list[dict]):
             current = record
             papers.append(current)
         else:
-            for field in ("doi", "venue", "issn", "abstract", "year", "date", "url", "type", "authors", "yok_context", "orgs", "wos", "jcr", "scopus"):
-                if not current.get(field) and record.get(field):
-                    current[field] = record[field]
-                    if field == "abstract":
-                        current["abstract_source"] = record.get("abstract_source") or record.get("source", "")
-                        current["abstract_url"] = record.get("abstract_url") or record.get("url", "")
-            current["sources"] = list(dict.fromkeys(s for s in [
-                *(current.get("sources") or [current.get("source")]),
-                *(record.get("sources") or [record.get("source")])] if s))
-            for field in ("labels", "languages", "language_names"):
-                current[field] = list(dict.fromkeys([*(current.get(field) or []), *(record.get(field) or [])]))
-            variants = current.setdefault("variants", [])
-            seen = {(v.get("title"), v.get("source")) for v in variants}
-            variants.extend(v for v in record.get("variants") or [] if (v.get("title"), v.get("source")) not in seen)
-        source = record.get("source")
-        citations = dict(record.get("citations_by_source") or {})
-        if source and len(record.get("sources") or [source]) == 1 and isinstance(record.get("citations"), int):
-            citations[source] = record["citations"]
-        if citations:
-            current.setdefault("citations_by_source", {}).update(citations)
-            # Diğer kaynakların önceki sayıları da korunur.
-            current["citations"] = max(current.get("citations") or 0, *current["citations_by_source"].values())
-        current["verified"] = len(current.get("sources") or []) > 1 or bool(current.get("verified"))
+            absorb(current, record)
+        absorb_citations(current, record)
+    merge_same_works(result)
+    papers = result["publications"]
     papers.sort(key=lambda p: (-(p.get("year") or 0), p.get("title") or ""))
     counts = Counter(s for p in papers for s in set(p.get("sources") or []))
     result.update(unique_count=len(papers), by_source=dict(counts), raw_count=sum(counts.values()))

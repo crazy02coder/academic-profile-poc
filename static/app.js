@@ -5062,7 +5062,7 @@ function renderProfile(r, chat) {
 
     <div class="panel" data-panel="patents"><div class="stack">${(sec.patents || []).length ? `<div class="card card-pad" data-yok-patents><div class="card-title">${icon("file")}Patentler<span class="spacer"></span><span class="count">${sec.patents.length}</span><span class="badge yok">YÖK</span></div>
         <div class="proj-list">${sec.patents.map((x, i) => `<button type="button" class="proj-row" data-yok-patent="${i}"><span class="proj-src yok">YÖK</span><span class="chips">${(x.labels || []).map((l) => `<span class="chip">${esc(l)}</span>`).join("")}</span><b>${esc(x.title)}</b><small>${esc(x.extra || "")}</small></button>`).join("")}</div></div>` : ""}
-      <div class="card card-pad" id="patentsBox">${r.patents ? personPatentsHtml(r.patents) : ""}</div></div></div>
+      <div class="card card-pad" id="patentsBox">${r.patents ? personPatentsHtml(r.patents) : ""}</div>${otherPatentsHtml(r, sec.patents || [])}</div></div>
 
     <div class="panel" data-panel="score"><div id="scoreBox" class="t-score" data-job-id="${esc(r.job_id || "")}"></div></div>`);
 
@@ -5357,6 +5357,18 @@ document.addEventListener("toggle", async (e) => {
       : `<div class="faint" style="margin-top:10px">Bu patentin açıklama metni EPO'da yok.</div>`;
   } catch (err) { delete det.dataset.loaded; box.innerHTML = `<div class="faint" style="margin-top:10px">${esc(err.message)}</div>`; }
 }, true);
+// Patents and design registrations that publication sources (mostly Scholar) list and neither YÖK nor EPO has: they are
+// kept out of the publication list, so without this card they would be shown nowhere.
+function otherPatentsHtml(r, yokPatents) {
+  const parts = (title) => String(title || "").replace(/^\s*(patent|tasar[ıi]m tesc[iİ]l[iİ])\s*:\s*/i, "").split(/[()]/).map((s) => fold(s).trim()).filter((s) => s.length >= 8);
+  const known = [...yokPatents, ...(r.patents?.items || []), ...(r.patents?.possible || [])].flatMap((x) => [...parts(x.title), ...parts(x.title_en)]);
+  const rows = (r.publications || []).filter((x) => /patent/.test(fold(`${x.type || ""} ${x.venue || ""}`))
+    && !parts(x.title).some((a) => known.some((b) => a.includes(b) || b.includes(a))));
+  if (!rows.length) return "";
+  return `<div class="card card-pad"><div class="card-title">${icon("file")}Diğer patent ve tasarım tescilleri<span class="spacer"></span><span class="count">${rows.length}</span></div>
+    <p class="muted" style="margin:0 0 6px">YÖK ve EPO listesinde bulunmayan, yayın kaynaklarında görünen kayıtlar.</p>
+    ${rows.map((x) => `<div class="thesis"><b>${/^https?:/.test(x.url || "") ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}</b><div class="faint">${esc([x.year, (x.authors || []).join(", "), x.venue].filter(Boolean).join(" · "))}</div></div>`).join("")}</div>`;
+}
 function personPatentsHtml(d) {
   return `<div class="card-title">${icon("file")}Patentler<span class="spacer"></span><span class="count">${d.items.length}</span><span class="badge">EPO</span></div>
     <p class="muted" style="margin:0 0 6px">Buluş sahibi olarak geçtiği patentler (Espacenet; TR, EP ve WO yayınları). Aynı buluşun farklı ülkelerdeki yayınları tek satırdadır.</p>

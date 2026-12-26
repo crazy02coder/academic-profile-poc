@@ -14,7 +14,7 @@ import re
 
 from rapidfuzz import fuzz
 
-from .text import LANG_NAMES, _tr_lookup, content_tokens, detect_language, fold, name_score, title_key
+from .text import LANG_NAMES, _tr_lookup, content_tokens, detect_language, doi_key, fold, name_score, title_key
 
 SOURCE_PRIORITY = {"openalex": 0, "crossref": 1, "yok": 2, "trdizin": 3, "tez": 4, "openaire": 5, "orcid": 6,
                    "scholar": 7}
@@ -195,6 +195,102 @@ def drop_foreign_theses(papers: list[dict], education: list[dict] | None) -> tup
     gone = [p for p in theses if id(p) not in mine]
     drop = {id(p) for p in gone}
     return [p for p in papers if id(p) not in drop], gone
+
+
+def absorb(current: dict, record: dict) -> None:
+    """Fills what the kept publication lacks from another record of the same work."""
+    for field in ("doi", "venue", "issn", "abstract", "year", "date", "url", "type", "authors", "yok_context", "orgs", "wos", "jcr", "scopus"):
+        if not current.get(field) and record.get(field):
+            current[field] = record[field]
+            if field == "abstract":
+                current["abstract_source"] = record.get("abstract_source") or record.get("source", "")
+                current["abstract_url"] = record.get("abstract_url") or record.get("url", "")
+    current["sources"] = list(dict.fromkeys(s for s in [
+        *(current.get("sources") or [current.get("source")]),
+        *(record.get("sources") or [record.get("source")])] if s))
+    for field in ("labels", "languages", "language_names"):
+        current[field] = list(dict.fromkeys([*(current.get(field) or []), *(record.get(field) or [])]))
+    variants = current.setdefault("variants", [])
+    seen = {(v.get("title"), v.get("source")) for v in variants}
+    variants.extend(v for v in record.get("variants") or [] if (v.get("title"), v.get("source")) not in seen)
+
+
+def absorb_citations(current: dict, record: dict) -> None:
+    source = record.get("source")
+    citations = dict(record.get("citations_by_source") or {})
+    if source and len(record.get("sources") or [source]) == 1 and isinstance(record.get("citations"), int):
+        citations[source] = record["citations"]
+    if citations:
+        current.setdefault("citations_by_source", {}).update(citations)
+        # Diğer kaynakların önceki sayıları da korunur.
+        current["citations"] = max(current.get("citations") or 0, *current["citations_by_source"].values())
+    current["verified"] = len(current.get("sources") or []) > 1 or bool(current.get("verified"))
+
+
+def _work_kind(paper: dict) -> str:
+    kind = paper.get("type") or ""
+    return {"journal-article": "article", "review": "article", "proceedings": "conference-paper",
+            "proceedings-article": "conference-paper"}.get(kind, kind)
+
+
+def _same_work(a: dict, b: dict) -> bool:
+    """For two rows with the same title. A talk and the article made from it stay apart, and so do two YÖK entries."""
+    ka, kb = _work_kind(a), _work_kind(b)
+    if ka and kb and ka != kb:
+        return False
+    if a.get("year") and b.get("year") and a["year"] != b["year"]:
+        return False
+    da, db = doi_key(a.get("doi")), doi_key(b.get("doi"))
+    if da and db and da != db and not da.startswith(db + ".") and not db.startswith(da + "."):
+        return False  # "10.x/journal.1158" is the volume of "10.x/journal.1158.165"
+    ids = [str(p.get("source_id") or "") for p in (a, b)]
+    if a.get("source") == b.get("source") == "yok" and ids[0] != ids[1] and ids[0].isdigit() == ids[1].isdigit():
+        return False  # both from the same YÖK list: the person entered two works (old and new lists number them differently)
+    return True
+
+
+def merge_same_works(result: dict) -> int:
+    """Joins rows of one work that earlier refreshes left side by side; the older row keeps its id."""
+    papers = result.get("publications") or []
+    groups: dict[str, list[dict]] = {}
+    for paper in papers:
+        key = title_key(paper.get("title") or "")
+        if len(key) >= 25 and len(key.split()) >= 4:  # "Editorial", "Book review" are not one work
+            groups.setdefault(key, []).append(paper)
+    gone: set[int] = set()
+    for rows in groups.values():
+        if len(rows) < 2:
+            continue
+        # Rows with a year and a type first, so a bare row joins the work it fits
+        rows.sort(key=lambda p: (not p.get("year"), not p.get("type"), int(re.sub(r"\D", "", p.get("id") or "") or 0)))
+        kept: list[list[dict]] = []
+        for row in rows:
+            fits = [members for members in kept if all(_same_work(m, row) for m in members)]
+            if len(fits) == 1:
+                fits[0].append(row)
+            else:
+                kept.append([row])
+        for members in kept:
+            main = members[0]
+            for row in members[1:]:
+                gone.add(id(row))
+                absorb(main, row)
+                absorb_citations(main, row)
+                counts = [c for c in (main.get("citations"), row.get("citations")) if isinstance(c, int)]
+                main["citations"] = max(counts) if counts else None
+                if len(row.get("authors") or []) > len(main.get("authors") or []):
+                    main["authors"] = row["authors"]
+                if row.get("orcid_match"):
+                    main["orcid_match"] = True
+                main["is_new"] = bool(main.get("is_new") and row.get("is_new"))
+    if gone:
+        result["publications"] = [p for p in papers if id(p) not in gone]
+        by_source: dict[str, int] = {}
+        for paper in result["publications"]:
+            for source in set(paper.get("sources") or []):
+                by_source[source] = by_source.get(source, 0) + 1
+        result.update(unique_count=len(result["publications"]), by_source=by_source)
+    return len(gone)
 
 
 def clean_theses(result: dict) -> dict:
