@@ -89,7 +89,7 @@
       layout.append(tabs, ...root.querySelectorAll(":scope > .panel"));
       const icons = {pubs:"book",career:"cap",courses:"layers",more:"briefcase",collab:"users",
         patents:"file",score:"award",interests:"info",chat:"sparkle",overview:"building",
-        people:"users",tubitak:"layers",jobs:"briefcase"};
+        people:"users",tubitak:"layers",jobs:"briefcase",news:"news"};
       for (const tab of tabs.querySelectorAll("[data-tab]")) {
         const glyph = icons[tab.dataset.tab];
         if (glyph) tab.insertAdjacentHTML("afterbegin",icon(glyph));

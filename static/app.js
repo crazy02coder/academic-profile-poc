@@ -68,6 +68,7 @@ const ICONS = {
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
   book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
   award: '<circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/>',
+  news: '<path d="M4 4h13v16H5a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1z"/><path d="M17 9h4v9a2 2 0 0 1-2 2h-2"/><path d="M7 8h6M7 12h6M7 16h4"/>',
   briefcase: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
   cap: '<path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/>',
 };
@@ -3187,10 +3188,10 @@ async function viewUni(uid) {
         <div class="kebab"><button class="icon-btn kebab-btn" type="button" aria-label="Ayarlar ve yenileme" title="Ayarlar ve yenileme">${icon("settings")}</button><div class="kebab-menu" id="uAct" hidden></div></div>
       </div>
       <div id="uFigures" class="uf-stats"><div><b>…</b><span>akademik birim</span></div></div></section>
-    <div class="detail-layout uni-layout"><div class="audience-tabs tabs" role="tablist" aria-label="Üniversite görünümü"><button data-audience="overview" type="button" role="tab" aria-controls="universityOverview">${icon("building")}Genel bakış</button><button class="active" data-audience="academic" type="button" role="tab" aria-selected="true" aria-controls="academicUniversity">${icon("users")}Akademisyen bakışı</button><button data-audience="student" type="button" role="tab" aria-selected="false" aria-controls="studentView">${icon("cap")}Öğrenci bakışı</button><button data-audience="candidate" type="button" role="tab" aria-selected="false" aria-controls="candidateView">${icon("grid")}Aday danışmanı</button><button data-audience="career" type="button" role="tab" aria-selected="false" aria-controls="careerView">${icon("briefcase")}Meslek Danışmanı</button></div>
+    <div class="detail-layout uni-layout"><div class="audience-tabs tabs" role="tablist" aria-label="Üniversite görünümü"><button data-audience="overview" type="button" role="tab" aria-controls="universityOverview">${icon("building")}Genel bakış</button><button class="active" data-audience="academic" type="button" role="tab" aria-selected="true" aria-controls="academicUniversity">${icon("users")}Akademisyen bakışı</button><button data-audience="student" type="button" role="tab" aria-selected="false" aria-controls="studentView">${icon("cap")}Öğrenci bakışı</button><button data-audience="candidate" type="button" role="tab" aria-selected="false" aria-controls="candidateView">${icon("grid")}Aday danışmanı</button><button data-audience="career" type="button" role="tab" aria-selected="false" aria-controls="careerView">${icon("briefcase")}Meslek Danışmanı</button><button data-audience="news" type="button" role="tab" aria-selected="false" aria-controls="uniNews">${icon("news")}Haberler</button></div>
     <div class="uni-content"><div id="academicUniversity" role="tabpanel"><div class="miller">${col("colFac", "layers", "Fakülte ve yüksekokullar", "Birimlerde ara", skeleton(7))}
       ${col("colDep", "grid", "Bölümler", "Bölümlerde ara", `<div class="col-empty">Soldan bir fakülte seçin.</div>`)}
-      ${col("colStaff", "users", "Akademisyenler", "Akademisyenlerde ara", `<div class="col-empty">Bir bölüm seçin.</div>`)}</div></div><div id="studentView" role="tabpanel" hidden></div><div id="careerView" role="tabpanel" hidden></div><div id="candidateView" role="tabpanel" hidden></div><div id="universityOverview" role="tabpanel" hidden></div><div id="uniUrap" hidden></div><div id="uniYok" hidden></div><div id="uniCriteria" hidden></div><div id="uniQuality" hidden></div><div id="uniPatents" hidden></div><div id="uniProjects" hidden></div><div id="uniTeknofest" hidden></div></div></div>`);
+      ${col("colStaff", "users", "Akademisyenler", "Akademisyenlerde ara", `<div class="col-empty">Bir bölüm seçin.</div>`)}</div></div><div id="studentView" role="tabpanel" hidden></div><div id="careerView" role="tabpanel" hidden></div><div id="candidateView" role="tabpanel" hidden></div><div id="uniNews" role="tabpanel" hidden><div class="card card-pad"></div></div><div id="universityOverview" role="tabpanel" hidden></div><div id="uniUrap" hidden></div><div id="uniYok" hidden></div><div id="uniCriteria" hidden></div><div id="uniQuality" hidden></div><div id="uniPatents" hidden></div><div id="uniProjects" hidden></div><div id="uniTeknofest" hidden></div></div></div>`);
   if (d.data?.name) { $("#uName").dataset.typed = d.data.name; typeText($("#uName"), d.data.name); }
   const facultyColumn = $("#colFac");
   if (!d.data) {
@@ -4007,7 +4008,7 @@ function renderStudentStaff(box, people, d) {
     return `<article class="student-person">${avatar(person.name, person.photo)}<div><b>${esc(person.name)}</b><span>${esc(person.title || "")}</span></div><div class="student-person-links">${saved ? `<a class="source-link" href="#/profil/${esc(saved.id)}">Kayıtlı profil ${icon("chevron")}</a>` : ""}${source ? `<a class="source-link" href="${esc(source)}" target="_blank" rel="noopener">Kaynak ${icon("external")}</a>` : ""}</div></article>`;
   }).join("") || '<p class="student-missing">Bu bölümde kadro kaydı bulunamadı.</p>'}</div>`;
 }
-const UNI_AUDIENCES = ["overview", "academic", "student", "career", "candidate"];
+const UNI_AUDIENCES = ["overview", "academic", "student", "career", "candidate", "news"];
 // "#/universite/<id>?v=student&a=P1:…&a=K1:C" ↔ { id, audience, answers: [[düğüm, değer], …] }
 function uniHashState(hash = location.hash) {
   const [path, qs] = (hash || "#/").slice(1).split("?"), parts = path.split("/").filter(Boolean);
@@ -4077,6 +4078,11 @@ function setUniversityAudience(audience, { fromHash = false } = {}) {
   if (audience === "career") renderCareerAdvisor();
   $("#universityOverview").hidden = audience !== "overview";
   $("#candidateView").hidden = audience !== "candidate";
+  if ($("#uniNews")) $("#uniNews").hidden = audience !== "news";
+  if (audience === "news" && !$("#uniNews").dataset.loaded) {
+    $("#uniNews").dataset.loaded = "1";
+    loadNews($("#uniNews > .card"), `/api/universities/${encodeURIComponent(S.uni.id)}/news`, "Üniversitenin sitesi");
+  }
   $("#uniPatents").hidden = audience !== "overview";
   // Genel bilgiler: künye, altında patentler, onun altında AB projeleri ve Teknofest (ayrı sekme yok)
   if ($("#uniProjects")) { $("#uniProjects").hidden = audience !== "overview"; $("#uniTeknofest").hidden = audience !== "overview"; }
@@ -4706,22 +4712,23 @@ function mountSlider(box) {
   box.onmouseenter = () => clearInterval(timer); box.onmouseleave = start;
   show(0); start();
 }
-// Portraits by source (YÖK first, then the university page). With more than one the frame looks like a stack.
+// En yüksek çözünürlüklü portreyi önce göster.
 async function loadPortraits(button, jobId, round = 0) {
   let data;
   try { data = await api(`/api/jobs/${encodeURIComponent(jobId)}/photos`, { quiet: true }); } catch { return; }
   const loaded = (await Promise.all((data.photos || []).map((p) => new Promise((done) => {
     const probe = new Image();
-    probe.onload = () => done(p); probe.onerror = () => done(null); probe.src = p.url;
+    probe.onload = () => done({ ...p, pixels: probe.naturalWidth * probe.naturalHeight }); probe.onerror = () => done(null); probe.src = p.url;
   })))).filter(Boolean);
   if (!button.isConnected) return;
+  loaded.sort((a, b) => b.pixels - a.pixels);
   if (loaded.length) {
     let img = $("img", button);
     if (!img) { img = new Image(); img.alt = ""; $(".av", button).append(img); }
     if (img.getAttribute("src") !== loaded[0].url) img.src = loaded[0].url;
   }
   button.portraits = loaded;
-  button.classList.toggle("multi", loaded.length > 1);
+  button.dispatchEvent(new Event("portraitsready"));
   $(".ph-count", button)?.remove();
   if (loaded.length > 1) {
     button.insertAdjacentHTML("beforeend", `<span class="ph-count" aria-hidden="true">${loaded.length} foto</span>`);
@@ -4729,54 +4736,98 @@ async function loadPortraits(button, jobId, round = 0) {
   }
   if (data.pending && round < 5) setTimeout(() => button.isConnected && loadPortraits(button, jobId, round + 1), 5000);
 }
-// Profil fotoğrafı büyür; yanında iletişim düğmeleri çıkar
 function photoPop(src, linksHtml) {
   const layer = document.createElement("div");
   layer.className = "photo-pop";
-  const img = $("img", src);
-  layer.innerHTML = `<div class="folder-scrim"></div><div class="pp-card" role="dialog" aria-label="Fotoğraf ve iletişim"><button class="icon-btn pp-close" type="button" aria-label="Kapat">${icon("x")}</button><div class="pp-photo">${img ? `<img src="${esc(img.src)}" alt="">` : src.innerHTML}</div>
+  layer.innerHTML = `<div class="folder-scrim"></div><div class="pp-card" role="dialog" aria-modal="true" aria-label="Fotoğraf ve iletişim">
+    <button class="icon-btn pp-close" type="button" aria-label="Kapat">${icon("x")}</button>
+    <div class="pp-gallery">
+      <div class="pp-photo" aria-label="Profil fotoğrafları"></div>
+      <div class="pp-nav" hidden>
+        <button type="button" aria-label="Önceki fotoğraf">${icon("chevron")}</button>
+        <span role="status" aria-live="polite"></span>
+        <button type="button" aria-label="Sonraki fotoğraf">${icon("chevron")}</button>
+      </div>
+    </div>
     <div class="pp-links">${linksHtml || `<span class="faint">İletişim bilgisi yok.</span>`}</div></div>`;
-  document.body.appendChild(layer); hydrateIcons(layer);
-  const portrait = $(".pp-photo img", layer), shots = src.portraits || [];
-  if (portrait && shots.length > 1) {
-    const frame = portrait.parentElement, gallery = document.createElement("div");
-    gallery.className = "pp-gallery";
-    frame.replaceWith(gallery); gallery.append(frame);
-    gallery.insertAdjacentHTML("beforeend", `<div class="pp-sources" role="group" aria-label="Fotoğraf kaynağı">${shots.map((s, i) => `<button type="button" data-shot="${i}" aria-pressed="${!i}">${esc(s.label)}</button>`).join("")}</div>`);
-    let at = 0;
-    const show = (i) => {
-      at = (i + shots.length) % shots.length; portrait.src = shots[at].url;
-      gallery.querySelectorAll("[data-shot]").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.shot) === at)));
-    };
-    gallery.onclick = (e) => { const b = e.target.closest("[data-shot]"); show(b ? Number(b.dataset.shot) : at + 1); };
-  }
-  if (portrait) {
-    const fit = () => {
-      const { naturalWidth: w, naturalHeight: h } = portrait;
-      if (!w || !h) return;
-      const scale = Math.min(1, 240 / w, 320 / h, innerWidth * .65 / w);
-      Object.assign(portrait.parentElement.style, {
-        width: Math.floor(w * scale) + "px", height: Math.floor(h * scale) + "px"
-      });
-    };
-    portrait.addEventListener("load", fit);
-    if (portrait.complete) fit();
-    if (img && shots.length < 2) {
-      const sync = () => { portrait.src = img.src; };
-      img.addEventListener("load", sync);
-      layer.addEventListener("portraitclose", () => img.removeEventListener("load", sync), { once: true });
-    }
-  }
+  document.body.appendChild(layer);
+  hydrateIcons(layer);
   const card = $(".pp-card", layer), scrim = $(".folder-scrim", layer);
+  const frame = $(".pp-photo", layer), nav = $(".pp-nav", layer);
+  const [prev, next] = nav.querySelectorAll("button");
+  let at = 0, drag = null, shots = [];
+  const mark = i => {
+    at = i;
+    $("span", nav).textContent = `${at + 1} / ${shots.length}`;
+    prev.disabled = !at;
+    next.disabled = at >= shots.length - 1;
+  };
+  const show = i => {
+    if (!shots.length) return;
+    mark(Math.max(0, Math.min(i, shots.length - 1)));
+    frame.scrollTo({ left: at * frame.clientWidth, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
+  const render = () => {
+    const selected = shots.length > 1 ? shots[at]?.url : null;
+    const preview = $("img", src);
+    shots = src.portraits?.length ? src.portraits : preview ? [{ url: preview.src }] : [];
+    nav.hidden = shots.length < 2;
+    frame.classList.toggle("slides", !nav.hidden);
+    frame.replaceChildren(...shots.map(shot => {
+      const img = new Image();
+      img.alt = shot.label || "Profil fotoğrafı";
+      img.draggable = false;
+      img.src = shot.url;
+      return img;
+    }));
+    if (!shots.length) {
+      frame.append($(".av", src).cloneNode(true));
+      return;
+    }
+    mark(Math.max(0, shots.findIndex(s => s.url === selected)));
+    frame.scrollLeft = at * frame.clientWidth;
+  };
+  render();
+  src.addEventListener("portraitsready", render);
+  prev.onclick = () => show(at - 1);
+  next.onclick = () => show(at + 1);
+  frame.onscroll = () => {
+    if (!drag && frame.clientWidth && shots.length > 1) {
+      const index = Math.round(frame.scrollLeft / frame.clientWidth);
+      if (index !== at && index >= 0 && index < shots.length) mark(index);
+    }
+  };
+  frame.onpointerdown = e => {
+    if (nav.hidden || e.pointerType !== "mouse" || e.button !== 0) return;
+    frame.setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, left: frame.scrollLeft, id: e.pointerId };
+    frame.classList.add("dragging");
+  };
+  frame.onpointermove = e => {
+    if (drag?.id === e.pointerId) frame.scrollLeft = drag.left + drag.x - e.clientX;
+  };
+  frame.onpointerup = frame.onpointercancel = frame.onlostpointercapture = e => {
+    if (drag?.id !== e.pointerId) return;
+    const delta = drag.x - e.clientX;
+    drag = null;
+    frame.classList.remove("dragging");
+    show(at + (e.type === "pointerup" && Math.abs(delta) > 30 ? Math.sign(delta) : 0));
+  };
   revealCard(card, scrim);
   const close = () => {
     document.removeEventListener("keydown", onKey);
-    layer.dispatchEvent(new Event("portraitclose"));
+    src.removeEventListener("portraitsready", render);
     dismissCard(card, () => layer.remove(), scrim);
   };
-  const onKey = (e) => { if (e.key === "Escape") close(); };
+  const onKey = e => {
+    if (e.key === "Escape") close();
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      show(at + (e.key === "ArrowLeft" ? -1 : 1));
+    }
+  };
   document.addEventListener("keydown", onKey);
-  layer.addEventListener("click", (e) => { if (!e.target.closest(".pp-links a, .pp-gallery")) close(); });
+  $(".pp-close", layer).onclick = scrim.onclick = close;
 }
 function evidence(ids) {
   return (ids || []).map((id) => {
@@ -4919,7 +4970,7 @@ function renderProfile(r, chat) {
     ["more", "Projeler", (sec.projects || []).length + trProjects.length],
     ["collab", "İş birlikleri", (y.collaborators || []).length + (r.industry || []).length],
     ["patents", "Patentler", patentCount(r.patents)],
-    ["score", "Puan sistemi", ""], ["interests", "Ekstra bilgi", ""],
+    ["score", "Puan sistemi", ""], ["interests", "Ekstra bilgi", ""], ...(r.job_id ? [["news", "Haberler", ""]] : []),
   ];
   // Patentler kendi sekmesinde, ödüller Ekstra bilgi'de; burada projeler (YÖK + TR Dizin TÜBİTAK), üyelikler, sanat.
   const otherSections = [["projects", "Projeler", "briefcase"], ["memberships", "Üyelikler", "users"], ["art", "Sanatsal faaliyetler", "sparkle"]];
@@ -4981,6 +5032,7 @@ function renderProfile(r, chat) {
     <div class="panel" data-panel="interests">${(p.site?.bio || p.bio) ? `<div class="card card-pad" style="margin-bottom:18px"><div class="card-title">${icon("user")}Özgeçmiş<span class="spacer"></span>${safeUrl(p.site?.url) ? `<a class="source-link" href="${esc(safeUrl(p.site.url))}" target="_blank" rel="noopener">${icon("external")}Kurum sayfası</a>` : ""}</div>
         ${String(p.site?.bio || p.bio).split(/(?<=[.!?])\s+(?=Araştırma alanları|Research interests)/i).map((part) => `<p class="bio-text">${esc(part)}</p>`).join("")}
         ${(p.site?.interests || []).length ? `<div class="chips" style="margin-top:10px">${p.site.interests.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>` : ""}${p.site?.office ? `<p class="faint" style="margin:10px 0 0">Ofis: ${esc(p.site.office)}</p>` : ""}</div>` : ""}<div class="extra-info-grid"><section class="card card-pad"><h3>Dergi çeyreği</h3><p class="extra-info-value" id="profileQuartiles">${quartileDistribution(r, qCounts)}</p><p class="faint">SJR sınıflaması, yayın yılına göre derginin en iyi alanı.</p></section><section class="card card-pad"><h3>Kaynak dağılımı</h3><p class="extra-info-value" id="profileSources">${esc(sourceDistribution(r))}</p></section></div><div id="personRank" style="margin-top:18px"></div><div class="extra-info-grid" id="yokStatsBox" style="margin-top:18px"></div>${extraYokHtml(y, sec, r.publications || [])}${siteInfoHtml(p)}</div>
+    <div class="panel" data-panel="news"><div class="card card-pad" id="profileNewsBox"></div></div>
     <div class="panel" data-panel="career">${careerLadder(y.career, p.title)}${ownThesesHtml(y, r.updated || r.created || r.finished_at)}<div class="grid-2">
       <div class="card card-pad"><div class="card-title">${icon("briefcase")}Akademik görevler</div>${timeline(y.career, "career")}</div>
       <div class="card card-pad"><div class="card-title">${icon("cap")}Öğrenim</div>${timeline(y.education, "teal")}</div>
@@ -5022,6 +5074,7 @@ function renderProfile(r, chat) {
   // aynı) yayın listesinde değil, Patentler sekmesinde gösterilir; aynı iş iki yerde görünmez.
   const patentKeys = () => new Set([...(sec.patents || []).map((x) => x.title), ...[...(r.patents?.items || []), ...(r.patents?.possible || [])].flatMap((x) => [x.title, x.title_en])].filter(Boolean).map(fold));
   const pubList = () => { const keys = patentKeys(); return r.publications.filter((x) => !/patent/.test(fold(`${x.type || ""} ${x.venue || ""}`)) && !keys.has(fold(x.title || ""))); };
+  $('.tab[data-tab="news"]', root)?.addEventListener("click", () => loadNews($("#profileNewsBox"), `/api/jobs/${encodeURIComponent(r.job_id)}/news`, "Üniversitenin sitesi"), { once: true });
   const publicationTable = mountPublicationTable($("#profilePublications"), "pub", "pubs", pubList(), "year", { rowId: "pubs", sourceFor: pubSrc, extra: { label: "Tezler", count: nTheses + (tez.own || []).length, panel: "theses" } });
   if (p.name) tfCard($('[data-panel="more"] .stack'), { person: p.name, institution: p.institution || "" }, "Bu akademisyenin üniversitesinden, takım listesinde ya da danışman olarak adının geçtiği Teknofest takımları. Satıra tıklayınca takım ayrıntısı açılır.");
   const drawPubs = () => publicationTable.update(pubList());
@@ -6731,9 +6784,11 @@ async function viewFirm(fid, refresh = false, supplied = null) {
     <div class="tabs" role="tablist"><button class="tab active" data-tab="overview" type="button">Genel bakış</button><button class="tab" data-tab="people" type="button">Akademisyenler<span class="n">${fmtNum(people.length)}</span></button>
       <button class="tab" data-tab="tubitak" type="button">Projeler<span class="n" id="tubitakN">${fmtNum(d.ardeb.length)}</span></button>
       <button class="tab" data-tab="jobs" type="button">İlanlar<span class="n" id="jobsN">…</span></button>
+      <button class="tab" data-tab="news" type="button">Haberler</button>
       <button class="tab" data-tab="patents" type="button" hidden>Patentler<span class="n" id="patentsN">0</span></button></div>
     <div class="panel active" data-panel="overview" id="firmOverview"></div>
     <div class="panel" data-panel="patents"><div class="card card-pad" id="firmPatentsBox"></div></div>
+    <div class="panel" data-panel="news"><div class="card card-pad" id="firmNewsBox"></div></div>
     <div class="panel" data-panel="jobs"><div class="card card-pad" id="firmJobsBox"><div class="card-title">${icon("briefcase")}Açık ilanlar</div>
       <div class="loading-line"><span class="spinner"></span>LinkedIn'deki açık ilanlar ve açıklamalar alınıyor…</div></div></div>
     <div class="panel" data-panel="tubitak"><div class="stack">
@@ -6765,6 +6820,7 @@ async function viewFirm(fid, refresh = false, supplied = null) {
     const projectsTab = $('.tab[data-tab="tubitak"]'), patentsTab = $('.tab[data-tab="patents"]');
     projectsTab?.addEventListener("click", () => { loadTeydeb(fid, refresh, d.ardeb.length); loadCordis(fid, refresh); loadFirmWeb(fid, refresh); }, { once: true });
     $('.tab[data-tab="jobs"]')?.addEventListener("click", () => loadFirmJobs(fid), { once: true });
+    $('.tab[data-tab="news"]')?.addEventListener("click", () => loadNews($("#firmNewsBox"), `/api/firms/${encodeURIComponent(fid)}/news`, "Firmanın kendi sitesi"), { once: true });
     if (patentsTab) { patentsTab.hidden = false; patentsTab.addEventListener("click", () => loadFirmPatents(fid, refresh), { once: true }); }
   }
   else {
@@ -6809,6 +6865,72 @@ async function loadFirmWeb(fid, refresh) {
     ${t.items.length ? `<div class="sv-web">${t.items.map((x) => `<a class="sv-web-card" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener"><span class="sv-web-host">${icon("globe")}${esc(hostPath(safeUrl(x.url)).split("/")[0])}</span><b>${esc(x.title)}</b>${x.snippet ? `<p>${esc(x.snippet)}</p>` : ""}</a>`).join("")}</div>`
       : `<p class="faint" style="margin:0">${esc(t.error || "Arama sonucu yok (arama servisi anahtarı Ayarlar'da tanımlı olmalı).")}</p>`}`;
   hydrateIcons(box);
+}
+// News of a firm, a university or an academic: headline, date and publisher only; the story opens on its own site.
+async function loadNews(box, url, ownLabel, refresh = false) {
+  if (!box) return;
+  const head = `<div class="card-title">${icon("news")}Haberler</div>`;
+  if (!refresh) box.innerHTML = `${head}<div class="loading-line"><span class="spinner"></span>Haberler toplanıyor, ilk açılışta bir dakikayı bulabilir…</div>`;
+  let d;
+  try { d = await api(`${url}${refresh ? "?refresh=1" : ""}`, { quiet: true }); }
+  catch (e) {
+    if (refresh) throw e;
+    if (box.isConnected) {
+      box.innerHTML = `${head}<div class="notice warn">${icon("info")}<div>${esc(e.message)}</div></div><p style="margin:10px 0 0"><button type="button" class="btn" data-news-retry>${icon("refresh")}Tekrar dene</button></p>`;
+      $("[data-news-retry]", box).onclick = () => loadNews(box, url, ownLabel);
+    }
+    return;
+  }
+  if (!box.isConnected) return;
+  FRESH_ACT.news = () => loadNews(box, url, ownLabel, true);
+  const groups = [["own", ownLabel], ["tr", "Türkiye basını"], ["world", "Dünya basını"]];
+  const failed = groups.filter(([k]) => (d.errors || []).includes(k));
+  const kept = groups.some(([k]) => k === box.dataset.group) ? box.dataset.group : "";
+  const current = kept || (groups.find(([k]) => (d[k] || []).length) || groups[0])[0];
+  const day = (v) => v ? new Date(`${v}T12:00:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" }) : "—";
+  box.innerHTML = `${head}
+    <div style="margin:0 0 12px">${freshChip(d.checked_at, "news")}</div>
+    ${failed.length ? `<div class="notice warn">${icon("info")}<div>${esc(failed.map(([, l]) => l).join(", "))} şu anda alınamadı${failed.some(([k]) => (d[k] || []).length) ? "; kayıtlı haberler gösteriliyor" : ""}. Yenile ile tekrar deneyin.</div></div>` : ""}
+    <div class="chips news-groups">${groups.map(([k, l]) => `<button type="button" class="chip${k === current ? " blue" : ""}" data-news-group="${k}" aria-pressed="${k === current}">${esc(l)}<sup>${failed.some(([f]) => f === k) && !(d[k] || []).length ? "—" : (d[k] || []).length}</sup></button>`).join("")}</div>
+    ${groups.map(([k]) => `<div class="news-list" data-news-list="${k}" ${k === current ? "" : "hidden"}>${(d[k] || []).map((x, i) => !safeUrl(x.url) ? "" :
+      `<button type="button" class="news-row" data-news-open="${k}:${i}"><b>${esc(x.title)}</b><span><time>${esc(day(x.date))}</time><em>${esc(x.source || "")}</em></span>${icon("chevron")}</button>`).join("")
+      || `<p class="faint" style="margin:0">${failed.some(([f]) => f === k) ? "Bu kaynak okunamadı." : "Bu bölümde haber bulunamadı."}</p>`}</div>`).join("")}`;
+  box.querySelectorAll("[data-news-group]").forEach((b) => b.onclick = () => {
+    box.dataset.group = b.dataset.newsGroup;
+    box.querySelectorAll("[data-news-group]").forEach((c) => { c.classList.toggle("blue", c === b); c.setAttribute("aria-pressed", String(c === b)); });
+    box.querySelectorAll("[data-news-list]").forEach((l) => { l.hidden = l.dataset.newsList !== b.dataset.newsGroup; });
+  });
+  box.querySelectorAll("[data-news-open]").forEach((b) => b.onclick = () => {
+    const [k, i] = b.dataset.newsOpen.split(":");
+    openNewsModal(d[k][+i], groups.find(([g]) => g === k)[1], day);
+  });
+  hydrateIcons(box);
+}
+// Story dialog: opens at once with the headline; the publisher's picture and short summary follow.
+async function openNewsModal(x, group, day) {
+  const url = safeUrl(x.url);
+  openModal(`<article class="news-modal" aria-busy="true"><figure class="news-cover" hidden></figure>
+    <div class="modal-heading"><span class="modal-emblem">${icon("news")}</span><div><h2 id="newsModalTitle">${esc(x.title)}</h2>
+      <p class="muted" data-news-meta>${[x.source, day(x.date)].filter((v) => v && v !== "—").map(esc).join(" · ")}</p></div></div>
+    <div class="chips" style="margin-bottom:14px"><span class="chip blue">${esc(group)}</span></div>
+    <div class="news-summary"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+    <div class="modal-footer"><button class="btn" type="button" data-close>Kapat</button><a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener">${icon("external")}Haberin tamamını oku</a></div></article>`);
+  const root = $("#modalBody .news-modal");
+  let p = null;
+  try { p = await api(`/api/news/preview?url=${encodeURIComponent(x.url)}`, { quiet: true }); } catch { /* the headline and the link stay usable */ }
+  if (!root?.isConnected) return;
+  root.removeAttribute("aria-busy");
+  $(".news-summary", root).innerHTML = p?.summary ? `<p>${esc(p.summary)}</p><small>Özet: ${esc(x.source || "haberin sitesi")}</small>`
+    : `<p class="faint">${p?.read ? "Bu haber için kısa özet verilmemiş." : "Haberin sayfası buradan okunamadı."} Tamamını kendi sitesinde okuyabilirsiniz.</p>`;
+  const when = x.date || p?.date;
+  $("[data-news-meta]", root).textContent = [x.source, when && day(when), p?.author].filter(Boolean).join(" · ");
+  const image = safeUrl(p?.image);
+  if (image) {
+    const cover = $(".news-cover", root), img = new Image();
+    img.alt = ""; img.referrerPolicy = "no-referrer";
+    img.onload = () => { if (img.naturalWidth < 200 || !root.isConnected) return; cover.append(img); cover.hidden = false; uiMotion(cover, [{ opacity: 0 }, { opacity: 1 }]); };
+    img.src = image;
+  }
 }
 // Firmanın LinkedIn üzerinde yayımlanan açık iş ilanları ve tam açıklamaları.
 async function loadFirmJobs(fid, refresh = false) {

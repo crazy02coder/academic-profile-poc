@@ -2465,6 +2465,48 @@ async def patent_page(pub: str, n: int):
     return Response(png, media_type="image/png", headers={"Cache-Control": "public, max-age=604800"})
 
 
+@app.get("/api/news/preview")
+async def news_preview(url: str = Query(min_length=10, max_length=2000)):
+    """Haber penceresi: yayının paylaşım için verdiği kısa özet, görsel ve tarih; haber metni kopyalanmaz."""
+    from . import news
+    d = await news.preview(url)
+    if d is None:
+        raise HTTPException(404, "Bu haber kayıtlı listelerde yok.")
+    return d
+
+
+@app.get("/api/firms/{fid}/news")
+async def firm_news(fid: str, refresh: bool = False):
+    """Firmanın kendi sitesindeki, Türkiye'deki ve dünyadaki haberleri (başlık, tarih, yayın, bağlantı)."""
+    from . import news
+    if not re.fullmatch(r"[a-z0-9-]{1,80}", fid):
+        raise HTTPException(422, "Geçersiz firma kimliği.")
+    d = await news.for_firm(fid, refresh)
+    if d is None:
+        raise HTTPException(404, "Firma resmi listede bulunamadı.")
+    return d
+
+
+@app.get("/api/universities/{uid}/news")
+async def university_news(uid: str, refresh: bool = False):
+    from . import news
+    if not re.fullmatch(r"[a-z0-9-]{1,120}", uid):
+        raise HTTPException(422, "Geçersiz üniversite.")
+    d = await news.for_university(uid, refresh)
+    if d is None:
+        raise HTTPException(404, "Üniversite YÖK listesinde bulunamadı.")
+    return d
+
+
+@app.get("/api/jobs/{jid}/news")
+async def person_news(jid: str, refresh: bool = False):
+    from . import news
+    profile = (_result_for(jid) or {}).get("profile")
+    if not profile:
+        raise HTTPException(404, "Profil sonucu bulunamadı.")
+    return await news.for_person(jid, profile, refresh)
+
+
 @app.get("/api/firms/{fid}/teydeb")
 async def firm_teydeb(fid: str, refresh: bool = False):
     """Firmanın TÜBİTAK TEYDEB tamamlanmış projeleri (PRODİS, Açık Bilim)."""

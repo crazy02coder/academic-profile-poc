@@ -656,9 +656,9 @@ body :is(.toast,.welcome-toast,.wos-verification-launcher) {border-radius:16px;b
   background:radial-gradient(ellipse at 100% 0%,#21898c,transparent 88%),#113450;color:white;border-radius:18px
 }
 #view #uFigures:not([data-loaded]) {grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}
-#view #uFigures>div {align-items:flex-start;padding:12px 16px;background:#ffffff0c;min-width:0;border:0;border-radius:10px;min-height:74px}
+#view #uFigures>div {align-items:center;justify-content:center;text-align:center;gap:5px;padding:12px 16px;background:#ffffff0c;min-width:0;border:0;border-radius:10px;min-height:74px}
 #view #uFigures b {font:600 25px/1.15 var(--font-ui);color:white;font-variant-numeric:tabular-nums}
-#view #uFigures>div>span {text-align:left;color:#e3f5fb;font-size:12px}
+#view #uFigures>div>span {text-align:center;color:#e3f5fb;font-size:12px;line-height:1.4;max-width:100%;text-wrap:balance;overflow-wrap:anywhere}
 #view .uni-layout .audience-tabs {flex-wrap:nowrap}
 #view .uni-layout .audience-tabs button {display:flex;flex:none;justify-content:flex-start;align-items:center;gap:10px;font-size:14px;padding:12px}
 #view .uni-layout .audience-tabs button.active {background:var(--accent);color:white}

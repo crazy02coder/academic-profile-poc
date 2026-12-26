@@ -36,11 +36,11 @@ LOCAL_DAYS = 60
 ENABLED = os.environ.get("AKADEMIK_IZ_SHARED", "1") != "0"
 # Paylaşılan klasörler (data/ altında). Gerisi (chats, library, wos, reading, sjr, remote, facts, job-log…) yerelde kalır.
 ALLOW = {"yok", "atlas", "patents", "cordis-uni", "firms", "campus", "contracts", "directory", "extra", "recipes",
-         "student-view", "unit_publications", "wiki", "cache", "career", "profiles", "jobs"}
-DENY = ("student-view/catalog/pages/", "student-view/pages/", "cache/pdf_resolve/", "cache/oa_books/")
+         "student-view", "unit_publications", "wiki", "cache", "career", "profiles", "jobs", "news"}
+DENY = ("student-view/catalog/pages/", "student-view/pages/", "cache/pdf_resolve/", "cache/oa_books/", "news/person-")
 # Yenile'de git'teki kopyanın kabul edildiği en büyük yaş (gün), veri türüne göre; listede olmayan klasör: 30 gün.
 # Profil sık değişir (yayın), kadro dönem dönem, ders planı / Atlas / kampüs yılda bir.
-RECENT_DAYS = {"profiles": 7, "yok": 30, "student-view": 90, "atlas": 90, "campus": 90, "jobs": 1}
+RECENT_DAYS = {"profiles": 7, "yok": 30, "student-view": 90, "atlas": 90, "campus": 90, "jobs": 1, "news": 1}
 
 log = logging.getLogger(__name__)
 _LOCK = threading.Lock()
