@@ -202,7 +202,7 @@ function revealSection(tab, previous, panel) {
   const dir = previous && (previous.compareDocumentPosition(tab) & Node.DOCUMENT_POSITION_PRECEDING) ? -1 : 1;
   const vertical = getComputedStyle(tab.parentElement).flexDirection === "column";
   const axis = vertical ? "Y" : "X";
-  uiMotion(panel, [{opacity:.35,transform:`translate${axis}(${dir * 12}px)`},{opacity:1,transform:"none"}]);
+  if (panel.id !== "academicUniversity") uiMotion(panel, [{opacity:.35,transform:`translate${axis}(${dir * 12}px)`},{opacity:1,transform:"none"}]);
   uiMotion(tab, [{transform:"scale(.97)"},{transform:"scale(1.018)",offset:.65},{transform:"none"}],240);
   const layout = tab.closest(".detail-layout");
   if (layout && layout.getBoundingClientRect().top < view().getBoundingClientRect().top)
@@ -934,7 +934,9 @@ function publicationKind(p) {
 function publicationStatusLabel(p) {
   return p.publication_status?.label || "Süreç bilgisi yok";
 }
-function publicationStatusHtml(p) {
+function publicationStatusHtml(p, compact = false) {
+  if (compact && !p.publication_status?.label && !safeUrl(p.publication_status?.url))
+    return `<div class="publication-status"><span class="publication-kind">${esc(publicationKind(p))}</span></div>`;
   const status = p.publication_status || {};
   const tip = [status.source && `Kaynak: ${SRC_TR[status.source] || status.source}`,
     status.evidence && `Kayıt açıklamasındaki beyan: ${status.evidence}`].filter(Boolean).join(" · ");
@@ -1019,7 +1021,7 @@ function readPublicationFilters(prefix) {
   return { query: value("Filter"), source: value("Source"), fromYear: value("FromYear"), toYear: value("ToYear"), stage: value("Stage"), quartile: value("Quart"), verification: value("Verification") };
 }
 function publicationTableHtml(prefix, listKey, rowId = `${prefix}Rows`) {
-  return `<div class="card publication-datatable"><div class="tbl-wrap"><table class="tbl publication-table" aria-label="Yayınlar"><thead><tr>
+  return `<div class="publication-datatable"><div class="tbl-wrap"><table class="tbl publication-table" aria-label="Yayınlar"><thead><tr>
     <th scope="col">#</th>${publicationHeader(prefix, "title", "Başlık", "Title")}${publicationHeader(prefix, "stage", "Durum", "Stage", "pub-status-cell")}
     ${publicationHeader(prefix, "year", "Yıl", "Year")}${publicationHeader(prefix, "source", "Kaynak", "Source")}${publicationHeader(prefix, "verification", "Doğrulama", "Verification")}
     ${publicationHeader(prefix, "cites", "Atıf")}<th scope="col" aria-label="Favori"></th></tr></thead><tbody id="${rowId}"></tbody></table></div>
@@ -1037,7 +1039,7 @@ function publicationRows(list, sourceFor = () => ({}), prefix = "pub", offset = 
         ${p.venue || p.quartile || p.jcr ? `<div class="variants">${esc(p.venue)}${p.quartile ? ` <span class="q-badge ${esc(String(p.quartile.q || "").toLowerCase())}" title="${esc(quartileAreas(p))}. ${esc(p.quartile.source)} Scopus tabanlıdır; WoS/JCR çeyreği değildir.">${esc(quartileLabel(p))}</span>` : ""} ${jcrBadge(p)}</div>` : ""}
         ${p.unit_authors?.length ? `<div class="variants">Birimdeki yazar: ${esc(p.unit_authors.join(", "))}</div>` : ""}
         ${p.variants?.length > 1 ? `<div class="variants">↳ ${p.variants.slice(1).map((v) => `${esc(v.title)} (${esc(v.lang)})`).join(" · ")}</div>` : ""}</td>
-      <td class="pub-status-cell">${publicationStatusHtml(p)}</td><td>${esc(p.year || "—")}</td>
+      <td class="pub-status-cell">${publicationStatusHtml(p, true)}</td><td>${esc(p.year || "—")}</td>
       <td><div class="chips">${sourceBadges(p)}</div></td>
       <td>${p.verified ? `<span class="vb ok">✓ ${sources.length > 1 ? sources.length + " kaynak" : (p.runs_seen || 1) + ". kez"}</span>` : `<span class="vb">${sources.length > 1 ? sources.length + " kaynak" : "tek kaynak"}</span>`}${p.is_new ? `<span class="newb">YENİ</span>` : ""}</td>
       <td>${fmtNum(p.citations)}</td><td><button class="star ${favPaper(p) ? "on" : ""}" data-star="${id}" type="button" title="Favorilere ekle">${icon("star")}</button></td></tr>`;
@@ -1049,6 +1051,10 @@ document.addEventListener("click", (e) => { if (e.target.closest("[data-panel-ba
 function mountPublicationTable(host, prefix, listKey, papers, defaultSort = "year", options = {}) {
   let all = papers, page = 0, sort = defaultSort, direction = defaultSort === "title" ? "asc" : "desc";
   host.innerHTML = publicationTableHtml(prefix, listKey, options.rowId);
+  if (host.id === "profilePublications") {
+    const table = host.querySelector(".publication-datatable");
+    table.prepend(table.querySelector(".dt-footer"));
+  }
   const tbody = $(`#${options.rowId || `${prefix}Rows`}`, host), wrap = $(".tbl-wrap", host);
   let kind = "";
   const kindBar = document.createElement("div"); kindBar.className = "pub-kinds"; kindBar.setAttribute("role", "group"); kindBar.setAttribute("aria-label", "Yayın türü");
@@ -1924,13 +1930,20 @@ function ownThesesHtml(y, when) {
   const cv = (y.education || []).filter((e) => e.note && !seen.some((t) => t === fold(e.note) || t.includes(fold(e.note)) || fold(e.note).includes(t)));
   if (!own.length && !cv.length) return "";
   const stamp = when ? new Date(when).toLocaleDateString("tr-TR") : "";
-  const row = (title, meta, people, src) => `<div class="ot-row"><b>${esc(title)}</b><span class="faint">${esc(meta.filter(Boolean).join(" · "))}</span>${people}<footer>${src}${stamp ? `<span class="faint">alındı: ${esc(stamp)}</span>` : ""}</footer></div>`;
+  const row = (title, [degree, year, school], people, src) => `
+    <article class="ot-row">
+      <div class="ot-meta">${degree ? `<span>${esc(degree)}</span>` : ""}${year ? `<strong>${esc(year)}</strong>` : ""}</div>
+      <b>${esc(String(title || "").replace(/^tez adı\s*:\s*/i, ""))}</b>
+      ${school ? `<div class="ot-school">${icon("building")}${esc(school)}</div>` : ""}
+      ${people}
+      <footer>${src}${stamp ? `<span class="faint">Alındı · ${esc(stamp)}</span>` : ""}</footer>
+    </article>`;
   const noRec = `<i class="faint">kayıt bulunamadı</i>`;
-  return `<section class="card card-pad ot-card"><div class="card-title">${icon("file")}Kendi tezleri</div><div class="ot-list">${own.map((c, i) => row(c.title, [c.type, c.year, c.university],
+  return `<section class="card card-pad ot-card"><div class="card-title">${icon("file")}Kendi tezleri <span class="count">${own.length + cv.length}</span></div><div class="ot-list">${own.map((c, i) => row(c.title, [c.type, c.year, c.university],
       `<dl class="ot-people"><div><dt>Danışman</dt><dd data-ot-advisor="${i}">${c.advisor ? personLink(c.advisor) : `<span class="faint" data-ot-load="${i}">Tez Merkezi'nden okunuyor…</span>`}</dd></div><div><dt>Jüri / hakemler</dt><dd data-ot-jury="${i}">${c.jury ? c.jury.split(/[;,]\s*/).map(personLink).join(", ") : noRec}</dd></div></dl>`,
       `<a class="source-link" href="${esc(safeUrl(c.pdf) || "https://tez.yok.gov.tr/UlusalTezMerkezi/")}" target="_blank" rel="noopener">${icon("external")}YÖK Tez Merkezi</a>`)).join("")}
     ${cv.map((e) => row(e.note, [e.role, e.period, e.place], `<dl class="ot-people"><div><dt>Danışman</dt><dd><span class="faint" data-ot-find="${esc(e.note)}">Tez Merkezi'nde aranıyor…</span></dd></div><div><dt>Jüri / hakemler</dt><dd>${noRec}</dd></div></dl>`,
-      `<span class="faint">Kaynak: YÖK özgeçmişi (Tez Merkezi'nde kayıt yok)</span>`)).join("")}</div></section>`;
+      `<span class="faint">YÖK özgeçmişi</span>`)).join("")}</div></section>`;
 }
 // Akademik geçmiş açılınca kendi tezlerinin danışmanı Tez Merkezi'nden kendiliğinden gelir (tek tek, sırayla; sonuç sunucuda saklanır).
 async function fillOwnTheses() {
@@ -4020,6 +4033,34 @@ function syncUniversityFromHash() {
   else if (audience === "student" || audience === "career") advisorSync(audience, st.answers);
   return true;
 }
+// Kart hareketi yalnızca sekme ve seçim değişiminde çalışır.
+// Fotoğraf ve idari görev güncellemeleri hareketi yeniden başlatmaz.
+const academicSlides = new WeakMap();
+function slideAcademicCards(target = "all") {
+  const cards = $$("#academicUniversity .miller > .col");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  cards.forEach((card, index) => {
+    if (target === "colStaff" && card.id !== target) return;
+    if (target === "colDep" && !index) return;
+    academicSlides.get(card)?.cancel();
+    academicSlides.delete(card);
+    if (target === "stop" || reduced || !card.animate || !card.offsetWidth) return;
+    if (target !== "all" && card.id !== target) return;
+    const horizontal = index && card.offsetLeft > cards[index - 1].offsetLeft;
+    const slide = card.animate([
+      { opacity: 0, transform: horizontal ? "translateX(-38%) scale(.97)" : "translateY(-24px) scale(.98)",
+        easing: "cubic-bezier(.2,.7,.28,1)" },
+      { offset: .68, opacity: 1, transform: horizontal ? "translateX(6px)" : "translateY(4px)",
+        easing: "cubic-bezier(.22,.61,.36,1)" },
+      { opacity: 1, transform: "none" }
+    ], { duration: 460, delay: target === "all" ? index * 115 : 75, fill: "backwards" });
+    academicSlides.set(card, slide);
+    slide.onfinish = () => {
+      if (academicSlides.get(card) === slide) academicSlides.delete(card);
+    };
+  });
+}
+
 function setUniversityAudience(audience, { fromHash = false } = {}) {
   if (!S.uni) return;
   if (!UNI_AUDIENCES.includes(audience) || (!S.uni.data && !["student", "career", "academic"].includes(audience))) audience = S.uni.data ? "overview" : "academic";
@@ -4050,6 +4091,8 @@ function setUniversityAudience(audience, { fromHash = false } = {}) {
   if (audience === "candidate") renderCandidateView();
   const next = $(".audience-tabs .active");
   if (next) revealSection(next, previous, document.getElementById(next.getAttribute("aria-controls")));
+  if (audience !== "academic") slideAcademicCards("stop");
+  else if (previous !== next || fromHash) slideAcademicCards();
 
 }
 
@@ -4310,6 +4353,7 @@ async function selectYokFaculty(i, refresh = false) {
   body.innerHTML = `<div class="loading-line"><span class="spinner"></span>Kadro YÖK'ten alınıyor…</div>${skeleton(6)}`;
   $("#colStaff .col-body").innerHTML = `<div class="col-empty">Bir bölüm seçin.</div>`;
   $("#colStaffN").textContent = ""; $("#colDepN").textContent = "";
+  if (!refresh) slideAcademicCards("colDep");
   try {
     const data = await api(`/api/universities/${encodeURIComponent(d.id)}/faculty?name=${encodeURIComponent(fac.raw)}${refresh ? "&refresh=1" : ""}`);
     if (!active()) return;
@@ -4364,6 +4408,7 @@ function selectYokDept(i) {
   S.uni.dep = i;
   $$("#colDep .unit").forEach((x) => x.classList.toggle("active", +x.dataset.i === i));
   renderYokStaff();
+  slideAcademicCards("colStaff");
   addYokStaffPhotos(i);
 }
 // Akademisyen bakışı: YÖK kadrosuna, bölümlerin kendi sitesindeki kişi kartlarından fotoğraf (ad birebir eşleşirse).
@@ -4752,6 +4797,54 @@ function sectionView(rows, cls = "") {
   }).join("");
 }
 
+function profileCourses(rows) {
+  if (!rows?.length || rows.some(row => !row["Ders Adı"]))
+    return `<div class="card card-pad">${sectionView(rows)}</div>`;
+  const groups = new Map(), terms = new Set();
+  for (const row of rows) {
+    const level = row.group || "Dersler";
+    if (!groups.has(level)) groups.set(level, []);
+    groups.get(level).push(row);
+    if (row["Dönem"]) terms.add(String(row["Dönem"]));
+  }
+  const fields = new Set(["group","url","Ders Adı","Dönem","Dili","Saat"]);
+  function course(row) {
+    const url = safeUrl(row.url), name = esc(row["Ders Adı"]);
+    const extra = Object.entries(row).filter(([k,v]) => !fields.has(k) && v != null && v !== "");
+    return `<article class="course-tile" data-term="${esc(row["Dönem"] || "")}">
+      <header>${icon("book")} ${esc(row["Dönem"] || "Dönem belirtilmemiş")}</header>
+      <h4>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${name} ${icon("external")}</a>` : name}</h4>
+      ${extra.map(([k,v]) => `<small>${esc(k)} · ${esc(v)}</small>`).join("")}
+      <footer>${row.Dili ? `<span>${icon("globe")}${esc(row.Dili)}</span>` : ""}
+        ${row.Saat != null && row.Saat !== "" ? `<span>${icon("clock")}${esc(row.Saat)} saat</span>` : ""}</footer>
+    </article>`;
+  }
+  return `<div class="course-catalog">
+    <div class="course-tools"><label>${icon("search")}<input type="search" placeholder="Ders ara" aria-label="Ders ara"></label>
+    <select aria-label="Dönem"><option value="">Tüm dönemler</option>${[...terms].sort().reverse().map(t => `<option>${esc(t)}</option>`).join("")}</select></div>
+    ${[...groups].map(([level, list]) => `<section><h3>${esc(level)} <span class="count">${list.length}</span></h3>
+      <div class="course-grid">${list.map(course).join("")}</div></section>`).join("")}
+    <p hidden role="status">Bu seçimle eşleşen ders bulunamadı.</p></div>`;
+}
+
+document.addEventListener("input", event => {
+  const catalog = event.target.closest(".course-catalog");
+  if (!catalog) return;
+  const term = catalog.querySelector("select").value, query = fold(catalog.querySelector("input").value);
+  let total = 0;
+  catalog.querySelectorAll("section").forEach(group => {
+    let count = 0;
+    group.querySelectorAll(".course-tile").forEach(tile => {
+      tile.hidden = !!((term && tile.dataset.term !== term) || !fold(tile.textContent).includes(query));
+      if (!tile.hidden) count++;
+    });
+    group.hidden = !count;
+    group.querySelector(".count").textContent = count;
+    total += count;
+  });
+  catalog.querySelector("[role=status]").hidden = !!total;
+});
+
 function renderProfile(r, chat) {
   const p = r.profile, a = r.analysis, y = p.yok || {}, sec = y.sections || {};
   // Birlikte çalışılanlar listesinden kişinin kendisi çıkarılır (YÖK kimliği ya da adı aynı olan kayıt).
@@ -4854,7 +4947,7 @@ function renderProfile(r, chat) {
     </div><div class="card card-pad" style="margin-top:16px"><div class="card-title">${icon("book")}Editörlük ve hakemlik<span class="spacer"></span>${sec.service ? `<span class="count">${sec.service.length}</span>` : ""}<span class="badge yok">YÖK</span></div>
       ${sec.service ? sectionView(sec.service) : `<p class="faint" style="margin:0">Bu kayıtlar henüz alınmadı. <b>Yenile → Akademik geçmiş</b> ile gelir.</p>`}</div>${!y.career ? `<div class="notice warn" style="margin-top:16px">${icon("info")}<div>Bu profil YÖK ayrıntıları eklenmeden önce hazırlanmış. Güncel bilgiler için profili yeniden oluşturun.</div></div>` : ""}</div>
 
-    <div class="panel" data-panel="courses"><div class="card card-pad">${sectionView(sec.courses)}</div></div>
+    <div class="panel" data-panel="courses">${profileCourses(sec.courses)}</div>
     <div class="panel" data-panel="theses"><div class="stack">
       <div><button class="btn sm ghost" type="button" data-panel-back="pubs">${icon("arrow")}Yayınlara dön</button></div>
       <div class="card card-pad t-jury-bar"><div><b>Jüri öner</b><p class="muted" style="margin:2px 0 0">Bir tez seç; konusunda yayın yapan kurum içi ve kurum dışı öğretim üyelerini önerelim.</p></div><button class="btn primary" type="button" data-jury>${icon("users")}Jüri öner</button></div>
@@ -5506,7 +5599,6 @@ async function viewSearch(q, requestedSources = "") {
       ${sourcePicker("topicSourcePicker", TOPIC_SOURCES, selected)}<button class="btn primary" type="submit">Ara</button></form>
     <div id="sResults" style="margin-top:18px"></div>
     ${q ? "" : `<div id="shelves"></div>`}`);
-  window.mountAssistant?.("topic", $("#view"));  // sesli araştırma asistanı (static/assistant.js)
   const search = () => {
     const value = $("#sInput").value.trim();
     if (value.length < 3) return;

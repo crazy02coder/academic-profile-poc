@@ -1,14 +1,14 @@
 // Ortak sayfa çizimleri. İçerik ve arama denetimleri mevcut görünümlere ait.
 (() => {
   const motifs = {
-    akademisyenler: ["users", "Akademik dizin", "#3e3078", "#8268c9", "people"],
-    profil: ["user", "Araştırmacı profili", "#34276d", "#8664cf", "people"],
+    akademisyenler: ["users", "Akademik dizin", "#305478", "#6898c9", "people"],
+    profil: ["user", "Araştırmacı profili", "#274a6d", "#6499cf", "people"],
     universite: ["building", "Üniversite", "#153652", "#237885", "columns"],
     kurum: ["building", "Kurum dizini", "#153652", "#237885", "columns"],
     firma: ["briefcase", "Kurum profili", "#0f3440", "#168574", "city"],
     firmalar: ["briefcase", "Sanayi ve araştırma", "#10343d", "#178575", "city"],
     ara: ["compass", "Literatür taraması", "#213768", "#4679b8", "network"],
-    danisman: ["cap", "Akademik rehberlik", "#322761", "#9165b5", "cap"],
+    danisman: ["cap", "Akademik rehberlik", "#274461", "#658db5", "cap"],
     hakem: ["file", "Akademik değerlendirme", "#213768", "#4679b8", "people"],
     ortak: ["users", "Araştırma ağı", "#10343d", "#168574", "network"],
     karsilastir: ["scale", "Karşılaştırmalı analiz", "#173453", "#4a6bba", "columns"],

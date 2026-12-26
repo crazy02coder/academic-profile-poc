@@ -5,14 +5,14 @@
 
 /* ------------------------------------------------------------------ button */
 .cp-orb { position: relative; flex: none; width: 22px; height: 22px; border-radius: 50%; overflow: hidden; box-shadow: inset 0 0 0 1px #ffffff40, 0 3px 9px -3px var(--iris); }
-.cp-orb::before { content: ""; position: absolute; inset: -20%; border-radius: 50%; background: conic-gradient(from 40deg, #4a38c4, #8f7bf0 24%, #55a9d8 46%, #3d5fc7 64%, #b48cf2 84%, #4a38c4); filter: blur(2px); }
-.cp-orb::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 34% 26%, #ffffffc9 0 7%, #ffffff30 26%, transparent 48%), radial-gradient(circle at 60% 86%, #14104866, transparent 60%); }
+.cp-orb::before { content: ""; position: absolute; inset: -20%; border-radius: 50%; background: conic-gradient(from 40deg, #387ec4, #7bb5f0 24%, #55a9d8 46%, #3d5fc7 64%, #8cbff2 84%, #387ec4); filter: blur(2px); }
+.cp-orb::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 34% 26%, #ffffffc9 0 7%, #ffffff30 26%, transparent 48%), radial-gradient(circle at 60% 86%, #102c4866, transparent 60%); }
 .busy .cp-orb::before { animation: cp-turn 1.5s linear infinite; }
 
 .copilot-fab { position: fixed; right: 22px; bottom: 74px; z-index: 56; display: inline-flex; align-items: center; gap: 9px; padding: 9px 17px 9px 10px; cursor: pointer;
   border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); color: var(--text); font: 600 14px/1 var(--font-ui);
-  box-shadow: 0 14px 30px -14px #18113980, 0 2px 6px #1811391a; transition: transform .16s var(--ease), border-color .16s, box-shadow .16s; }
-.copilot-fab:hover { transform: translateY(-2px); border-color: var(--iris); box-shadow: 0 18px 34px -14px #18113999; }
+  box-shadow: 0 14px 30px -14px #11253980, 0 2px 6px #1125391a; transition: transform .16s var(--ease), border-color .16s, box-shadow .16s; }
+.copilot-fab:hover { transform: translateY(-2px); border-color: var(--iris); box-shadow: 0 18px 34px -14px #11253999; }
 .copilot-fab:active { transform: scale(.97); }
 .copilot-fab:focus-visible { outline: 2px solid var(--iris); outline-offset: 3px; }
 .copilot-fab.news::after { content: ""; position: absolute; top: -2px; right: 6px; width: 11px; height: 11px; border-radius: 50%; background: #e0533d; border: 2px solid var(--surface); }
@@ -129,7 +129,7 @@
 .cp-seg { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--surface-3); }
 .cp-seg button { min-height: 28px; padding: 3px 10px; border: 0; border-radius: 7px; background: none; font-size: 12.5px; font-weight: 500; }
 .copilot .cp-seg button { color: var(--text-2); }
-.copilot .cp-seg button[aria-pressed=true] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px #1811391f; }
+.copilot .cp-seg button[aria-pressed=true] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px #1125391f; }
 .cp-select { max-width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--surface); color: var(--text); font: 500 12.5px/1 var(--font-ui); }
 .cp-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .cp-pills button { min-height: 28px; padding: 3px 11px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); font-size: 12.5px; font-weight: 500; }

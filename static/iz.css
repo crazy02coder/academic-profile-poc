@@ -2,25 +2,25 @@
 :root {
   --bg:#f5f6fb; --surface-2:#f8f9fe; --surface-3:#eef0f9;
   --line:#e1e4ef; --line-2:#c8cce1; --text:#191c34; --text-2:#393e59; --muted:#575e79; --faint:#686f88;
-  --brand:#493ac0; --brand-2:#352998; --primary:#493ac0; --primary-2:#3725a1; --primary-soft:#ebe9ff;
-  --iris:#5848d5; --iris-2:#7864e2; --link:#4234b8; --blue:#493bc0; --blue-soft:#edecff;
-  --glow:#7862e22e; --band:linear-gradient(115deg,#272253,#5545b5 65%,#356fa6);
-  --shadow-sm:0 2px 5px #29255805,0 5px 18px -14px #23205633;
-  --shadow:0 8px 24px -12px #29255832,0 2px 5px #29255806;
-  --shadow-lg:0 24px 76px -18px #18113945,0 6px 15px #1911370c;
-  --r:12px; --r-lg:18px; --backdrop:#12132d73;
+  --brand:#3a7dc0; --brand-2:#296098; --primary:#3a7dc0; --primary-2:#2563a1; --primary-soft:#e9f4ff;
+  --iris:#488ed5; --iris-2:#64a3e2; --link:#3476b8; --blue:#3b7dc0; --blue-soft:#ecf6ff;
+  --glow:#62a2e22e; --band:linear-gradient(115deg,#223a53,#457db5 65%,#356fa6);
+  --shadow-sm:0 2px 5px #253e5805,0 5px 18px -14px #203b5633;
+  --shadow:0 8px 24px -12px #253e5832,0 2px 5px #253e5806;
+  --shadow-lg:0 24px 76px -18px #11253945,0 6px 15px #1124370c;
+  --r:12px; --r-lg:18px; --backdrop:#121f2d73;
 }
 :root[data-theme=dark] {
   --bg:#10111d; --surface:#191b2c; --surface-2:#1e2034; --surface-3:#27293e;
-  --text:#f3f2ff; --text-2:#d4d5e8; --muted:#b1b4cf; --faint:#9fa3c2;
-  --line:#30324b; --line-2:#474969; --brand:#5745c9; --brand-2:#6654d1;
-  --primary:#c0b6ff; --primary-2:#d7d1ff; --primary-soft:#332e58;
-  --iris:#b3a6ff; --iris-2:#95c6ff; --link:#bdb6ff; --blue:#b4b0ff; --blue-soft:#2c2c55;
-  --glow:#948aff3d; --band:linear-gradient(115deg,#25204d,#443686,#285478);
+  --text:#f2f8ff; --text-2:#d4dee8; --muted:#b1b4cf; --faint:#9fa3c2;
+  --line:#30324b; --line-2:#474969; --brand:#4587c9; --brand-2:#5492d1;
+  --primary:#b6daff; --primary-2:#d1e8ff; --primary-soft:#2e4358;
+  --iris:#a6d2ff; --iris-2:#95c6ff; --link:#b6daff; --blue:#b0d7ff; --blue-soft:#2c4055;
+  --glow:#8ac4ff3d; --band:linear-gradient(115deg,#20364d,#365e86,#285478);
 }
 .side .brand b {font-size:21px;letter-spacing:-.04em}
 .side .brand-text small {font-size:11px;line-height:1.5}
-.side .mark {background:transparent;box-shadow:0 4px 12px #4434c023}
+.side .mark {background:transparent;box-shadow:0 4px 12px #347ac023}
 .side .nav a {border-radius:12px;min-height:43px}
 .side .nav a.active {color:var(--primary);background:var(--primary-soft)}
 .side .nav a.active::before {display:none}
@@ -32,7 +32,7 @@
 #quickLaunch {margin-left:auto;flex:none;display:flex;align-items:center;gap:10px;height:36px;padding:0 7px 0 12px;
   background:var(--surface-2);border:1px solid var(--line);border-radius:11px;color:var(--muted);font-size:13px;cursor:pointer}
 #quickLaunch kbd {margin-left:20px;padding:2px 7px;font:500 11px var(--font-ui);color:var(--text-2);background:var(--surface);
-  border:1px solid var(--line);border-radius:6px;box-shadow:0 1px 1px #11112b0c}
+  border:1px solid var(--line);border-radius:6px;box-shadow:0 1px 1px #111e2b0c}
 #quickLaunch i {width:16px;height:16px}
 #quickLaunch:hover {color:var(--primary);border-color:var(--iris)}
 #quickSearch {width:min(640px,94vw);max-height:82dvh;overflow:auto;margin:10dvh auto auto;
@@ -56,28 +56,28 @@
 .hero.atlas {
   text-align:left;isolation:isolate;position:relative;border-radius:26px;
   padding:clamp(30px,3.8cqw,62px) clamp(24px,4.4cqw,70px);
-  background:radial-gradient(ellipse 45% 98% at 81% 53%,#6954dc85,transparent),
-    radial-gradient(ellipse 35% 110% at 100% 100%,#227a9794,transparent),linear-gradient(115deg,#131631,#242058 64%,#2b2f78);
-  box-shadow:inset 0 0 0 1px #ffffff1c,0 14px 30px -22px #2018548c;
+  background:radial-gradient(ellipse 45% 98% at 81% 53%,#5498dc85,transparent),
+    radial-gradient(ellipse 35% 110% at 100% 100%,#227a9794,transparent),linear-gradient(115deg,#131631,#203c58 64%,#2b5178);
+  box-shadow:inset 0 0 0 1px #ffffff1c,0 14px 30px -22px #1836548c;
   margin-bottom:20px;color:white
 }
 .atlas::before {content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
-  background:radial-gradient(#d8d9ff42 .8px,transparent 1px) 0 0/19px 19px;mask-image:linear-gradient(100deg,transparent 30%,black)}
+  background:radial-gradient(#d8ebff42 .8px,transparent 1px) 0 0/19px 19px;mask-image:linear-gradient(100deg,transparent 30%,black)}
 .atlas-art {position:absolute;inset:0 0 0 auto;width:44%;display:grid;place-items:center;overflow:hidden;border-radius:inherit;perspective:800px}
 .book-plate {width:100%;height:100%;position:absolute;inset:0;transform:rotateY(var(--tilt,0deg)) rotateX(var(--pitch,0deg));transition:transform .36s var(--ease-out)}
 .atlas-copy {position:relative;width:59%;max-width:740px}
-.atlas-label {display:flex;align-items:center;gap:9px;font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:#c6c4ff}
+.atlas-label {display:flex;align-items:center;gap:9px;font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:#c4e1ff}
 .hero.atlas h1 {margin:22px 0 24px;max-width:none;text-wrap:wrap;color:white;font-size:clamp(38px,5.2cqw,78px);line-height:1.01;letter-spacing:-.045em;font-weight:500}
-.hero.atlas h1 em {display:block;color:#c3c1ff;font-style:italic}
+.hero.atlas h1 em {display:block;color:#c1e0ff;font-style:italic}
 .atlas .omni {max-width:none;margin:0;color:var(--text)}
-.atlas .omni .input {border:1px solid #ffffffad;background:#fff;color:#484c6d;box-shadow:0 8px 26px #0e0c3333}
-.atlas .omni .input:focus-within {box-shadow:0 0 0 4px #c8c3ff57}
+.atlas .omni .input {border:1px solid #ffffffad;background:#fff;color:#484c6d;box-shadow:0 8px 26px #0c1f3333}
+.atlas .omni .input:focus-within {box-shadow:0 0 0 4px #c3e1ff57}
 .atlas .input input {background:none;color:#171933}
 .atlas .input input::placeholder {color:#616785}
-.atlas .input > i {color:#5548c2}
-.atlas .hero-try {justify-content:flex-start;gap:6px;color:#d5d6f6;margin-top:15px;font-size:12px}
+.atlas .input > i {color:#4885c2}
+.atlas .hero-try {justify-content:flex-start;gap:6px;color:#d5e5f6;margin-top:15px;font-size:12px}
 .atlas .hero-try span {margin-right:4px}
-.atlas .hero-try .chip {background:#ffffff0d;border:1px solid #ffffff38;border-radius:50px;color:#fafaff;font-size:12px;padding:5px 11px}
+.atlas .hero-try .chip {background:#ffffff0d;border:1px solid #ffffff38;border-radius:50px;color:#fafcff;font-size:12px;padding:5px 11px}
 .atlas .hero-try .chip:hover {background:#ffffff20;border-color:#ffffff7a}
 .atlas :focus-visible {outline-color:#a8e5ff}
 .entry-grid:is(.atlas-index,.atlas-tools) {gap:16px;margin-top:16px}
