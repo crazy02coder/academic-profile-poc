@@ -20,7 +20,7 @@ from urllib.parse import urldefrag, urlparse
 
 from . import rea, recipes
 from .net import fetch_smart, fetch_static, parse
-from .text import clean, fold, name_in_text
+from .text import clean, fold, name_together
 
 MAX_STEPS = 9
 BEAM = 3
@@ -86,12 +86,12 @@ def is_person_hit(sel, text: str, name: str, url: str) -> bool:
     if re.search(r"[?&](s|q|search|ara|query|keyword)=", url) or NOISE_PAGE.search(f"{title} {heads}"):
         return False
     if is_staff_page(text):
-        return True
+        return name_together(name, text)
     for h in sel.css("h1, h2, h3, h4, h5, strong, b, .name, [class*=name], [class*=title]")[:300]:
         t = clean(h.get_all_text(separator=" "))
-        if len(t) < 120 and name_in_text(name, t):
+        if len(t) < 120 and name_together(name, t):
             return True
-    return name_in_text(name, title)
+    return name_together(name, title)
 
 
 def is_staff_page(text: str) -> bool:
@@ -179,7 +179,7 @@ async def scan_pagination(sel, url: str, name: str, log, seen: set[str] | None =
     if seen is not None:
         seen.update(u.rstrip("/") for u in pages)
     for res in results:
-        if res and name_in_text(name, res[1]):
+        if res and name_together(name, res[1]):
             p, t = res
             await log("crawl", "done", f"Kişi sayfalı listenin içinde bulundu: {p.url}")
             return (p.selector, p.url, p.html, t), pages
@@ -225,7 +225,7 @@ async def perceive(llm, name: str, sel, url: str, links: list[tuple[str, str]], 
     data["next_links"] = [i for i in data.get("next_links", []) if isinstance(i, int) and 0 <= i < len(links)][:BEAM]
     # Doğrulama: LLM'in söyledikleri sayfa metninde gerçekten var mı?
     text = clean(sel.get_all_text(separator=" "))
-    if data.get("is_target_person_page") and not name_in_text(name, text):
+    if data.get("is_target_person_page") and not name_together(name, text):
         data["is_target_person_page"] = False
         data["reason"] = "Yapay zekâ hedef dedi ama ad sayfada yok → reddedildi. " + data.get("reason", "")
     page_f = fold(text)
@@ -284,7 +284,7 @@ async def scan_known_staff_pages(store: dict, name: str, log):
                 from .discover import _visible_text
 
                 t = _visible_text(p.selector)
-                return (p.selector, p.url, p.html, t) if name_in_text(name, t) else None
+                return (p.selector, p.url, p.html, t) if name_together(name, t) else None
             except Exception:  # noqa: BLE001
                 return None
 
@@ -360,7 +360,7 @@ async def navigate(start_url: str, start_sel, start_html: str, name: str, llm, s
             fetched += 1
             new.append((res.url, res.selector, res.html, trail + [t[:30]]))
         # Adı içeren sayfalar önce algılansın; yoksa Gemini'nin sırası korunur (derinlik önce)
-        new.sort(key=lambda x: not name_in_text(name, _visible_text(x[1])))
+        new.sort(key=lambda x: not name_together(name, _visible_text(x[1])))
         frontier = new + frontier
     store["staff_pages"] = sorted(staff)
     await log("crawl", "warning", f"LLM ajanı {steps} algıda kişiyi bulamadı.")

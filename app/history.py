@@ -10,7 +10,7 @@ import uuid
 from collections import Counter
 from urllib.parse import parse_qsl, urlparse
 
-from . import shared_cache
+from . import identity, shared_cache
 from .config import ROOT, RUNS_DIR
 from .text import fold, name_tokens
 
@@ -298,6 +298,7 @@ def recent_profile(result: dict) -> dict | None:
             continue
         body = saved.get("result")
         if isinstance(body, dict) and (result.get("light") or not body.get("light")):
+            identity.clean_links(body.get("profile"))
             return body
     return None
 
@@ -318,6 +319,7 @@ def shared_profile(urls, light_ok: bool = False) -> dict | None:
                 key = saved["alias"]
                 continue
             if isinstance(saved.get("result"), dict) and (light_ok or not saved["result"].get("light")):
+                identity.clean_links(saved["result"].get("profile"))
                 return saved["result"]
             break
     return None
@@ -339,6 +341,7 @@ def load_result(job_id: str) -> dict | None:
     if (prof := result.get("profile") or {}).get("institution"):
         prof["institution"] = clean_institution(prof["institution"])
     merge_same_works(result)
+    identity.clean_links(result.get("profile"))
     return clean_theses(result)  # older records: theses of namesakes are dropped on reading
 
 

@@ -123,6 +123,15 @@ def name_in_text(name: str, text: str) -> bool:
     return all(t in words for t in tokens)
 
 
+def name_together(name: str, text: str) -> bool:
+    """The words of the name stand next to each other, in any order, with at most one more word among them. On a staff
+    list "Sabri Erdemir … Veysel Öz" holds both words of "Sabri Öz" but not the person."""
+    tokens = set(name_tokens(name))
+    words = re.sub(r"\boz gecmis", "ozgecmis", fold(text)).split()
+    width = len(tokens) + 1
+    return bool(tokens) and any(w in tokens and tokens <= set(words[max(0, i - width + 1):i + 1]) for i, w in enumerate(words))
+
+
 def name_score(expected: str, candidate: str) -> float:
     """0..1 — soyad eşleşmesi zorunlu, ad/ikinci ad toleranslı."""
     a, b = name_tokens(expected), name_tokens(candidate)

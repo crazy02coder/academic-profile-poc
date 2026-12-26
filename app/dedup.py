@@ -14,6 +14,7 @@ import re
 
 from rapidfuzz import fuzz
 
+from . import identity
 from .text import LANG_NAMES, _tr_lookup, content_tokens, detect_language, doi_key, fold, name_score, title_key
 
 SOURCE_PRIORITY = {"openalex": 0, "crossref": 1, "yok": 2, "trdizin": 3, "tez": 4, "openaire": 5, "orcid": 6,
@@ -114,7 +115,7 @@ def _card_titles(card: dict) -> list[str]:
     return [k for k in (_thesis_key(card.get("title")), _thesis_key(card.get("alt_title"))) if k]
 
 
-def own_theses(cards: list[dict], education: list[dict] | None) -> list[dict]:
+def own_theses(cards: list[dict], education: list[dict] | None, fields: set[str] = frozenset()) -> list[dict]:
     """Theses that belong to the person, among those found by author name.
 
     A degree yields one thesis. A thesis title written in the YÖK education row settles that degree. A degree left
@@ -122,7 +123,10 @@ def own_theses(cards: list[dict], education: list[dict] | None) -> list[dict]:
     subject matches the department is taken, and none if that does not single one out."""
     rows = [e for e in education or [] if isinstance(e, dict)]
     if not rows:
-        return cards if len(cards) <= 3 else []
+        # No degree to compare with: only theses in the person's field, and one for each degree.
+        near = [c for c in cards if identity.fits(set(fields), identity.fields_of(c.get("subject"))) is not False]
+        levels = [_degree(c.get("type")) for c in near]
+        return near if len(cards) <= 3 and len(set(levels)) == len(levels) else []
     keep, open_rows = set(), []
     for e in rows:
         note = _thesis_key(e.get("note"))
@@ -154,7 +158,7 @@ _SUBJECT_NOISE = set("ve ile bilim bilimi bilimleri muhendisligi muhendislik tek
 _WIDE_SUBJECTS = {"bilim ve teknoloji", "muhendislik bilimleri"}
 
 
-def advised_theses(cards: list[dict], yok: dict, institution: str = "") -> list[dict]:
+def advised_theses(cards: list[dict], yok: dict, institution: str = "", fields: set[str] = frozenset()) -> list[dict]:
     """Theses that the person supervised, among those found by supervisor name.
 
     The list in the person's own YÖK profile settles its theses. Any other thesis must come from a university where
@@ -162,8 +166,10 @@ def advised_theses(cards: list[dict], yok: dict, institution: str = "") -> list[
     listed = (yok.get("sections") or {}).get("theses") or []
     titles = [k for k in (_thesis_key(t.get("title") or t.get("Tez Adı")) for t in listed) if k]
     jobs = [c for c in yok.get("career") or [] if isinstance(c, dict) and c.get("place")]
-    if not titles and not jobs and not institution:
-        return cards
+    if not titles and not jobs:  # nothing from YÖK: a supervisor of another field is somebody else
+        cards = [c for c in cards if identity.fits(set(fields), identity.fields_of(c.get("subject"))) is not False]
+        if not institution:
+            return cards
     exact = set(titles)
     sure = {i for i, c in enumerate(cards) if any(t in exact or any(_same_title(t, k) for k in titles) for t in _card_titles(c))}
     def subjects(c):
@@ -205,6 +211,9 @@ def absorb(current: dict, record: dict) -> None:
             if field == "abstract":
                 current["abstract_source"] = record.get("abstract_source") or record.get("source", "")
                 current["abstract_url"] = record.get("abstract_url") or record.get("url", "")
+    identity.join(current, record)
+    if record.get("orcid_match"):
+        current["orcid_match"] = True
     current["sources"] = list(dict.fromkeys(s for s in [
         *(current.get("sources") or [current.get("source")]),
         *(record.get("sources") or [record.get("source")])] if s))
@@ -299,8 +308,9 @@ def clean_theses(result: dict) -> dict:
     yok = (profile or {}).get("yok") or {}
     tez = yok.get("tez_merkezi")
     if isinstance(tez, dict):
-        tez["own"] = own_theses(tez.get("own") or [], yok.get("education"))
-        tez["advised"] = advised_theses(tez.get("advised") or [], yok, str(profile.get("institution") or ""))
+        mine = identity.person_fields(str(profile.get("department") or ""), yok, str(profile.get("field") or ""))
+        tez["own"] = own_theses(tez.get("own") or [], yok.get("education"), mine)
+        tez["advised"] = advised_theses(tez.get("advised") or [], yok, str(profile.get("institution") or ""), mine)
     papers = result.get("publications") if isinstance(result, dict) else None
     if papers and yok.get("education"):
         # The subject is stored only on the thesis card: a listed thesis stays if its card stayed.
@@ -409,6 +419,7 @@ async def resolve(records: list[dict], subject: str, llm=None, log=None) -> tupl
             best.setdefault("abstract_source", best.get("source", ""))
             best.setdefault("abstract_url", best.get("url", ""))
         for m in members[1:]:
+            identity.join(best, m)
             for key in ("doi", "venue", "issn", "abstract", "year", "url"):
                 if not best.get(key) and m.get(key):
                     best[key] = m[key]

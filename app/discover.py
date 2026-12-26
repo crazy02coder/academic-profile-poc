@@ -20,7 +20,7 @@ from urllib.parse import urldefrag, urljoin, urlparse
 from . import navigator, rea, recipes
 from .config import CRAWL_MAX_DEPTH, CRAWL_MAX_PAGES
 from .net import Page, fetch_smart, fetch_static, parse, wall_reason
-from .text import clean, detect_title, fold, lower_tr, name_in_text, name_tokens, strip_titles
+from .text import clean, detect_title, fold, lower_tr, name_together, name_tokens, strip_titles
 
 STAFF_WORDS = re.compile(r"kadro|staff|akademik|academic|personel|people|faculty|ogretim|uyeler|team|kisiler|"
                          r"members|directory|ogretim-elemanlari|akademisyen", re.I)
@@ -127,7 +127,7 @@ def _person_container(sel, name: str):
             continue
         for el in els[:6]:
             text = clean(el.get_all_text(separator=" | ", ignore_tags=ignore))
-            if 150 <= len(text) < best_len and name_in_text(name, text):
+            if 150 <= len(text) < best_len and name_together(name, text):
                 best, best_len = el, len(text)
     return best
 
@@ -162,22 +162,27 @@ def _links(sel, base: str) -> list[tuple[str, str]]:
 
 
 def _external_ids(html: str, profile: Profile, url: str):
-    m = SCHOLAR_RE.search(html)
-    if m and "scholar" not in profile.links:
-        profile.links["scholar"] = f"https://scholar.google.com/citations?user={m.group(1)}"
-    m = YOK_RE.search(html)
-    if m and "yok" not in profile.links:
-        profile.links["yok"] = m.group(1).replace("&amp;", "&")
-    m = re.search(r"orcid\.org/(\d{4}-\d{4}-\d{4}-\d{3}[\dX])", html)
-    if m and "orcid" not in profile.links:
-        profile.links["orcid"] = m.group(1)
-    for key, rx in (("researchgate", r"https?://(?:www\.)?researchgate\.net/profile/[^\"'\s<>]+"),
-                    ("avesis", r"https?://avesis\.[a-z.]+/[^\"'\s<>]+"),
-                    ("scopus", r"https?://www\.scopus\.com/authid/detail\.uri\?authorId=\d+"),
-                    ("wos", r"https?://www\.webofscience\.com/wos/author/record/[^\"'\s<>]+")):
-        m = re.search(rx, html)
-        if m and key not in profile.links:
-            profile.links[key] = m.group(0).replace("&amp;", "&")
+    """Ids of the person on their own card or page. A kind that appears with several values is skipped: a page that
+    names colleagues or co-authors does not say whose id is whose."""
+    from .identity import own_link
+
+    def only(values) -> str:
+        found = list(dict.fromkeys(values))
+        return found[0] if len(found) == 1 else ""
+
+    html = html.replace("&amp;", "&")
+    links = {"scholar": only(SCHOLAR_RE.findall(html)), "orcid": only(re.findall(r"orcid\.org/(\d{4}-\d{4}-\d{4}-\d{3}[\dX])", html)),
+             "scopus": only(re.findall(r"https?://www\.scopus\.com/authid/detail\.uri\?authorId=\d+", html)),
+             "wos": only(re.findall(r"https?://www\.webofscience\.com/wos/author/record/[^\"'\s<>]+", html))}
+    if links["scholar"]:
+        links["scholar"] = f"https://scholar.google.com/citations?user={links['scholar']}"
+    yok = YOK_RE.findall(html)
+    links["yok"] = yok[0][0] if len({guid for _, guid in yok}) == 1 else ""
+    for kind in ("avesis", "researchgate"):
+        links[kind] = own_link(kind, profile.name or profile.query_name, html)
+    for key, link in links.items():
+        if link:
+            profile.links.setdefault(key, link)
 
 
 JUNK_INTEREST = {"welcome", "home", "ana sayfa", "anasayfa", "hos geldiniz", "hosgeldiniz", "menu", "contact",
@@ -303,13 +308,13 @@ def _card_for(sel, name: str):
     best = None
     for el in sel.xpath("//body//*[not(self::script) and not(self::style)]"):
         own = clean(el.text or "")
-        if own and name_in_text(name, own):
+        if own and name_together(name, own):
             best = el
             break
     if best is None:
         for el in sel.css("a, h1, h2, h3, h4, h5, strong, b, span, p, td, div"):
             txt = clean(el.get_all_text(separator=" "))
-            if len(txt) < 200 and name_in_text(name, txt):
+            if len(txt) < 200 and name_together(name, txt):
                 best = el
                 break
     if best is None:
@@ -355,7 +360,7 @@ def _profile_link(card, sel, base: str, name: str) -> str:
     for scope in scopes:
         for url, text in _links(scope, base):
             slug = fold(urlparse(url).path.replace("-", " ").replace("_", " ").replace("/", " "))
-            if name_in_text(name, text) or (tokens and all(t[:4] in slug for t in tokens)):
+            if name_together(name, text) or (tokens and all(t[:4] in slug for t in tokens)):
                 if not SKIP_EXT.search(url) and "mailto" not in url:
                     return url
         if scope is card:
@@ -373,7 +378,7 @@ def _json_hits(obj, name: str, path: str = "$", depth: int = 0):
         return
     if isinstance(obj, dict):
         flat = " ".join(str(v) for v in obj.values() if isinstance(v, (str, int)))
-        if name_in_text(name, flat):
+        if name_together(name, flat):
             yield path, obj
             return
         for k, v in obj.items():
@@ -526,7 +531,7 @@ async def locate(url: str, name: str, log, llm=None) -> tuple[Profile, dict]:
 
     hit = web_hit
     for sel, base, html, text in ([] if hit else candidates):
-        if name_in_text(name, text) and navigator.is_person_hit(sel, text, name, base):
+        if name_together(name, text) and navigator.is_person_hit(sel, text, name, base):
             hit = (sel, base, html, text)
             break
 
@@ -535,7 +540,7 @@ async def locate(url: str, name: str, log, llm=None) -> tuple[Profile, dict]:
         try:
             kp = await fetch_static(known["listing_url"])
             ktext = _visible_text(kp.selector)
-            if name_in_text(name, ktext) and navigator.is_person_hit(kp.selector, ktext, name, kp.url):
+            if name_together(name, ktext) and navigator.is_person_hit(kp.selector, ktext, name, kp.url):
                 hit = (kp.selector, kp.url, kp.html, ktext)
                 await rlog("memory", f"Hafıza: kişi daha önce {known['listing_url']} adresinde bulunmuştu, hâlâ orada "
                                      f"→ crawler atlandı ({known.get('seen', 1)}. görülme).")
@@ -632,7 +637,7 @@ async def locate(url: str, name: str, log, llm=None) -> tuple[Profile, dict]:
         pass
     else:
         profile.source_url = base
-        if card is None:  # liste sayfasında başka kişilerin linkleri karışmasın
+        if card is None and not navigator.is_staff_page(text):  # liste sayfasında başka kişilerin linkleri karışmasın
             _external_ids(html, profile, base)
     if not profile.name:
         profile.name = _display_name(card_text or text, name)
@@ -653,7 +658,7 @@ async def _web_person(url: str, name: str, log, report: dict):
         if isinstance(pg, Exception) or pg.status >= 400:
             continue
         t = _visible_text(pg.selector)
-        if name_in_text(name, t) and navigator.is_person_hit(pg.selector, t, name, pg.url):
+        if name_together(name, t) and navigator.is_person_hit(pg.selector, t, name, pg.url):
             report["race_winner"] = "websearch"
             await log("crawl", "done", f"Arama motoru kişiyi buldu: {pg.url} (REA keşfi ve site taraması atlandı).")
             return (pg.selector, pg.url, pg.html, t)
@@ -890,7 +895,7 @@ async def _read_detail(profile: Profile, card, base: str, name: str, store: dict
         except Exception:  # noqa: BLE001
             html = ""
         elapsed = round(_t.time() - started, 2)
-        if html and name_in_text(name, clean(parse(html, base).get_all_text(separator=" "))):
+        if html and name_together(name, clean(parse(html, base).get_all_text(separator=" "))):
             recipe["hits"] = recipe.get("hits", 0) + 1
             recipes.event(store, "replay_ok", f"profil detayı {recipe['method']} {recipe['url']}", elapsed=elapsed)
             report["recipe"]["detail"] = {"ok": True, "replayed": True, "method": recipe["method"], "url": recipe["url"],

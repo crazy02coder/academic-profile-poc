@@ -2684,7 +2684,7 @@ function uniFactsHtml(d, people, compact = false) {
     ${row("bookmark", "Bağlı olduğu vakıf", esc(id.affiliation || ""))}
     ${row("external", "Bağlantılar", [link(id.website, site), link(id.wikipedia, "Vikipedi")].filter(Boolean).join(" · "))}
     <div data-uf-erasmus></div>
-    ${d.firms?.length ? `<div class="uf-block"><div class="peek-h">Ortak yayın yapan firmalar</div><div class="uf-chips">${d.firms.map((f) => `<a class="chip" href="#/firma/${esc(f.id)}">${esc(f.name)} <b>${f.people}</b></a>`).join("")}</div></div>` : ""}
+    ${d.firms?.length ? `<div class="uf-block"><div class="peek-h">Ortak yayın yapan firmalar</div><div class="uf-chips uf-companies">${d.firms.map((f) => `<a class="uf-company" href="#/firma/${esc(f.id)}">${organizationLogo("firms", f.id, f.name, "uf-company-logo")}<span>${esc(f.name)}</span><b>${esc(f.people)}</b></a>`).join("")}</div></div>` : ""}
     ${people.length ? `<div class="uf-block"><div class="peek-h">İncelediğiniz akademisyenler</div><div class="peek-faces">${people.slice(0, 12).map((c) => `<a href="#/profil/${esc(c.id)}" title="${esc(c.name)}">${avatar(c.name, profilePhoto(c))}</a>`).join("")}${people.length > 12 ? `<span class="fi-more">+${people.length - 12}</span>` : ""}</div></div>` : ""}
     ${!id.rector && !id.city && !id.address ? `<p class="uf-empty">Bu kurumun künye bilgisi Vikipedi/Wikidata'da bulunamadı.</p>` : ""}
     ${d.sources?.identity ? `<p class="uf-src">Kaynak: ${esc(d.sources.identity)}</p>` : ""}`;
@@ -2697,7 +2697,7 @@ function uniFactsHtml(d, people, compact = false) {
     ${rs.topics?.length ? `<div class="uf-block"><div class="peek-h">En çok çalışılan konular</div><div class="uf-chips">${rs.topics.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div></div>` : ""}
     ${rs.partners?.length ? `<div class="uf-block"><div class="peek-h">En çok birlikte yayın yapılan kurumlar</div><ol class="uf-partners">${rs.partners.map((x) => `<li><span>${esc(x.name)}</span><b>${count(x.count)}</b></li>`).join("")}</ol></div>` : ""}
     <p class="uf-src">Kaynak: OpenAlex · ${esc(rs.name || "")}</p><div class="uf-block" data-uf-patents></div>` : `<p class="uf-empty">OpenAlex'te kurum kaydı bulunamadı.</p><div class="uf-block" data-uf-patents></div>`;
-  return `${line.length || id.motto ? `<div class="uf-id">${line.length ? `<p class="uf-line">${line.map(esc).join(" · ")}</p>` : ""}${id.motto ? `<p class="uf-motto">“${esc(id.motto)}”</p>` : ""}</div>` : ""}
+  return `${line.length || id.motto ? `<div class="uf-id">${line.length ? `<p class="uf-line">${line.map(item => `<span>${esc(item)}</span>`).join(" · ")}</p>` : ""}${id.motto ? `<p class="uf-motto">“${esc(id.motto)}”</p>` : ""}</div>` : ""}
     <div class="uf-stats">${stat(sc.students?.value, "öğrenci", studentYear)}${d.academics ? stat(ac.total, "akademisyen") : `<div data-uf-staff-stat><b class="sk-num"></b><span>akademisyen</span></div>`}${stat(un.faculties, "fakülte")}${stat(deps, "bölüm")}${stat(rs.works, "yayın")}${stat(rs.h_index, "h-index")}</div>
     ${compact ? `<div class="uf-panes"><div class="uf-pane on">${overview}</div></div>` : `<div class="uf-tabs" role="tablist"><button class="on" type="button" data-uf-tab="0" role="tab">Genel bakış</button><button type="button" data-uf-tab="1" role="tab">Kadro ve öğrenci</button><button type="button" data-uf-tab="2" role="tab">Araştırma</button><i class="uf-ink"></i></div>
     <div class="uf-panes"><div class="uf-pane on">${overview}</div><div class="uf-pane">${scale}</div><div class="uf-pane">${research}</div></div>`}`;
@@ -3147,21 +3147,22 @@ async function viewUnis() {
       if (!target?.isConnected) return clearTilt();
       const r = target.getBoundingClientRect();
       const face = target.firstElementChild;
-      face.style.setProperty("--pitch", ((.5-(y-r.top)/r.height)*15).toFixed(2)+"deg");
-      face.style.setProperty("--yaw", (((x-r.left)/r.width-.5)*18).toFixed(2)+"deg");
+      face.style.setProperty("--pitch", ((.5-(y-r.top)/r.height)*22).toFixed(2)+"deg");
+      face.style.setProperty("--yaw", (((x-r.left)/r.width-.5)*24).toFixed(2)+"deg");
+      face.style.setProperty("--gx", ((x-r.left)/r.width*100).toFixed(1)+"%");
+      face.style.setProperty("--gy", ((y-r.top)/r.height*100).toFixed(1)+"%");
       target.classList.add("is-raised");
     });
   }
   grid.addEventListener("pointermove",tilt,{passive:true});
   grid.addEventListener("pointerover",tilt,{passive:true});
   for (const type of ["pointerleave","pointerdown","pointercancel","focusout"]) grid.addEventListener(type,clearTilt);
-  const pager = mountPager(grid, { per: 12, pageClass:"uni-grid",
+  const pager = mountPager(grid, { per: 24, pageClass:"uni-grid",
     empty: '<p class="campus-empty">Bu seçimle eşleşen üniversite bulunamadı.</p>',
     render: x => `<a class="uni-card" data-uni-peek="${esc(x.id)}" href="#/universite/${encodeURIComponent(x.id)}">
-      <span class="campus-face"><span class="campus-stripe" aria-hidden="true"></span>
+      <span class="campus-face">
       ${organizationLogo("universities",x.id,x.name,"uni-mark")}
-      <span class="uc-main"><b>${esc(x.name)}</b><span>${x.people.length ? icon("users")+" "+fmtNum(x.people.length)+" profil incelendi" : "Üniversiteyi keşfet"}</span></span>
-      <span class="campus-open">${icon("arrow")}</span></span></a>` });
+      <span class="uc-main"><b>${esc(x.name)}</b>${x.people.length ? `<span>${icon("users")} ${fmtNum(x.people.length)} profil incelendi</span>` : ""}</span></span></a>` });
   function draw() {
     const q = fold(query.value);
     const list = items.filter(x => {

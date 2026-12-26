@@ -22,7 +22,7 @@ from scrapling.spiders import Request, Spider
 
 from . import navigator, rea
 from .net import TR_HEADERS, augmented_bundle, parse, wall_reason
-from .text import name_in_text
+from .text import name_together
 
 MAX_REA_IN_CRAWL = 3
 URL_IN_JSON = re.compile(r"https?://[^\s\"'<>]+")
@@ -111,7 +111,7 @@ class StaffSpider(Spider):
         if self.pages % 8 == 0:
             self.events.put_nowait({"progress": self.pages})
 
-        if name_in_text(self.person, text) and navigator.is_person_hit(sel, text, self.person, response.url):
+        if name_together(self.person, text) and navigator.is_person_hit(sel, text, self.person, response.url):
             self.done = True
             yield {"found": response.url, "html": html, "via": "scrapling.spider"}
             return
@@ -125,7 +125,7 @@ class StaffSpider(Spider):
             if cap.ok and cap.dom:
                 rsel = parse(cap.dom, cap.final_url or response.url)
                 rtext = _visible_text(rsel)
-                if name_in_text(self.person, rtext) and navigator.is_person_hit(rsel, rtext, self.person, response.url):
+                if name_together(self.person, rtext) and navigator.is_person_hit(rsel, rtext, self.person, response.url):
                     self.done = True
                     yield {"found": cap.final_url or response.url, "html": cap.dom, "via": "rea.render"}
                     return

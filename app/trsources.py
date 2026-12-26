@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import rea, recipes
+from . import identity, rea, recipes
 from .config import USER_AGENT, chromium_executable
 from .yok_rate import HOOKS as RATE_HOOKS, throttle_sync
 from .sources import record
@@ -27,7 +27,7 @@ from .text import clean, fold, name_in_text, name_tokens, title_key
 
 TRDIZIN = "https://search.trdizin.gov.tr/api/defaultSearch/publication/"
 TRDIZIN_PAGE = "https://search.trdizin.gov.tr/tr/yayin/detay/"
-OPENAIRE = "https://api.openaire.eu/graph/v1/researchProducts"
+OPENAIRE = ("https://api.openaire.eu/graph/v3/research-products", "https://api.openaire.eu/graph/v2/researchProducts")
 TEZ = "https://tez.yok.gov.tr/UlusalTezMerkezi/"
 TEZ_DOMAIN = "tez.yok.gov.tr"
 PROJECT_ROLES = {"MANAGER": "Yürütücü", "RESEARCHER": "Araştırmacı", "ADVISOR": "Danışman"}  # bursiyerler hariç
@@ -37,6 +37,15 @@ TRDIZIN_TYPES = {"PAPER": "article", "PROCEEDING": "proceedings", "BOOK": "book"
 def _client(timeout: float = 25, **kw) -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=timeout, follow_redirects=True, event_hooks=RATE_HOOKS,
                              headers={"User-Agent": USER_AGENT, "Accept": "application/json"}, **kw)
+
+
+async def openaire_get(client, params: dict) -> httpx.Response:
+    """The newest version of the API; the older address answers when a version is withdrawn."""
+    for url in OPENAIRE:
+        r = await client.get(url, params=params)
+        if r.status_code not in (404, 405, 410):
+            break
+    return r
 
 
 def _upper_tr(s: str) -> str:
@@ -79,7 +88,7 @@ async def _identity(profile, name: str, ready, fetch):
         new = profile.name or profile.query_name
         if fold(new) != fold(name):
             name, pages = new, await fetch(new)
-    return name, profile.links.get("orcid", ""), pages
+    return name, identity.trusted_orcid(profile), pages
 
 
 # ------------------------------------------------------------------------ TR Dizin
@@ -97,7 +106,16 @@ async def trdizin_search(client, q: str, limit: int = 100, page: int = 1, doc_ty
     return [h["_source"] for h in (r.json().get("hits") or {}).get("hits") or []]
 
 
-def _trdizin_record(s: dict) -> dict:
+def _trdizin_own(s: dict, me: dict | None) -> dict | None:
+    titles = ((me or {}).get("institution") or {}).get("rootTitle") or []
+    paths = [str(x.get("fullName") or "") for x in s.get("subjects") or [] if isinstance(x, dict)]
+    leaves = identity.fields_of(*(p.rsplit(" > ", 1)[-1] for p in paths))
+    return identity.evidence([titles] if isinstance(titles, str) else titles,
+                             leaves or ({"social", "arts"} if any(p.startswith("Sosyal") for p in paths) else set()),
+                             str((me or {}).get("orcid") or ""))
+
+
+def _trdizin_record(s: dict, me: dict | None = None) -> dict:
     abstracts = s.get("abstracts") or []
     main = next((a for a in abstracts if a.get("abstract")), abstracts[0] if abstracts else {})
     journal = s.get("journal") if isinstance(s.get("journal"), dict) else {}
@@ -107,7 +125,7 @@ def _trdizin_record(s: dict) -> dict:
         authors=[clean(a.get("name")) for a in sorted(s.get("authors") or [], key=lambda a: a.get("order") or 0)][:25],
         abstract=clean(main.get("abstract") or "")[:3000], url=f"{TRDIZIN_PAGE}{s.get('id')}",
         citations=s.get("orderCitationCount"), type=TRDIZIN_TYPES.get(s.get("docType"), (s.get("docType") or "").lower()),
-        labels=[clean(k) for k in (main.get("keywords") or [])[:4]],
+        labels=[clean(k) for k in (main.get("keywords") or [])[:4]], own=_trdizin_own(s, me),
         orgs=[{"name": clean(t), "type": "trdizin"} for a in s.get("authors") or []
               for t in ((a.get("institution") or {}).get("rootTitle") or [])[:1] if t and "ÜNİVERSİTE" not in t.upper()])
 
@@ -121,9 +139,10 @@ def _worked_there(profile, author: dict, orcid: str) -> bool:
     yok = profile.yok or {}
     known = [fold(x.get("place") or "") for x in (yok.get("career") or []) + (yok.get("education") or []) if isinstance(x, dict)]
     known = [k for k in known if k]
-    if not schools or not known:
-        return True
+    history = bool(known)
     known.append(fold(profile.get("institution", "") or ""))
+    if not schools or not any(known):
+        return history or bool(orcid)  # nothing to compare: accepted only for a person whose identity is known
     return any(k and (s in k or k in s) for s in schools for k in known)
 
 
@@ -149,7 +168,7 @@ async def trdizin_works(profile, log, ready=None) -> tuple[list[dict], dict | No
                                      "abstract": clean(main.get("abstract") or "")[:4000],
                                      "url": f"{TRDIZIN_PAGE}{s.get('id')}"})
                     continue
-                out.append(_trdizin_record(s))
+                out.append(_trdizin_record(s, me))
     projects.sort(key=lambda p: -(p["year"] or 0))
     if projects:
         profile.yok.setdefault("tr_projects", projects)
@@ -188,14 +207,18 @@ def _openaire_record(x: dict) -> dict:
         authors=[clean(a.get("fullName")) for a in sorted(x.get("authors") or [], key=lambda a: a.get("rank") or 99)][:25],
         abstract=desc[:3000], url=local or (urls[0] if urls else ""), citations=cites,
         type=((x.get("instances") or [{}])[0].get("type") or "").lower(),
-        labels=sorted({_host_label(u) for u in urls if _host_label(u)}))
+        labels=sorted({_host_label(u) for u in urls if _host_label(u)}),
+        own=identity.evidence(fields=identity.fos_fields(x.get("subjects")),
+                              near=[o.get("legalName") for o in x.get("organizations") or []] + [x.get("publisher")]))
 
 
 async def openaire_works(profile, log, ready=None) -> tuple[list[dict], dict | None]:
     out, hosts = [], Counter()
     async with _client() as client:
         async def fetch_page(q: str, page: int) -> list[dict]:
-            r = await client.get(OPENAIRE, params={"authorFullName": q, "pageSize": 100, "page": page, "type": "publication"})
+            r = await openaire_get(client, {"authorFullName": q, "pageSize": 100, "page": page, "type": "publication"})
+            if r.status_code != 200 and page == 1:
+                r.raise_for_status()  # a closed source is reported, not shown as "no records"
             return (r.json().get("results") or []) if r.status_code == 200 else []
 
         name, orcid, pages = await _identity(profile, profile.name or profile.query_name, ready,
@@ -389,8 +412,9 @@ async def tez_works(profile, log, details: bool = False) -> tuple[list[dict], di
     # Adaşların tezleri ayrıntı sayfaları okunmadan elenir: yaygın adda onlarca tez geliyor, her birinin ayrıntısı YÖK
     # hız sınırıyla tek tek okunuyordu (yenilemeyi dakikalarca uzatan kısım).
     from .dedup import advised_theses, own_theses
-    if (profile.yok or {}).get("education"):
-        found, own = len(own), own_theses(own, profile.yok["education"])
+    mine = identity.person_fields(profile.get("department", "") or "", profile.yok, str(profile.get("field", "") or ""))
+    if own:
+        found, own = len(own), own_theses(own, (profile.yok or {}).get("education"), mine)
         if len(own) < found:
             await log("publications", "running", f"YÖK Tez Merkezi: aynı adlı başka kişilere ait {found - len(own)} tez elendi.")
     for c in own:
@@ -400,15 +424,16 @@ async def tez_works(profile, log, details: bool = False) -> tuple[list[dict], di
         cards = await tez_details(own + advised, name)
         own, advised = [c for c in cards if c.get("own")], [c for c in cards if not c.get("own")]
     # Supervised theses are filtered by YÖK's own list, workplace, year and subject, so advisors with the same name drop out.
-    if (profile.yok or {}).get("career") or ((profile.yok or {}).get("sections") or {}).get("theses"):
-        found, advised = len(advised), advised_theses(advised, profile.yok, str(profile.get("institution", "") or ""))
+    if advised:
+        found, advised = len(advised), advised_theses(advised, profile.yok or {}, str(profile.get("institution", "") or ""), mine)
         if len(advised) < found:
             await log("publications", "running", f"YÖK Tez Merkezi: aynı adlı başka danışmanlara ait {found - len(advised)} tez elendi.")
     # Tez özetleri toplanmaz: kullanıcı bir tezi açtığında tek istekle okunur (tez_one).
     profile.yok.setdefault("tez_merkezi", {"own": own, "advised": advised})
     records = [record("tez", source_id=c["no"], title=c["title"], year=c["year"], authors=[c["author"]],
                       venue=c["university"], abstract=c.get("abstract_tr") or c.get("abstract_en") or "",
-                      url=c["pdf"] or TEZ + "tarama.jsp", type="dissertation", labels=[c["type"]] if c["type"] else [])
+                      url=c["pdf"] or TEZ + "tarama.jsp", type="dissertation", labels=[c["type"]] if c["type"] else [],
+                      own=identity.evidence([c["university"]], identity.fields_of(c.get("subject"))))
                for c in own]
     with_abs = sum(bool(c.get("abstract_tr") or c.get("abstract_en")) for c in advised)
     await log("publications", "running", f"YÖK Tez Merkezi: kendi tezi {len(own)}, danışmanlık yaptığı {len(advised)} tez "
@@ -422,7 +447,7 @@ async def abstract_by_title(title: str, year=None) -> dict:
     key = title_key(title)
     async with _client() as client:
         tr, oa = await asyncio.gather(trdizin_search(client, title, 10),
-                                      client.get(OPENAIRE, params={"mainTitle": title, "pageSize": 10}),
+                                      openaire_get(client, {"mainTitle": title, "pageSize": 10}),
                                       return_exceptions=True)
     for s in tr if isinstance(tr, list) else []:
         for a in s.get("abstracts") or []:
@@ -445,7 +470,7 @@ async def trdizin_topic(client, q: str, n: int) -> list[dict]:
 
 
 async def openaire_topic(client, q: str, n: int) -> list[dict]:
-    r = await client.get(OPENAIRE, params={"search": q, "pageSize": n, "type": "publication"})
+    r = await openaire_get(client, {"search": q, "pageSize": n, "type": "publication"})
     r.raise_for_status()
     return [_openaire_record(x) for x in r.json().get("results") or [] if x.get("mainTitle")]
 

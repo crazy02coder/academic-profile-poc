@@ -7,7 +7,7 @@ import re
 import time
 from collections import Counter
 
-from . import industry, patents, person_page, publication_status, quartiles, trsources, wos, wos_enrichment
+from . import identity, industry, patents, person_page, publication_status, quartiles, trsources, wos, wos_enrichment
 from .discover import Fact, Profile, locate
 from .dedup import resolve
 from .sources import crossref_works, openalex_by_doi, openalex_works, orcid_works, scholar_works, yok_works
@@ -466,6 +466,9 @@ async def collect(old: dict, sections: set[str], sources: set[str], llm, log) ->
                 result["profile"]["photo"] = site_card["photo"]
         # Eski doğrulama etiketini değişen bir alana taşımayız.
         verification = result["profile"].setdefault("verification", {})
+        if sure := identity.trusted_orcid(p):  # remembered, so the next refresh knows that it was not found by name
+            verification["orcid"] = {"confidence": 1.0, "status": "doğrulandı", "runs_seen": 1, "alternatives": [],
+                                     "sources": ["yok"], **(verification.get("orcid") or {}), "value": sure}
         for field in ("title", "department", "institution", "interests"):
             if fresh.get(field) != old["profile"].get(field):
                 verification.pop(field, None)
@@ -493,7 +496,13 @@ async def collect(old: dict, sections: set[str], sources: set[str], llm, log) ->
         from .dedup import drop_foreign_theses, drop_homonyms
         kept, dropped = drop_homonyms(result.get("publications") or [], p.name)
         kept, theses = drop_foreign_theses(kept, (result["profile"].get("yok") or {}).get("education"))
-        dropped = dropped + theses
+        kept, others = await identity.clean(kept, p, source_meta)
+        if not p.links.get("orcid") and result["profile"].get("orcid"):  # it belonged to a namesake
+            result["profile"]["orcid"] = ""
+            result["profile"].setdefault("links", {}).pop("orcid", None)
+            (result["profile"].get("verification") or {}).pop("orcid", None)
+            ((result.get("recon") or {}).get("sources_meta") or {}).pop("openalex", None)
+        dropped = dropped + theses + others
         if dropped:
             result["publications"] = kept
             by_source = Counter(source for paper in kept for source in paper.get("sources") or [])

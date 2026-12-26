@@ -381,3 +381,33 @@
 .news-summary small {color:var(--muted);font-size:13px}
 .news-summary .skel {height:14px;margin:0 0 10px;border-radius:6px}
 .news-summary .skel:last-child {width:60%}
+
+/* Üniversite künyesi */
+#view #universityOverview .section-head:has(+ .overview-facts) {margin-bottom:8px}
+#view #universityOverview .section-head:has(+ .overview-facts) h2 {
+  margin:0;font:700 clamp(21px,2.2cqi,27px)/1.25 var(--font-ui);letter-spacing:-.035em;
+}
+#view #universityOverview .overview-facts>.uf-id {
+  display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;
+  gap:8px 24px;margin:0 0 18px;padding:0 0 16px;background:none;
+  border-bottom:1px solid var(--line);border-radius:0;overflow-wrap:anywhere;
+}
+#view #universityOverview .uf-line {margin:0;font:500 15px/1.55 var(--font-ui);color:var(--text-2);word-spacing:2px}
+#view #universityOverview .uf-line span {display:inline-block;word-spacing:normal}
+#view #universityOverview .uf-motto {
+  margin:0;padding-inline-start:14px;border-inline-start:2px solid var(--keyline);
+  color:var(--muted);font:italic 500 17px/1.45 var(--font-display);
+}
+.uf-chips.uf-companies {gap:10px}
+.uf-companies .uf-company {
+  display:inline-flex;align-items:center;gap:10px;min-width:0;max-width:100%;
+  padding:6px 12px 6px 7px;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);color:var(--text);font:600 14px/1.35 var(--font-ui);text-decoration:none;
+}
+.uf-company>span {min-width:0;overflow-wrap:anywhere}
+.uf-company .uf-company-logo {width:44px;height:38px;border:0;border-radius:7px;background:white}
+.uf-company .uf-company-logo img {padding:2px}
+.uf-company .uf-company-logo:not(:has(img)) {display:none}
+.uf-company:not(:has(img)) {padding-inline-start:12px}
+.uf-company b {padding:3px 8px;border-radius:7px;background:var(--primary-soft);color:var(--primary);font-size:13px}
+.uf-companies .uf-company:is(:hover,:focus-visible) {border-color:var(--primary);color:var(--primary)}

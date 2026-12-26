@@ -8,11 +8,11 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from urllib.parse import quote, urljoin, urlparse
+from urllib.parse import quote, unquote, urljoin, urlparse
 
 import httpx
 
-from . import rea
+from . import identity, rea
 from .config import CONTACT_MAIL, OPENALEX_PARAMS, USER_AGENT
 from .discover import Profile, registrable, tr_title
 from .net import fetch_smart, parse, wall_reason
@@ -29,6 +29,8 @@ def record(source: str, **kw) -> dict:
     base = {"source": source, "source_id": "", "title": "", "year": None, "doi": "", "venue": "", "authors": [],
             "abstract": "", "url": "", "citations": None, "type": "", "labels": []}
     base.update({k: v for k, v in kw.items() if v not in (None, "")})
+    if re.search(r"%[0-9a-fA-F]{2}%[0-9a-fA-F]{2}|%20", str(base["title"])):
+        base["title"] = unquote(str(base["title"]))  # some archives store the title percent-encoded
     base["title"] = clean(base["title"])
     base["doi"] = doi_key(base["doi"])
     if base["doi"] and not base["url"]:
@@ -122,7 +124,7 @@ async def openalex_prefetch_authors(orcids: list[str]) -> int:
 
 
 async def openalex_author(client, profile: Profile, log) -> dict | None:
-    orcid = profile.links.get("orcid")
+    orcid = identity.trusted_orcid(profile)  # an ORCID that came only from an earlier name search is judged again
     if orcid and orcid in OPENALEX_AUTHOR_HINTS:
         return OPENALEX_AUTHOR_HINTS[orcid]
     if orcid:
@@ -159,6 +161,19 @@ async def openalex_author(client, profile: Profile, log) -> dict | None:
     if not scored:
         await log("publications", "running", "OpenAlex: ad + kurum ile güvenilir yazar eşleşmesi yok.")
         return None
+    # Two people of one name can work at one university: an author whose subjects are foreign to the department is not taken.
+    mine = identity.person_fields(profile.get("department", "") or "", profile.yok, str(profile.get("field", "") or ""))
+    def matches(a: dict) -> bool:
+        topics = a.get("topics") or []
+        good = sum(t.get("count") or 1 for t in topics if identity.fits(mine, identity.topic_fields([t])) is not False)
+        return not mine or not topics or good * 3 >= sum(t.get("count") or 1 for t in topics)
+    foreign = len(scored)
+    scored = [s for s in scored if matches(s[2])]
+    foreign -= len(scored)
+    if foreign:
+        await log("publications", "running", f"OpenAlex: aynı adlı ama alanı bölümle uyuşmayan {foreign} yazar elendi.")
+    if not scored:
+        return None
     scored.sort(key=lambda s: (s[0], s[1]), reverse=True)
     best = scored[0][2]
     note = f"kurum filtresi {inst['display_name']}" if inst else "kurum filtresi yok"
@@ -174,6 +189,8 @@ OPENALEX_SELECT = ("id,doi,display_name,publication_year,publication_date,primar
 def _openalex_record(w: dict, is_self) -> dict:
     """OpenAlex eserini ortak kayda çevirir; `is_self(authorship)` kişinin kendisini ortak kurum listesinden ayırır."""
     loc = w.get("primary_location") or {}
+    me = next((a for a in w.get("authorships") or [] if is_self(a)), {})
+    at = [i.get("display_name") for i in me.get("institutions") or []] + list(me.get("raw_affiliation_strings") or [])
     return record(
         "openalex", source_id=w["id"], title=w.get("display_name"), year=w.get("publication_year"),
         date=w.get("publication_date"),
@@ -182,6 +199,7 @@ def _openalex_record(w: dict, is_self) -> dict:
         abstract=_abstract(w.get("abstract_inverted_index")), url=w.get("doi") or loc.get("landing_page_url") or w["id"],
         citations=w.get("cited_by_count"), type=w.get("type"),
         labels=[t["display_name"] for t in (w.get("topics") or [])[:3]],
+        own=identity.evidence(at, identity.topic_fields(w.get("topics")), (me.get("author") or {}).get("orcid") or ""),
         # BM Sürdürülebilir Kalkınma Amaçları (OpenAlex sınıflandırması; yalnız güçlü eşleşmeler)
         sdgs=[{"id": (g.get("id") or "").rsplit("/", 1)[-1], "name": g.get("display_name")}
               for g in w.get("sustainable_development_goals") or [] if g.get("display_name") and (g.get("score") or 0) >= 0.4] or None,
@@ -257,7 +275,10 @@ async def openalex_works(profile: Profile, log) -> tuple[list[dict], dict | None
                 break
             data = r.json()
             for w in data.get("results", []):
-                out.append(_openalex_record(w, lambda a: ((a.get("author") or {}).get("id") or "").endswith(aid)))
+                rec = _openalex_record(w, lambda a: ((a.get("author") or {}).get("id") or "").endswith(aid))
+                if author.get("orcid"):
+                    rec["own"] = {**(rec.get("own") or {}), "orcid": author["orcid"].rsplit("/", 1)[-1]}
+                out.append(rec)
             more = len(data.get("results") or []) == 200
             page += 1
         topics = author.get("topics") or author.get("x_concepts") or []
@@ -271,7 +292,7 @@ async def openalex_works(profile: Profile, log) -> tuple[list[dict], dict | None
 
 # --------------------------------------------------------------------- Crossref
 async def crossref_works(profile: Profile, log) -> list[dict]:
-    orcid = profile.links.get("orcid")
+    orcid = identity.trusted_orcid(profile)
     inst = profile.get("institution", "")
     select = "DOI,title,author,published,issued,container-title,ISSN,abstract,URL,is-referenced-by-count,type"
     params = {"rows": 200, "select": select, "mailto": CONTACT_MAIL}
@@ -308,7 +329,8 @@ async def crossref_works(profile: Profile, log) -> list[dict]:
             doi=it.get("DOI"), venue=(it.get("container-title") or [""])[0], issn=it.get("ISSN"),
             authors=[clean(f"{a.get('given', '')} {a.get('family', '')}") for a in authors][:25],
             abstract=re.sub(r"<[^>]+>", " ", it.get("abstract") or ""), url=it.get("URL"),
-            citations=it.get("is-referenced-by-count"), type=it.get("type")))
+            citations=it.get("is-referenced-by-count"), type=it.get("type"),
+            own=identity.evidence([x.get("name") for x in mine.get("affiliation") or []], orcid=mine.get("ORCID") or "")))
     mode = "ORCID filtresi" if orcid else "ad + kurum (aynı yazar nesnesinde)"
     await log("publications", "running", f"Crossref ({mode}): {len(out)} doğrulanmış kayıt.")
     return out
@@ -316,7 +338,7 @@ async def crossref_works(profile: Profile, log) -> list[dict]:
 
 # ------------------------------------------------------------------------ ORCID
 async def orcid_works(profile: Profile, log) -> list[dict]:
-    orcid = profile.links.get("orcid")
+    orcid = identity.trusted_orcid(profile)
     if not orcid:
         return []
     async with _client() as client:
@@ -363,7 +385,7 @@ def _scholar_rows(sel) -> list[dict]:
 async def _declared_scholar(profile: Profile, log) -> str:
     """Scholar id that the person published: on the public ORCID page, then on the university profile page."""
     from .discover import SCHOLAR_RE
-    if orcid := profile.links.get("orcid"):
+    if orcid := identity.trusted_orcid(profile):
         try:
             async with _client() as client:
                 r = await client.get(f"{ORCID_API}/{orcid}/person")
@@ -944,7 +966,7 @@ async def yok_works(profile: Profile, log, *, sections: set[str] | None = None, 
         if prof.get("keywords"):
             profile.set("interests", prof["keywords"], "yok", src, override=sections is not None and "profile" in sections)
         if prof.get("orcid"):
-            profile.links.setdefault("orcid", prof["orcid"])
+            profile.links["orcid"] = prof["orcid"]  # the person's own entry wins over an ORCID found by name
             profile.observe("orcid", prof["orcid"], "yok", src)
         # YÖK'teki Google Scholar kimliği: Scholar profili ad aramasıyla tahmin edilmez, doğrudan bu kimlikle açılır.
         if re.fullmatch(r"[\w-]{12}", str(prof.get("scholar_id") or "")):

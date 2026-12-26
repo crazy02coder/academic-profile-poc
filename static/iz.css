@@ -186,35 +186,37 @@
 #uGrid .pager-arrow {top:-40px;width:36px;height:36px;border-radius:11px}
 #uGrid .pager-arrow.prev {left:auto;right:44px}
 #uGrid .pager-dots {bottom:14px}
-#uGrid .uni-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;padding:8px 0}
+#uGrid .uni-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:8px 0}
 #uGrid .uni-card {
   --campus-tone:var(--iris);position:relative;display:grid;min-width:0;height:auto;min-height:0;
   padding:0;border:0;background:none;box-shadow:none;text-decoration:none;color:var(--text);
   transform:none;transition:none;will-change:auto;transform-style:flat;overflow:visible;z-index:0;
 }
 #uGrid .campus-face {
-  position:relative;display:flex;flex-direction:column;align-items:flex-start;text-align:left;
-  min-width:0;min-height:190px;padding:18px 20px;gap:15px;border-radius:20px;
-  pointer-events:none;transform-style:preserve-3d;transform:perspective(900px) translateZ(0) rotateX(0deg) rotateY(0deg);
-  transition:transform .26s ease-out
-}
-#uGrid .campus-face::before {
-  content:"";position:absolute;inset:0;z-index:-2;background:var(--surface);border-radius:inherit;
-  border:1px solid var(--line);box-shadow:0 3px 9px #16234f0a;transition:box-shadow .2s,border-color .2s
+  position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:13px;
+  min-width:0;min-height:88px;padding:13px 15px;border-radius:16px;text-align:left;
+  pointer-events:none;transform-style:preserve-3d;transform:perspective(620px) translateZ(0) rotateX(0deg) rotateY(0deg);
+  transition:transform .45s cubic-bezier(.2,.9,.3,1.25)
 }
 #uGrid .campus-face * {pointer-events:none}
-#uGrid .campus-face .campus-stripe {inset:1px 1px auto;border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0}
-.campus-stripe {position:absolute;inset:0 0 auto;height:68px;z-index:-1;
-  background:repeating-radial-gradient(ellipse 65% 150% at 100% -65%,transparent 0 8px,color-mix(in srgb,var(--campus-tone) 15%,transparent) 9px,transparent 10px 13px),
-    linear-gradient(110deg,color-mix(in srgb,var(--campus-tone) 10%,var(--surface)),color-mix(in srgb,var(--campus-tone) 23%,var(--surface)))}
-#uGrid .uni-mark {display:grid;place-items:center;width:74px;height:74px;border-radius:18px;flex:none;background:#fff!important;box-shadow:0 3px 12px #171e4012,0 0 0 1px #19244409!important;overflow:hidden}
-#uGrid .uni-mark img {padding:7px;object-fit:contain}
-#uGrid .uc-main {flex:1;width:100%;gap:12px}
-#uGrid .uc-main b {font-size:16px;line-height:1.28;letter-spacing:-.02em;overflow-wrap:anywhere;text-wrap:pretty}
-#uGrid .uc-main span {margin-top:auto;display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
+/* The slab: its lower edge gives the card a visible thickness. */
+#uGrid .campus-face::before {
+  content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid var(--line);
+  background:linear-gradient(105deg,color-mix(in srgb,var(--campus-tone) 13%,var(--surface)),var(--surface) 62%);
+  box-shadow:0 3px 0 color-mix(in srgb,var(--campus-tone) 14%,var(--line)),0 7px 12px -6px #15224826;
+  transition:box-shadow .25s,border-color .25s
+}
+/* Light that follows the pointer */
+#uGrid .campus-face::after {
+  content:"";position:absolute;inset:1px;border-radius:15px;opacity:0;transition:opacity .25s;
+  background:radial-gradient(circle at var(--gx,50%) var(--gy,50%),color-mix(in srgb,var(--campus-tone) 20%,transparent),transparent 58%)
+}
+#uGrid .uni-mark {position:relative;z-index:1;display:grid;place-items:center;width:56px;height:56px;border-radius:14px;flex:none;background:#fff!important;box-shadow:0 3px 9px #171e4014,0 0 0 1px #1924440d!important;overflow:hidden}
+#uGrid .uni-mark img {display:block;box-sizing:border-box;width:100%;height:100%;padding:5px;object-fit:contain}
+#uGrid .uc-main {position:relative;z-index:1;display:grid;gap:4px;min-width:0;width:100%}
+#uGrid .uc-main b {font-size:15px;line-height:1.28;letter-spacing:-.015em;overflow-wrap:anywhere;text-wrap:pretty}
+#uGrid .uc-main span {display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
 #uGrid .uc-main i {width:14px;height:14px}
-.campus-open {position:absolute;right:15px;top:16px;width:30px;height:30px;display:grid;place-items:center;background:var(--surface);color:var(--text-2);border-radius:50%;transform:rotate(-45deg);transition:transform .18s}
-.campus-open i {width:16px;height:16px}
 /* Keep the 3D pagination stage only for page turns. */
 #uGrid .uni-grid {perspective:none;isolation:isolate}
 #uGrid:not(.dragging) .pager-stage:not(:has([data-pager-leaving])) {perspective:none;overflow:visible}
@@ -222,19 +224,18 @@
 #uGrid .uni-card:focus-visible {outline:2px solid var(--primary);outline-offset:3px}
 #uGrid .uni-card:is(.is-raised,:focus-visible) {z-index:120}
 #uGrid .uni-card:is(.is-raised,:focus-visible,:hover) .campus-face::before {
-  border-color:color-mix(in srgb,var(--campus-tone) 55%,var(--line));
-  box-shadow:0 5px 0 color-mix(in srgb,var(--campus-tone) 19%,var(--surface)),0 17px 26px -9px #15224846
+  border-color:color-mix(in srgb,var(--campus-tone) 50%,var(--line));
+  box-shadow:0 6px 0 color-mix(in srgb,var(--campus-tone) 34%,var(--surface)),0 24px 28px -12px #15224859
 }
-#uGrid .uni-card:is(:hover,:focus-visible) .campus-open {background:var(--primary);color:var(--on-primary);transform:none}
 @media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
   #uGrid .is-raised .campus-face {
-    transform:perspective(900px) translateZ(36px) rotateX(var(--pitch,0deg)) rotateY(var(--yaw,0deg));
-    transition:transform .13s ease-out
+    transform:perspective(620px) translateY(-3px) translateZ(22px) rotateX(var(--pitch,0deg)) rotateY(var(--yaw,0deg));
+    transition:transform .14s ease-out
   }
-  #uGrid .campus-face :is(.uni-mark,.uc-main) {transition:transform .2s ease-out}
-  #uGrid .is-raised .uni-mark {transform:translateZ(32px)}
-  #uGrid .is-raised .uc-main {transform:translateZ(14px)}
-  #uGrid .is-raised .campus-open {transform:translateZ(24px)}
+  #uGrid .is-raised .campus-face::after {opacity:1}
+  #uGrid .campus-face :is(.uni-mark,.uc-main) {transition:transform .35s cubic-bezier(.2,.9,.3,1.25)}
+  #uGrid .is-raised .uni-mark {transform:translateZ(38px)}
+  #uGrid .is-raised .uc-main {transform:translateZ(18px)}
 }
 .campus-empty {grid-column:1/-1;text-align:center;color:var(--muted);padding:36px 0}
 @container(max-width:940px) {#uGrid .uni-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}}
@@ -247,11 +248,9 @@
   .campus-copy {width:100%;padding:21px 16px}
   .campus-print {right:-5%;width:42%;bottom:48%}
   .campus-head h1 {font-size:clamp(26px,7.8cqw,36px)}
-  #uGrid .campus-face {padding:13px 12px;gap:12px;min-height:165px;border-radius:15px}
-  #uGrid .uni-mark {width:58px;height:58px;border-radius:14px}
-  #uGrid .uc-main b {font-size:14px}
-  .campus-stripe {height:50px}
-  .campus-open {width:25px;height:25px;right:10px;top:10px}
+  #uGrid .campus-face {padding:10px;gap:9px;min-height:76px;border-radius:14px}
+  #uGrid .uni-mark {width:42px;height:42px;border-radius:11px}
+  #uGrid .uc-main b {font-size:13px}
   .campus-head .input input {font-size:16px}
 }
 @container(max-width:340px) {#uGrid .uni-grid {grid-template-columns:minmax(0,1fr)}}
@@ -259,13 +258,3 @@
 /* All rows share the height of the longest name, including on narrow screens. */
 #uGrid .uni-grid {grid-auto-rows:1fr;align-items:stretch}
 #uGrid .uni-card {align-self:stretch;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr}
-#uGrid .campus-face {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;align-items:stretch;min-height:222px}
-#uGrid .campus-face .uni-mark {align-self:start;justify-self:start;aspect-ratio:1;box-sizing:border-box}
-#uGrid .campus-face .uni-mark img {display:block;width:100%;height:100%;object-fit:contain}
-#uGrid .campus-face .uc-main {display:grid;grid-template-rows:1fr auto;align-self:stretch;gap:10px}
-#uGrid .uc-main b {min-height:3.84em}
-#uGrid .uc-main>span {align-self:end}
-@container(max-width:520px) {
-  #uGrid .campus-face {min-height:204px}
-  #uGrid .uc-main b {min-height:5.12em}
-}

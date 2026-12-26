@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from typing import Literal
 
-from . import advisors, rea, recipes, org_assets, student_view, student_assistant, uni_facts, firm_facts, reading, unit_names
+from . import advisors, identity as identity_rules, rea, recipes, org_assets, student_view, student_assistant, uni_facts, firm_facts, reading, unit_names
 from .consensus import save_run, verify_papers, verify_profile
 from .net import fetch_static
 from .analysis import analyze
@@ -477,11 +477,19 @@ async def pipeline(job: dict, data: JobIn):
         papers, stats = await resolve(records, profile.name or profile.query_name, None if light else llm, log)
         # The thesis search can end before YÖK: education and career are known by now, so namesakes' theses are dropped here.
         from .dedup import clean_theses
-        checked = clean_theses({"profile": {"yok": profile.yok or {}, "institution": profile.get("institution", "")}, "publications": papers})
+        checked = clean_theses({"profile": {"yok": profile.yok or {}, "institution": profile.get("institution", ""),
+                                            "department": profile.get("department", "")}, "publications": papers})
         foreign, papers = len(papers) - len(checked["publications"]), checked["publications"]
         if foreign:
             stats["unique"] = len(papers)
             await log("dedup", "running", f"Tez Merkezi: aynı adlı başka kişilere ait {foreign} tez yayın listesine alınmadı.")
+        papers, others = await identity_rules.clean(papers, profile, meta)
+        if others:
+            for i, paper in enumerate(papers, 1):
+                paper["id"] = f"P{i}"
+            stats["unique"] = len(papers)
+            await log("dedup", "running", f"Adaş ayıklama: yalnız adı tutan, kurumu, alanı ya da ortak yazarı bu kişiyle "
+                                          f"uyuşmayan {len(others)} kayıt alınmadı.")
         await log("dedup", "done", f"{stats['raw']} ham kayıt → {stats['unique']} benzersiz yayın "
                                    f"(DOI {stats['doi']}, birebir başlık {stats['exact']}, bulanık {stats['fuzzy']}, "
                                    f"TR↔EN {stats['cross_lang']}).")
