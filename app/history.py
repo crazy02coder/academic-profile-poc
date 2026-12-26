@@ -7,6 +7,7 @@ import json
 import re
 import time
 import uuid
+from collections import Counter
 from urllib.parse import parse_qsl, urlparse
 
 from . import shared_cache
@@ -65,6 +66,12 @@ def apply_yok_identity(result: dict, name: str, university: str, department: str
     before = [prof.get(k) for k in ("name", "institution", "department")]
     if set(name_tokens(prof.get("name") or "")) < set(name_tokens(name or "")):
         prof["name"] = name  # YÖK has the full name
+        # Papers were gathered under the shorter name: a namesake's ("Gökhan Topal" for "Bahattin Gökhan Topal") are sorted out again
+        from .dedup import drop_homonyms
+        result["publications"], dropped = drop_homonyms(result.get("publications") or [], name)
+        if dropped:
+            result["unique_count"] = len(result["publications"])
+            result["by_source"] = dict(Counter(s for p in result["publications"] for s in set(p.get("sources") or [])))
     for field, value in (("institution", university), ("department", department)):
         source = ((prof.get("provenance") or {}).get(field) or {}).get("source")
         if value and fold(value) != fold(prof.get(field) or "") and (source != "yok" or not prof.get(field)):

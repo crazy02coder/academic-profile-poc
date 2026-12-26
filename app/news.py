@@ -270,6 +270,9 @@ def _phrase(name: str, text: str) -> bool:
     return bool(name) and f" {fold(name)} " in f" {fold(text)} "
 
 
+_SERPER_GATE = asyncio.Semaphore(4)  # the free plan answers a handful of searches a second and refuses the rest
+
+
 async def _serper(query: str, world: bool, pages: int = 2, kind: str = "news") -> list[dict]:
     """Plain words only: the free plan refuses quotation marks, OR and longer pages (HTTP 400)."""
     from . import websearch
@@ -279,8 +282,13 @@ async def _serper(query: str, world: bool, pages: int = 2, kind: str = "news") -
     place = {"gl": "us", "hl": "en"} if world else {"gl": "tr", "hl": "tr"}
 
     async def read(client, page: int) -> list[dict]:
-        r = await client.post(f"https://google.serper.dev/{kind}", headers={"X-API-KEY": key, "Content-Type": "application/json"},
-                              json={"q": query, **place, **({"page": page} if page > 1 else {})})
+        for attempt in range(3):
+            async with _SERPER_GATE:
+                r = await client.post(f"https://google.serper.dev/{kind}", headers={"X-API-KEY": key, "Content-Type": "application/json"},
+                                      json={"q": query, **place, **({"page": page} if page > 1 else {})})
+            if r.status_code != 429 or attempt == 2:
+                break
+            await asyncio.sleep(1 + attempt)
         if r.status_code >= 400:
             raise RuntimeError(f"HTTP {r.status_code}")
         return [x for x in r.json().get("news" if kind == "news" else "organic") or [] if isinstance(x, dict)]
@@ -361,6 +369,7 @@ def _name_forms(name: str) -> list[str]:
     forms = [name, f"{given[0]} {last}"]
     forms += [" ".join([*some, last]) for n in range(len(given) - 1, 0, -1) for some in itertools.combinations(given, n)]
     forms.append(" ".join([given[0], *(g[0] for g in given[1:]), last]))
+    forms.append(" ".join([*(f"{g[0]}." for g in given[:-1]), given[-1], last]))  # "B. Gökhan Topal"
     return list(dict.fromkeys(forms))
 
 
@@ -391,6 +400,7 @@ class _Ties:
         for row in sections.get("experience") or []:
             place = str(row.get("place") or row.get("title") or "").split(",")[0]
             place = _COMPANY_TAIL.sub("", place).strip(" .-–")
+            place = re.sub(r"(?i)(?<=\w)\s+teknoloji geliştirme bölgesi.*$", "", place)  # "Ostim Teknopark Teknoloji Geliştirme Bölgesi Yönetici"
             # "SDT- Uzay ve Savunma Teknolojileri": the press uses the short name in front
             short = re.split(r"\s*[-–(/]\s*", place)[0].strip()
             self.workplaces += [x for x in (short, place) if len(x) >= 3]
@@ -413,6 +423,13 @@ class _Ties:
 
         self.forms = _name_forms(self.name)
         self.short = self.forms[1] if len(self.forms) > 1 else self.name
+        if len(self.forms) > 1:
+            # Somebody with two first names goes by one of them; the e-mail address (gokhan.topal@…) tells which.
+            mail = set(re.split(r"[^a-z]+", str(yok.get("email") or profile.get("email") or "").split("@")[0].lower()))
+            self.short = next((f for f in self.forms[1:] if len(f.split()) == 2 and set(fold(f).split()) <= mail), self.short)
+        # The university's own company or office: "OSTİMTech", "OSTİM Teknopark"
+        brands = {fold(n).split()[0] for n in university_names if len(fold(n).split()[0]) >= 4}
+        self.brand = re.compile(rf" (?:{'|'.join(map(re.escape, brands))}) ?(?:tech|tto|teknopark|teknokent|teknoloji transfer) ") if brands else None
 
     def _former_surname(self, text: str) -> bool:
         """"Rukiye Savran Kızıltepe" may appear as "Rukiye Savran"; "Murat Ali Kaya" is somebody else, so no surname may follow."""
@@ -452,6 +469,8 @@ class _Ties:
     def tied(self, text: str) -> bool:
         if any(_phrase(p, text) for p in (*self.universities, *self.workplaces, *self.codes, *self.books)):
             return True
+        if self.brand and self.brand.search(f" {fold(text)} "):
+            return True
         words = set(fold(text).split())
         for title in self.projects:
             parts = {w for w in fold(title).split() if len(w) > 3}
@@ -460,8 +479,24 @@ class _Ties:
         return False
 
 
-async def _person_press(ties: _Ties, world: bool) -> list[dict]:
-    """News search for recent stories, web search for older ones that the news search no longer lists."""
+_NEWS_PATH = re.compile(r"/(?:haber|news|duyuru|gundem|guncel|basin|etkinlik)[\w-]*/", re.I)
+
+
+def _page_date(selector) -> str:
+    """The date a story gives itself: its meta tags, else the first date written in the text."""
+    for node in selector.css("meta[content]"):
+        key = (node.attrib.get("property") or node.attrib.get("name") or node.attrib.get("itemprop") or "").lower()
+        if key in {"article:published_time", "datepublished", "date", "publishdate", "dc.date"} and (found := parse_date(node.attrib["content"])):
+            return found
+    body = selector.css("article") or selector.css("main") or selector.css("body")
+    text = body[0].get_all_text(separator=" ", ignore_tags=("script", "style", "nav", "header", "footer")) if body else ""
+    m = re.search(r"\b\d{1,2}[./]\d{1,2}[./]20\d\d\b|\b\d{1,2}\s+(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)\s+20\d\d\b", text[:4000], re.I)
+    return parse_date(m[0]) if m else ""
+
+
+async def _person_press(ties: _Ties, world: bool, own_site: str = "", found_own: list[dict] | None = None) -> list[dict]:
+    """News search for recent stories, web search for older ones that the news search no longer lists.
+    Stories of the university's own site that come up are put in `found_own`."""
     word, name = ("news", ties.short) if world else ("haber", ties.short)
     university = (ties.known_as[-1:] if world else ties.known_as[:1]) or ties.universities[:1]
     former = [u for u in ties.universities if u not in ties.known_as and fold(u) not in {fold(x) for x in university}]
@@ -473,7 +508,11 @@ async def _person_press(ties: _Ties, world: bool) -> list[dict]:
         searches += [("organic", f"{name} {' '.join(t.split()[:6])} {word}") for t in (ties.codes or ties.projects)[:2]]
     searches.append(("organic", f"{name} {'book' if world else 'kitabı'}"))
     if ties.short != ties.name:
-        searches.append(("news", ties.name))
+        searches += [("news", ties.name), ("organic", " ".join([ties.name, word]))]
+        if not world:
+            searches.append(("news", ties.forms[-1]))
+    if ties.known_as and not world:
+        searches.append(("news", f"{name} {ties.known_as[0].split()[0]}"))  # "Gökhan Topal OSTİM"
     searches = list(dict.fromkeys(searches))
     answers = await asyncio.gather(*(_serper(q, world, 1, "news" if kind == "news" else "search") for kind, q in searches), return_exceptions=True)
     rows = [row for answer in answers if isinstance(answer, list) for row in answer]
@@ -485,7 +524,7 @@ async def _person_press(ties: _Ties, world: bool) -> list[dict]:
     seen, picked = set(), []
     for row in rows:
         host, key = urlsplit(row["url"]).hostname or "", row["url"].split("#")[0].rstrip("/")
-        if key in seen or not row["date"] or _NOT_NEWS.search(host) or re.search(r"^/?$|/(?:author|yazar|yazarlar)/", urlsplit(row["url"]).path):
+        if key in seen or not row["date"] and not _NEWS_PATH.search(urlsplit(row["url"]).path) or _NOT_NEWS.search(host) or re.search(r"^/?$|/(?:author|yazar|yazarlar)/|/article/view/|\.pdf$", urlsplit(row["url"]).path):
             continue
         if world and detect_language(row["title"])[0] == "tr":
             continue
@@ -499,22 +538,29 @@ async def _person_press(ties: _Ties, world: bool) -> list[dict]:
 
     async def check(row: dict) -> bool:
         text = texts[row["url"]] = f"{row['title']} {row.get('snippet', '')}"
-        if ties.about(text):
+        if row["date"] and ties.about(text):
             return True
         async with gate:
             page = await _page(row["url"], 10)
+        if page and not row["date"]:
+            row["date"] = _page_date(page.selector)
         if page:
             text += " " + page.selector.get_all_text(separator=" ", ignore_tags=("script", "style", "nav", "footer"))
         texts[row["url"]] = text
         return ties.about(text)
-    picked = picked[:45]
+    # Pages without a date come after the dated stories and never take their place
+    picked = [r for r in picked if r["date"]][:45] + [r for r in picked if not r["date"]][:12]
     keep = await asyncio.gather(*(check(r) for r in picked))
     # Second look: books named in the accepted stories settle the ones that mention nothing but the book.
     for row, ok in zip(picked, keep):
         if ok:
             ties.learn_books(texts[row["url"]])
     keep = [ok or ties.about(texts[r["url"]]) for r, ok in zip(picked, keep)]
-    return _tidy(_plain([r for r, ok in zip(picked, keep) if ok]))
+    rows = [r for r, ok in zip(picked, keep) if ok and r["date"]]
+    mine = [r for r in rows if own_site and registrable(urlsplit(r["url"]).hostname or "") == own_site]
+    if found_own is not None:
+        found_own += _plain(mine)
+    return _tidy(_plain([r for r in rows if r not in mine]))
 
 
 # ------------------------------------------------------------------ saved copy + the three pages
@@ -608,15 +654,21 @@ async def for_person(jid: str, profile: dict, refresh: bool = False, publication
 
     async def build() -> dict:
         known = bool(uid and await yokdir._university(uid))
-        places = (await _university_names(uid))[0] if known else []
+        places, site = await _university_names(uid) if known else ([], "")
         ties = _Ties(profile, places or ([tr_title(institution)] if institution else []), publications)
         if len(ties.name.split()) < 2 or jid == hogwarts.JOB_ID:
             return {p: _nothing() for p in PARTS}
 
+        domain = registrable(urlsplit(site).hostname or "") if site else ""
+        on_site: list[dict] = []
+        press = asyncio.create_task(_person_press(ties, False, domain, on_site))
+
         async def own() -> list[dict]:
             data = await for_university(uid, refresh) if known else None
-            return [r for r in (data or {}).get("own") or [] if ties.named(r["title"])]
-        return {"own": own(), "tr": _person_press(ties, False), "world": _person_press(ties, True)}
+            rows = [r for r in (data or {}).get("own") or [] if ties.named(r["title"])]
+            await asyncio.wait([press], timeout=50)  # the search also brings stories of the university's site that name the person inside
+            return _tidy(rows + on_site)
+        return {"own": own(), "tr": asyncio.shield(press), "world": _person_press(ties, True)}
     key = history.profile_key((profile.get("links") or {}).get("yok")) or jid
     return await _collect(f"person-v4-{key}", refresh, build)
 

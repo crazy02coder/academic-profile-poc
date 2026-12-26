@@ -1,6 +1,7 @@
 /* Radial section menu for the profile, company and university pages.
  *
- * The section tabs, publication types, sorting, column filters and source picker stay in the page but are hidden.
+ * The section tabs stay in the page but are hidden. Publication types, sorting, filters and sources are on the
+ * publication card itself, so the menu has no second level for them.
  * One button on the corner of the main card opens a circular menu that presses those original controls, so their
  * behaviour lives in a single place. */
 (function () {
@@ -10,9 +11,6 @@
   const still = () => calmMotion();
   const HUES = ["#d99a14", "#d9534f", "#2f7fd1", "#7a5ad0", "#9b2fae", "#2196c9", "#5f9e2f", "#2e9a63", "#c2673a", "#4a63c8"];
   const COPY = { profil: "Profil menüsü", firma: "Firma menüsü", universite: "Üniversite menüsü" };
-  const KIND_ICONS = { "": "layers", article: "file", proceedings: "users", book: "book", thesis: "cap", preprint: "clock", data: "grid", other: "dots", none: "info" };
-  const SORT_ICONS = { title: "book", stage: "check", year: "calendar", source: "globe", verification: "award", cites: "trend" };
-  const FILTER_ICONS = { Title: "search", Stage: "check", Year: "calendar", Source: "globe", Verification: "award" };
   let menu = null, current = null, watcher = null;
 
   /* ------------------------------------------------------------ reading the hidden controls */
@@ -36,51 +34,10 @@
     return { title: "Bölümler", items: () => tabsOf(layout).map((tab) => {
       const { label, count } = tabText(tab), pubs = tab.dataset.tab === "pubs" && $("#profilePublications .publication-table", layout);
       const active = tab.classList.contains("active") && !(pubs && inTheses(layout));
-      const sub = pubs ? pubsLevel(layout) : null;
-      return { icon: glyph(tab), label, note: count, active, sub, enter: Boolean(active && sub),
+      return { icon: glyph(tab), label, note: count, active,
         run: () => { if (pubs) showPubs(layout); else tab.click(); } };
     }) };
   }
-  function pubsLevel(layout) {
-    return { title: "Yayınlar", items: () => {
-      const host = $("#profilePublications", layout), out = [];
-      const filtered = $$(".dt-filter-toggle.is-active", host).length, sort = $('th[aria-sort="ascending"], th[aria-sort="descending"]', host);
-      if ($$(".pub-kinds button", host).length > 1) {
-        out.push({ icon: "layers", label: "Tür", note: inTheses(layout) ? "Tezler" : kindLabel($(".pub-kinds .on", host) || $(".pub-kinds button", host)), sub: kindLevel(layout, host), enter: true });
-      }
-      out.push({ icon: "trend", label: "Sırala", note: sort ? sortText(sort) : "", sub: sortLevel(layout, host), enter: true });
-      out.push({ icon: "filter", label: "Filtrele", note: filtered ? `${filtered} etkin` : "", active: filtered > 0, sub: filterLevel(layout, host), enter: true });
-      const picker = $("#profileSourcesPicker", layout);
-      if (picker) {
-        out.push({ icon: "globe", label: "Kaynaklar", note: $(".source-count", picker)?.textContent || "", run: () => {
-          showPubs(layout);
-          // The page closes open pickers on every outside click, so open it after this click has finished.
-          setTimeout(() => { picker.open = true; $(".source-menu", picker)?.scrollIntoView({ block: "nearest", behavior: still() ? "instant" : "smooth" }); $("input", picker)?.focus({ preventScroll: true }); }, 0);
-        } });
-      }
-      return out;
-    } };
-  }
-  const kindLevel = (layout, host) => ({ title: "Tür", items: () => $$(".pub-kinds button", host).map((b) => {
-    const go = b.dataset.panelGo;
-    return { icon: go ? "cap" : KIND_ICONS[b.dataset.kind] || "file", label: kindLabel(b), note: $("b", b)?.textContent || "",
-      active: go ? inTheses(layout) : b.classList.contains("on") && !inTheses(layout),
-      run: () => { showPubs(layout); b.click(); } };
-  }) });
-  const sortText = (th) => `${$(".dt-sort", th).dataset.label} ${th.getAttribute("aria-sort") === "ascending" ? "↑" : "↓"}`;
-  const sortLevel = (layout, host) => ({ title: "Sırala", items: () => $$("[data-dt-sort]", host).map((b) => {
-    const state = b.closest("th").getAttribute("aria-sort"), active = state !== "none";
-    return { icon: SORT_ICONS[b.dataset.dtSort] || "trend", label: b.dataset.label, active, keep: true,
-      note: active ? (state === "ascending" ? "↑ artan" : "↓ azalan") : "", run: () => { showPubs(layout); b.click(); } };
-  }) });
-  const filterLevel = (layout, host) => ({ title: "Filtrele", items: () => {
-    const out = $$("[data-dt-filter]", host).map((b) => ({ icon: FILTER_ICONS[b.dataset.dtFilter] || "filter",
-      label: $(".dt-sort", b.closest("th")).dataset.label, active: b.classList.contains("is-active"), note: b.classList.contains("is-active") ? "etkin" : "",
-      run: () => { showPubs(layout); setTimeout(() => document.getElementById(b.getAttribute("popovertarget"))?.showPopover(), 0); } }));
-    const clear = $(".dt-footer .dt-reset", host);
-    if (clear && !clear.hidden) out.push({ icon: "x", label: "Temizle", note: "", keep: true, run: () => clear.click() });
-    return out;
-  } });
 
   /* ------------------------------------------------------------ drawing */
   const point = (r, deg) => { const a = deg * Math.PI / 180; return [(200 + r * Math.cos(a)).toFixed(2), (200 + r * Math.sin(a)).toFixed(2)]; };
