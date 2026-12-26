@@ -16,7 +16,7 @@ from . import rea
 from .config import CONTACT_MAIL, OPENALEX_PARAMS, USER_AGENT
 from .discover import Profile, registrable, tr_title
 from .net import fetch_smart, parse, wall_reason
-from .text import clean, doi_key, fold, name_score, strip_titles, title_key
+from .text import clean, doi_key, fold, name_score, title_key
 from .yok_rate import HOOKS as RATE_HOOKS, throttle_sync
 
 OPENALEX = "https://api.openalex.org"
@@ -390,67 +390,12 @@ async def _declared_scholar(profile: Profile, log) -> str:
     return ""
 
 
-def _scholar_url(uid: str, start: int = 0) -> str:
-    return f"https://scholar.google.com/citations?user={uid}&hl=en&cstart={start}&pagesize=100&sortby=pubdate"
+def _scholar_url(uid: str, newest: bool = False) -> str:
+    """Only addresses that Scholar's robots.txt allows: no cstart= (later pages) and no /scholar search."""
+    return f"https://scholar.google.com/citations?user={uid}&hl=en&pagesize=100" + ("&sortby=pubdate" if newest else "")
 
 
 SCHOLAR_BLOCKED = "Google Scholar şu an bu bilgisayarı ya da sunucuyu geçici olarak engelliyor; Scholar yayınları alınamadı. Sonra yeniden deneyin."
-
-
-async def _scholar_by_university(profile: Profile, log) -> str:
-    """Last resort: Scholar is searched with the person's name and university. The name only finds candidates; a profile
-    is accepted when Scholar itself shows this university (verified e-mail domain or affiliation), and only one does."""
-    from . import org_assets, yokdir
-    name, university = profile.name or profile.query_name, profile.get("institution", "")
-    if not name or not university:
-        return ""
-    domains = set()
-    if "@" in (email := str((profile.yok or {}).get("email") or "")):
-        domains.add(registrable(email.rsplit("@", 1)[1]))
-    try:
-        home = await org_assets.university_home(yokdir.uni_id(university))
-        domains.add(registrable(urlparse(home or "").hostname or ""))
-    except Exception:  # noqa: BLE001 — the affiliation text can still confirm the university
-        pass
-    domains = {d for d in domains if d.endswith(".edu.tr")}  # a private address (gmail.com) proves no university
-    words = strip_titles(name).split()
-    names = list(dict.fromkeys([" ".join(words), f"{words[0]} {words[-1]}"])) if words else []
-    checked: set[str] = set()
-    for variant in names:  # sites and Scholar often leave the middle name out
-        try:
-            page = await fetch_smart(f"https://scholar.google.com/scholar?hl=en&q={quote(f'{variant} {university}')}")
-        except Exception:  # noqa: BLE001
-            return ""
-        if wall_reason(page.status, page.html):
-            profile.notes["scholar"] = SCHOLAR_BLOCKED
-            await log("publications", "running", SCHOLAR_BLOCKED)
-            return ""
-        candidates = []
-        for a in page.selector.css('a[href*="citations?user="]'):
-            m = re.search(r"user=([\w-]{12})", a.attrib.get("href", ""))
-            if m and m[1] not in checked and name_score(name, a.get_all_text()) >= 0.75:
-                checked.add(m[1])
-                candidates.append(m[1])
-        right = []
-        for uid in candidates[:4]:
-            try:
-                card = await fetch_smart(_scholar_url(uid))
-            except Exception:  # noqa: BLE001
-                continue
-            if wall_reason(card.status, card.html):
-                profile.notes["scholar"] = SCHOLAR_BLOCKED
-                return ""
-            verified = clean(" ".join(x.get_all_text() for x in card.selector.css("#gsc_prf_ivh"))).lower()
-            mail = re.search(r"verified email at ([\w.-]+)", verified)
-            place = fold(" ".join(x.get_all_text() for x in card.selector.css(".gsc_prf_il")))
-            if (mail and registrable(mail[1].strip(".")) in domains) or fold(university) in place:
-                right.append(uid)
-        if len(right) == 1:
-            await log("publications", "running", "Scholar profili ad ve üniversiteyle bulundu; üniversitesi doğrulandı.")
-            return right[0]
-        if right:
-            return ""  # two people with this name at the same university: neither is certain
-    return ""
 
 
 async def scholar_works(profile: Profile, log) -> tuple[list[dict], dict | None]:
@@ -469,20 +414,21 @@ async def scholar_works(profile: Profile, log) -> tuple[list[dict], dict | None]
             profile.links["scholar"] = f"https://scholar.google.com/citations?user={known}"
             m = re.search(r"user=([\w-]{12})", profile.links["scholar"])
             await log("publications", "running", "Scholar profili YÖK'teki kimlikle açılıyor.")
-    if not m and (uid := await _declared_scholar(profile, log) or await _scholar_by_university(profile, log)):
+    if not m and (uid := await _declared_scholar(profile, log)):
         profile.links["scholar"] = f"https://scholar.google.com/citations?user={uid}"
         m = re.search(r"user=([\w-]{12})", profile.links["scholar"])
     # From here on the Scholar profile is known to be the person's own.
     if not m:
-        # Loose search results are not used: they mix in people with the same name and give partial numbers.
+        # Scholar is not searched: robots.txt forbids it, and the block it causes also closes the profile pages.
         profile.notes.setdefault("scholar", "Bu kişiye ait olduğu kesin bir Google Scholar profili bulunamadı.")
         await log("publications", "running", profile.notes["scholar"])
         return [], None
     uid = m.group(1)
     out: list[dict] = []
     meta = None
-    for start in range(0, 400, 100):
-        url = _scholar_url(uid, start)
+    seen: set[str] = set()
+    for newest in (False, True):  # the 100 most cited, then the 100 newest when there are more
+        url = _scholar_url(uid, newest)
         try:
             page = await fetch_smart(url, log=lambda msg: log("publications", "running", f"Scholar: {msg}"))
         except Exception:  # noqa: BLE001
@@ -505,7 +451,12 @@ async def scholar_works(profile: Profile, log) -> tuple[list[dict], dict | None]
                 await log("publications", "warning", f"Scholar profil adı uyuşmuyor ({meta['name']}); atlandı.")
                 return [], None
         rows = _scholar_rows(sel)
-        out.extend(rows)
+        for row in rows:
+            key = re.search(r"citation_for_view=([^&]+)", row.get("url") or "")
+            key = key[1] if key else row.get("title", "")
+            if key not in seen:
+                seen.add(key)
+                out.append(row)
         if len(rows) < 100:
             break
     if out:

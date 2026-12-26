@@ -264,6 +264,24 @@ async def fetch_static(url: str, log=None, timeout: int = 20) -> Page:
     return Page(url=str(resp.url), status=resp.status, html=_response_html(resp), via="scrapling.fetcher", selector=resp)
 
 
+# Hosts that answer a plain request and refuse one dressed up as Chrome (HTTP 429).
+PLAIN_HOSTS = {"scholar.google.com"}
+
+
+async def fetch_plain(url: str, timeout: int = 25) -> Page:
+    """An ordinary curl request under curl's own name; it does not pretend to be a browser."""
+    proc = await asyncio.create_subprocess_exec(
+        "curl", "-sS", "-L", "--compressed", "--proto", "=https", "--proto-redir", "=https", "--max-time", str(timeout),
+        "-w", "\n%{http_code} %{url_effective}", "--url", url,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **hidden_process())
+    out, err = await proc.communicate()
+    if proc.returncode:
+        raise RuntimeError(f"curl {proc.returncode}: {err.decode(errors='replace')[:120]}")
+    html, _, tail = out.decode("utf-8", errors="replace").rpartition("\n")
+    status, _, final = tail.partition(" ")
+    return Page(url=final or url, status=int(status), html=html, via="curl", selector=parse(html, final or url))
+
+
 def _stealth_sync(url: str, wait_selector: str | None = None, solve_cf: bool = False) -> Page:
     from scrapling.fetchers import StealthyFetcher
 
@@ -343,7 +361,8 @@ async def _fetch_smart(url: str, log=None, allow_stealth: bool = True, allow_clo
     """Merdiven: statik → (duvar ise) stealth. Duvarlar loglanır, akış kırılmaz."""
     page: Page | None = None
     try:
-        page = await fetch_static(url, log=log)
+        plain = (urlparse(url).hostname or "") in PLAIN_HOSTS
+        page = await (fetch_plain(url) if plain else fetch_static(url, log=log))
         reason = wall_reason(page.status, page.html)
         if not reason:
             return page
