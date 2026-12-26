@@ -7,6 +7,7 @@ saved copy, so one failing source never empties the page.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 import re
@@ -351,6 +352,18 @@ _COMMON_CAPS = {"tubitak", "turkiye", "ankara", "istanbul", "izmir", "proje", "p
                 "yazilim", "sistem", "sistemi", "horizon", "erasmus", "avrupa", "teknoloji"}
 
 
+def _name_forms(name: str) -> list[str]:
+    """How the press writes a name: "Murat Ali Yülek" is also "Murat Yülek", "Ali Yülek" and "Murat A. Yülek"."""
+    words = name.split()
+    if len(words) < 3:
+        return [name]
+    *given, last = words
+    forms = [name, f"{given[0]} {last}"]
+    forms += [" ".join([*some, last]) for n in range(len(given) - 1, 0, -1) for some in itertools.combinations(given, n)]
+    forms.append(" ".join([given[0], *(g[0] for g in given[1:]), last]))
+    return list(dict.fromkeys(forms))
+
+
 class _Ties:
     """What connects a story to this person and not to a namesake: universities, workplaces and projects."""
 
@@ -382,8 +395,36 @@ class _Ties:
             setattr(self, key, list(first.values()))
         self.known_as = university_names
 
+        self.forms = _name_forms(self.name)
+        self.short = self.forms[1] if len(self.forms) > 1 else self.name
+
+    def _former_surname(self, text: str) -> bool:
+        """"Rukiye Savran Kızıltepe" may appear as "Rukiye Savran"; "Murat Ali Kaya" is somebody else, so no surname may follow."""
+        words = self.name.split()
+        if len(words) != 3:
+            return False
+        first, second, last = map(fold, words)
+        found = re.findall(r"\w+|[^\w\s]", text)
+        return any(fold(a) == first and fold(b) == second and (fold(c) == last or not c[:1].isupper())
+                   for a, b, c in zip(found, found[1:], [*found[2:], "."]))
+
     def named(self, text: str) -> bool:
-        return _phrase(self.name, text)
+        return any(_phrase(form, text) for form in self.forms) or self._former_surname(text)
+
+    def about(self, text: str) -> bool:
+        """The person and a tie are both in the text; for a shortened name the tie must stand near it."""
+        if _phrase(self.name, text):
+            return self.tied(text)
+        if len(self.forms) == 1 or not self.named(text):
+            return False
+        if self._former_surname(text):
+            return self.tied(text)
+        plain = f" {fold(text)} "
+        for form in self.forms[1:]:
+            for m in re.finditer(re.escape(f" {fold(form)} "), plain):
+                if self.tied(plain[max(0, m.start() - 1500):m.end() + 1500]):
+                    return True
+        return False
 
     def tied(self, text: str) -> bool:
         if any(_phrase(p, text) for p in (*self.universities, *self.workplaces, *self.codes)):
@@ -398,7 +439,7 @@ class _Ties:
 
 async def _person_press(ties: _Ties, world: bool) -> list[dict]:
     """News search for recent stories, web search for older ones that the news search no longer lists."""
-    word, name = ("news", ties.name) if world else ("haber", ties.name)
+    word, name = ("news", ties.short) if world else ("haber", ties.short)
     university = (ties.known_as[-1:] if world else ties.known_as[:1]) or ties.universities[:1]
     former = [u for u in ties.universities if u not in ties.known_as and fold(u) not in {fold(x) for x in university}]
     firms = [w for i, w in enumerate(ties.workplaces) if not any(fold(v) in fold(w) for v in ties.workplaces[:i])]
@@ -407,6 +448,8 @@ async def _person_press(ties: _Ties, world: bool) -> list[dict]:
     if not world:
         searches += [("organic", f"{name} {u} {word}") for u in former[:2]]
         searches += [("organic", f"{name} {' '.join(t.split()[:6])} {word}") for t in (ties.codes or ties.projects)[:2]]
+    if ties.short != ties.name:
+        searches.append(("news", ties.name))
     searches = list(dict.fromkeys(searches))
     answers = await asyncio.gather(*(_serper(q, world, 1, "news" if kind == "news" else "search") for kind, q in searches), return_exceptions=True)
     rows = [row for answer in answers if isinstance(answer, list) for row in answer]
@@ -418,7 +461,7 @@ async def _person_press(ties: _Ties, world: bool) -> list[dict]:
     seen, picked = set(), []
     for row in rows:
         host, key = urlsplit(row["url"]).hostname or "", row["url"].split("#")[0].rstrip("/")
-        if key in seen or not row["date"] or _NOT_NEWS.search(host) or urlsplit(row["url"]).path in ("", "/"):
+        if key in seen or not row["date"] or _NOT_NEWS.search(host) or re.search(r"^/?$|/(?:author|yazar|yazarlar)/", urlsplit(row["url"]).path):
             continue
         if world and detect_language(row["title"])[0] == "tr":
             continue
@@ -430,13 +473,13 @@ async def _person_press(ties: _Ties, world: bool) -> list[dict]:
 
     async def check(row: dict) -> bool:
         text = f"{row['title']} {row.get('snippet', '')}"
-        if ties.named(text) and ties.tied(text):
+        if ties.about(text):
             return True
         async with gate:
             page = await _page(row["url"], 10)
         if page:
             text += " " + page.selector.get_all_text(separator=" ", ignore_tags=("script", "style", "nav", "footer"))
-        return ties.named(text) and ties.tied(text)
+        return ties.about(text)
     keep = await asyncio.gather(*(check(r) for r in picked[:30]))
     return _tidy(_plain([r for r, ok in zip(picked, keep) if ok]))
 
@@ -542,7 +585,7 @@ async def for_person(jid: str, profile: dict, refresh: bool = False) -> dict:
             return [r for r in (data or {}).get("own") or [] if ties.named(r["title"])]
         return {"own": own(), "tr": _person_press(ties, False), "world": _person_press(ties, True)}
     key = history.profile_key((profile.get("links") or {}).get("yok")) or jid
-    return await _collect(f"person-v2-{key}", refresh, build)
+    return await _collect(f"person-v3-{key}", refresh, build)
 
 
 # ------------------------------------------------------------------ one story, for the dialog
