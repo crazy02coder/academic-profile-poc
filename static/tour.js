@@ -66,7 +66,7 @@
     ...(shown($(".top .brand")) ? [{ sel: ".top .brand", side: "bottom", title: "Ana sayfaya dönüş", text: "Her sayfadan Akademik İz logosuna basarak ana sayfaya dönebilirsiniz." }] : []),
     ...(shown($("#menuBtn")) ? [{ sel: "#menuBtn", side: "bottom", title: "Menüyü açma", text: "Bu düğme sol menüyü açar." }] : []),
     { sel: "#nav", side: "right", title: "Sol menü", text: "Uygulamanın bölümleri burada, ayarlar ise en alttadır. Simgenin üstüne gelince bölümün adı yazar; açık olan bölüm renkli görünür." },
-    { sel: '#nav [data-nav="home"]', side: "right", title: "Ana sayfa", text: "Arama kutusunun ve son incelediklerinizin bulunduğu başlangıç ekranı." },
+    { sel: '#nav [data-nav="home"]', side: "right", title: "Ana sayfa", text: "Uygulamanın neler yaptığını kısa bir film ve örnek kartlarla gösteren başlangıç ekranı." },
     { sel: '#nav [data-nav="akademisyenler"]', side: "right", title: "Akademisyenler", text: "Akademisyenleri adlarıyla arayabilir, yeni bir profil çıkarabilir veya önceden incelediğiniz bir profili açabilirsiniz." },
     { sel: '#nav [data-nav="universiteler"]', side: "right", title: "Üniversiteler", text: "Türkiye'deki üniversitelerin listesi. Bir üniversiteyi açınca fakültelerini, bölümlerini, kadrosunu ve ders planlarını görürsünüz." },
     { sel: '#nav [data-nav="firmalar"]', side: "right", title: "Firmalar", text: "Ar-Ge yapan firmalar. Bir firmayı açınca hangi akademisyenlerle çalıştığını, projelerini ve patentlerini görürsünüz." },
@@ -78,9 +78,13 @@
     { sel: "#crumbs", side: "bottom", title: "Neredeyim?", text: "Bulunduğunuz sayfanın yolu burada yazar. Yoldaki bir adıma basarak bir önceki sayfaya dönebilirsiniz." },
     { sel: "#themeBtn", side: "left", title: "Açık / koyu görünüm", text: "Ekranı açık renkten koyu renge, koyudan açığa çevirir. Seçiminiz hatırlanır." },
     { sel: "#copilotFab", side: "left", title: "Asistan", text: "Ne istediğinizi yazın ya da söyleyin, asistan yapsın: üniversite açar, bölümleri ve toplulukları sıralar, akademisyenin profilini çıkarır, konu ve danışman bulur. <b>Sesli konuş</b> düğmesine basarsanız sizi karşılar ve açık olan sayfaya göre soru sorar." },
-    { sel: ".iz-film", side: "bottom", title: "Bir konunun izinde", text: "Film, bir araştırma konusunun yayınlara, kişilere ve kurumlara nasıl bağlandığını gösterir." },
-    { sel: ".iz-features h2", side: "bottom", title: "Özellik kartları", text: "Aşağı kaydırarak tanıma, araştırma ve takip araçlarını kurgusal örneklerle inceleyebilirsiniz." },
-    { sel: ".iz-profile-demo", side: "top", title: "Akademisyen profili", text: "Yayınların, derslerin, tezlerin ve projelerin tek profilde nasıl toplandığını görün. Kartı seçerek akademisyenler sayfasına geçebilirsiniz." },
+    { sel: ".iz-film", side: "bottom", title: "Tanıtım filmi", text: "Kendi kendine oynar. Bir konunun yayınlara, akademisyene, üniversiteye, firmaya ve sonunda doğru danışman ya da ortağa nasıl bağlandığını yarım dakikada gösterir." },
+    { sel: ".iz-controls button", side: "top", wait: 1500, title: "Filmi durdurma", text: "Hareket gözünüzü yorarsa filmi buradan duraklatabilirsiniz." },
+    { sel: ".iz-features section:nth-of-type(1) h2", side: "bottom", title: "Tanıyın", text: "Akademisyen, üniversite, firma ve patent kartları. Her kart ne yaptığını kendisi canlandırır; örnekler kurgusaldır." },
+    { sel: ".iz-profile-demo", side: "top", title: "Kartlar nasıl kullanılır?", text: "Başlığında ok olan kartlara basınca o özelliğin sayfası açılır. Bu kart sizi Akademisyenler sayfasına götürür." },
+    { sel: ".iz-cv-demo", side: "top", title: "CV'mi ilanla karşılaştır", text: "Bu özellik firma sayfalarındaki <b>İlanlar</b> sekmesindedir. İlandaki her şartın CV'nizde olup olmadığını gösterir." },
+    { sel: ".iz-features section:nth-of-type(2) h2", side: "bottom", title: "Araştırın", text: "Konu, danışman, proje ortağı, hakem ve literatür araçları ile tez kontrolü burada tanıtılır." },
+    { sel: ".iz-features section:nth-of-type(3) h2", side: "bottom", title: "Takip edin ve karar verin", text: "Karşılaştırma, haberler, puanlama, öğrenci rehberliği, kütüphane ve asistan bu bölümdedir." },
   ];
 
   const people = () => [
@@ -297,7 +301,7 @@
   ];
 
   const TOURS = [
-    { id: "home", title: "Ana sayfa ve menü", sub: "Uygulamanın düzeni, menü ve arama", build: home },
+    { id: "home", title: "Ana sayfa ve menü", sub: "Menüler, tanıtım filmi ve özellik kartları", build: home },
     { id: "people", title: "Akademisyen arama", sub: "Kişi bulma ve kayıtlı profiller", build: people },
     { id: "profile", title: "Akademisyen profili", sub: "Yayınlar, h-indeks, dersler, tezler, haberler", build: profile },
     { id: "university", title: "Üniversite: OSTİM", sub: "Görünümler, fakülteler, aday, haberler", build: university },
