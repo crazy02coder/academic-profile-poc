@@ -70,7 +70,7 @@
 
   /** What "bu üniversite / bu hoca / bu firma" means now. Read from the address: S.uni and S.result outlive their page. */
   function place() {
-    const [kind, raw = ""] = (location.hash || "#/").slice(1).split("?")[0].split("/").filter(Boolean), id = decode(raw), out = { title: crumb() };
+    const [kind, raw = ""] = (location.hash || "#/").slice(1).split("?")[0].split("/").filter(Boolean), id = decode(raw), out = { title: crumb(), route: kind || "home" };
     if (kind === "universite" && id) {
       const d = S.uni?.id === id ? S.uni : null;
       out.university = { id, name: d?.data?.name || crumb() || id, view: d?.audience || "", faculty: d?.data?.items?.[d.fac ?? -1]?.name || "",
@@ -140,7 +140,9 @@
   function hello() {
     const box = document.createElement("div"), p = place(), here = p.university || p.profile || p.firm, name = here && here.name !== here.id ? here.name : "";
     box.className = "cp-hello";
-    box.innerHTML = `<h2>Ne yapalım?</h2><p>${name ? `<b>${esc(name)}</b> için ne istersen yaz.` : "Üniversite, hoca, konu ya da firma yaz."} Sayfayı ben açarım, bilgiyi ben getiririm.</p><div class="cp-starters"></div>`;
+    box.innerHTML = `<h2>Ne yapalım?</h2><p>${name ? `<b>${esc(name)}</b> için ne istersen yaz.` : "Üniversite, hoca, konu ya da firma yaz."} Sayfayı ben açarım, bilgiyi ben getiririm.</p>
+      <button type="button" class="cp-talk"><span class="cp-orb" aria-hidden="true"></span><span><b>Sesli konuş</b><small>Seni karşılarım, sonra ne istediğini söylersin.</small></span>${window.AkademikIzVoice?.svg("mic") || ""}</button><div class="cp-starters"></div>`;
+    $(".cp-talk", box).onclick = talk;
     $(".cp-starters", box).append(...wishes().map(wish));
     if (before?.messages.length) {
       const back = document.createElement("button");
@@ -699,11 +701,18 @@
     };
   }
 
+  let calling = false;  // a second click while the settings are read must not open a second session
   async function talk() {
     if (voice) { voice.stop(true); return; }
+    if (calling) return;
+    calling = true;
+    try { await startTalk(); } finally { calling = false; }
+  }
+  async function startTalk() {
     if (!window.AkademikIzVoice) { toast("Sesli konuşma yüklenemedi. Sayfayı yenileyin."); return; }
     if (ready === null) try { ready = Boolean((await api("/api/settings/assistant", { quiet: true })).ready); } catch { /* asked again next time */ }
     if (ready === false) { ready = null; toast('Sesli konuşmak için <a href="#/sistem">Ayarlar</a>\'da Gemini anahtarı gerekli.', 7000); return; }
+    if (panel.hidden) return;  // closed in the meantime
     const root = document.createElement("div");
     root.className = "cp-voice"; root.dataset.state = "idle";
     $(".cp-form", panel).prepend(root); panel.classList.add("talking");

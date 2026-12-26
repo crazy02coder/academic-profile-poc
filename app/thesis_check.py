@@ -147,14 +147,14 @@ def _docx(raw: bytes) -> dict:
     return {"kind": "docx", "pages": pages, "marks": marks, "facts": facts, "exact_pages": laid_out}
 
 
-def read_file(name: str, raw: bytes) -> dict:
+def read_file(name: str, raw: bytes, least: int = 1500) -> dict:
     if raw[:5] == b"%PDF-" or name.lower().endswith(".pdf"):
         doc = _pdf(raw)
     elif raw[:2] == b"PK":
         doc = _docx(raw)
     else:
         raise ThesisError("Yalnız PDF ve Word (.docx) dosyası okunabiliyor. Eski .doc dosyasını .docx olarak kaydet.")
-    if sum(len(p) for p in doc["pages"]) < 1500:
+    if sum(len(p) for p in doc["pages"]) < least:
         raise ThesisError("Belgede okunabilir metin bulunamadı. Taranmış görüntüyse Word'den alınmış PDF yükle.")
     return doc
 

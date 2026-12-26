@@ -153,7 +153,7 @@ def save_search(serper_key: str = "", google_cse_key: str = "", google_cse_cx: s
 
 
 # ------------------------------------------------------------------ sesli asistan (Konu bul / Danışman bul)
-_ASSISTANT_DEFAULT = {"name": "Ada", "voice": "Kore", "tone": "samimi", "address": "sen", "extra": "", "live_model": "",
+_ASSISTANT_DEFAULT = {"name": "Ada", "voice": "Kore", "tone": "samimi", "address": "siz", "extra": "", "live_model": "",
                       "color": "mavi"}
 
 

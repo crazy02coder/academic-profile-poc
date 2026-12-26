@@ -110,7 +110,14 @@
 .cp-voice .va-status { min-height: 0; font-size: 13px; overflow-wrap: anywhere; }
 .cp-voice .va-start, .cp-voice .va-note { display: none; }
 .copilot .cp-voice .va-end, .copilot .cp-voice .va-mic.off { color: var(--err); }
-.talking .cp-mic { display: none; }
+.talking .cp-mic, .talking .cp-talk { display: none; }
+.cp-talk { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 66px; margin: 0 0 18px; padding: 10px 16px 10px 12px; border: 1px solid var(--line-2); border-radius: 18px; background: var(--surface-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color .16s; }
+.cp-talk:hover { border-color: var(--iris); }
+.cp-talk:focus-visible { outline: 2px solid var(--iris); outline-offset: 3px; }
+.cp-talk > span:nth-child(2) { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.cp-talk b { font-size: 15px; font-weight: 600; }
+.cp-talk small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.copilot .cp-talk svg { flex: none; width: 22px; height: 22px; color: var(--primary); }
 
 /* ------------------------------------------------------------------ cards */
 .cp-card { min-width: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-2); overflow: clip; }

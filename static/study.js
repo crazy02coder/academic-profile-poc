@@ -284,3 +284,104 @@ function drawThesis(out, r, id) {
     }
   };
 }
+
+// ------------------------------------------------------------------ CV against a job posting
+const CV_STATE = { var: ["Var", "check", "ok"], belirsiz: ["Belirsiz", "info", "check"], yok: ["Yok", "x", "miss"] };
+let cvJob = null;  // the posting carried over from a firm page
+const cvPosting = (x) => { cvJob = { title: [x.title, x.company].filter(Boolean).join(", "), text: x.description || "" }; };
+
+function viewCv() {
+  setCrumbs([{ label: "Ana sayfa", href: "#/" }, { label: "CV karşılaştır" }]);
+  setView(`<div class="section-head"><div><h1>CV karşılaştır</h1><p>CV'ni yükle, ilanı seç; hangi şartlar CV'nde var, hangileri eksik tek tek gör.</p></div></div><div class="st-page" id="cvOut">
+    <form class="tz-form" id="cvForm">
+      <label class="tz-drop" data-cv-drop><input type="file" accept=".pdf,.docx" data-cv-file aria-label="CV dosyası"><span class="tz-sheet" aria-hidden="true">${icon("cv")}</span><b data-cv-name>CV'ni buraya bırak ya da seç</b><small data-cv-info>PDF ya da Word (.docx), en çok 10 MB</small></label>
+      <div class="tz-side"><label class="cv-field"><span>Adın soyadın</span><div class="input">${icon("user")}<input data-cv-person maxlength="120" autocomplete="name" required minlength="3"></div><small>Yalnız CV'nin içinden silmek için; yapay zekâya gönderilmez.</small></label>
+        <div class="cv-job"><nav class="slide-tabs" aria-label="İlan nereden alınsın?"><button type="button" data-cv-from="text" aria-pressed="true">İlanı yapıştır</button><button type="button" data-cv-from="firm" aria-pressed="false">Firmadan seç</button></nav>
+          <div data-cv-text><textarea data-cv-job rows="9" maxlength="14000" aria-label="İlan metni" placeholder="İlanın tamamını, özellikle aranan nitelikler bölümünü yapıştır"></textarea></div>
+          <div data-cv-firm hidden><div class="cv-find"><div class="input">${icon("search")}<input type="search" data-cv-q maxlength="80" aria-label="Firma ara" placeholder="Firma adı, ör. HAVELSAN"></div><button class="btn" type="button" data-cv-search>Ara</button></div><div class="cv-list" data-cv-list role="status"></div></div></div>
+        <button class="btn primary" type="submit">${icon("search")}Karşılaştır</button></div></form>
+    <div data-cv-result aria-live="polite"></div>
+    <section class="tz-what" data-cv-what><div><h2>Sonuçta ne görürsün?</h2><ul><li>Her şart için var, yok ya da belirsiz</li><li>CV'nde bunun geçtiği cümle</li><li>Eksik olan için ne öğrenebileceğin</li><li>CV'nde üstü kapalı kalmış, daha açık yazabileceğin işler</li></ul></div>
+      <div><h2>CV'ne ne olur?</h2><p data-cv-provider>CV'n kaydedilmez. Adın, telefonun, e-postan ve adresin silindikten sonra kalan metin karşılaştırma için yapay zekâ hizmetine gider.</p><p>Uygunluk yüzdesi verilmez; işe alınıp alınmayacağını da söylemez.</p></div></section></div>`);
+  const root = $("#cvOut"), form = $("#cvForm"), drop = $("[data-cv-drop]", form), file = $("[data-cv-file]", form), job = $("[data-cv-job]", form), list = $("[data-cv-list]", form), out = $("[data-cv-result]", root);
+  let cv = null, picked = "", pickedText = "", find = 0;
+  hydrateIcons(root);
+  api("/api/thesis-check/info", { quiet: true }).then((d) => { const p = $("[data-cv-provider]", root); if (p && d.provider) p.textContent = p.textContent.replace("yapay zekâ hizmetine", `${d.provider} hizmetine`) + (/gemini/i.test(d.provider) ? " Google, ücretsiz anahtarla gönderilen metinleri ürünlerini geliştirmek için kullanabilir." : ""); }).catch(() => {});
+  const from = (key) => {
+    $$("[data-cv-from]", form).forEach((b) => b.setAttribute("aria-pressed", b.dataset.cvFrom === key));
+    $("[data-cv-text]", form).hidden = key !== "text"; $("[data-cv-firm]", form).hidden = key !== "firm";
+    slideThumb($(".cv-job .slide-tabs", form));
+  };
+  const use = (title, text) => { picked = title; pickedText = job.value = text.slice(0, 14000); from("text"); };
+  from("text");
+  if (cvJob) { use(cvJob.title, cvJob.text); cvJob = null; }
+  $$("[data-cv-from]", form).forEach((b) => b.onclick = () => { from(b.dataset.cvFrom); if (b.dataset.cvFrom === "firm") $("[data-cv-q]", form).focus(); });
+  const take = (f) => {
+    if (!f) return;
+    if (!/\.(pdf|docx)$/i.test(f.name)) { toast("Yalnız PDF ya da .docx dosyası yüklenebilir."); return; }
+    if (f.size > 10e6) { toast("Dosya 10 MB'tan büyük; resimleri küçültüp yeniden kaydet."); return; }
+    cv = f; drop.classList.add("has");
+    $("[data-cv-name]", form).textContent = f.name; $("[data-cv-info]", form).textContent = `${tzSize(f.size)}. Değiştirmek için yeniden seç.`;
+  };
+  file.onchange = () => take(file.files[0]);
+  ["dragenter", "dragover"].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", (e) => take(e.dataTransfer.files[0]));
+
+  const row = (title, note, act) => { const b = document.createElement("button"); b.type = "button"; b.innerHTML = `<b>${esc(title)}</b>${note ? `<small>${esc(note)}</small>` : ""}`; b.onclick = act; return b; };
+  const wait = (text) => { list.innerHTML = `<p class="loading-line"><span class="spinner"></span>${text}</p>`; };
+  const say = (text) => { list.innerHTML = `<p class="faint">${esc(text)}</p>`; };
+  const jobs = async (firm) => {
+    const turn = ++find; wait(`${esc(firm.name)} ilanları alınıyor. Bir dakika sürebilir.`);
+    try {
+      const d = await api(`/api/firms/${encodeURIComponent(firm.id)}/jobs`, { quiet: true });
+      if (turn !== find || !list.isConnected) return;
+      const rows = (d.items || []).filter((x) => x.description);
+      if (!rows.length) { say(d.error ? `${d.error}. İlan metnini yapıştırabilirsin.` : `${firm.name} için açıklaması okunabilen açık ilan yok. İlan metnini yapıştırabilirsin.`); return; }
+      list.replaceChildren(...rows.map((x) => row(x.title, [x.location, x.posted ? new Date(x.posted).toLocaleDateString("tr-TR") : ""].filter(Boolean).join(", "), () => use([x.title, x.company || firm.name].join(", "), x.description))));
+    } catch (e) { if (turn === find && list.isConnected) say(`${e.message} İlan metnini yapıştırabilirsin.`); }
+  };
+  const search = async () => {
+    const q = $("[data-cv-q]", form).value.trim(), turn = ++find; if (q.length < 2) { say("Firma adından en az iki harf yaz."); return; }
+    wait("Firmalar aranıyor.");
+    try {
+      const d = await api(`/api/firms?q=${encodeURIComponent(q)}`, { quiet: true });
+      if (turn !== find || !list.isConnected) return;
+      if (d.items?.length) list.replaceChildren(...d.items.slice(0, 12).map((f) => row(f.name, (f.cities || []).join(", "), () => jobs(f)))); else say("Bu adla firma bulunamadı. İlan metnini yapıştırabilirsin.");
+    } catch (e) { if (turn === find && list.isConnected) say(e.message); }
+  };
+  $("[data-cv-search]", form).onclick = search;
+  $("[data-cv-q]", form).onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); search(); } };
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!cv) { toast("Önce CV'ni seç."); return; }
+    if (job.value.trim().length < 60) { toast("İlan metnini yapıştır ya da bir firmanın ilanını seç."); return; }
+    const btn = $("[type=submit]", form), label = btn.innerHTML;
+    btn.disabled = true; btn.textContent = "Karşılaştırılıyor…";
+    out.innerHTML = `<div class="card st-wait"><p class="loading-line"><span class="spinner"></span>CV okunuyor ve ilandaki şartlarla karşılaştırılıyor. Bir iki dakika sürebilir.</p></div>`;
+    out.scrollIntoView({ block: "nearest", behavior: calmMotion() ? "auto" : "smooth" });
+    try {
+      const data = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(",")[1] || ""); r.onerror = () => reject(new Error("Dosya okunamadı; yeniden seç.")); r.readAsDataURL(cv); });
+      const r = await api("/api/cv-match", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: cv.name, data, person: $("[data-cv-person]", form).value.trim(), job: job.value, title: job.value === pickedText ? picked.slice(0, 200) : "" }) });
+      if (!out.isConnected) return;
+      $("[data-cv-what]", root).hidden = true;
+      drawCv(out, r); out.scrollIntoView({ block: "start", behavior: calmMotion() ? "auto" : "smooth" });
+    } catch (err) { if (out.isConnected) { out.innerHTML = `<div class="notice warn">${icon("info")}<div>${esc(err.message)}</div></div>`; hydrateIcons(out); } }
+    btn.disabled = false; btn.innerHTML = label; hydrateIcons(btn);
+  };
+}
+
+function drawCv(out, r) {
+  const must = r.rows.filter((x) => x.must), plus = r.rows.filter((x) => !x.must), has = (rows) => rows.filter((x) => x.state === "var").length;
+  const item = (x) => { const [label, ic, tone] = CV_STATE[x.state]; return `<li class="tz-item ${tone}"><span class="tz-state">${icon(ic)}${label}</span><div><b>${esc(x.need)}</b>${x.why ? `<p>${esc(x.why)}</p>` : ""}${x.cv ? `<small>CV'nde geçen yer</small><blockquote>${esc(x.cv)}</blockquote>` : ""}${x.advice ? `<p class="tz-fix"><strong>${x.advice_kind === "yaz" ? "Doğruysa CV'ne açık yaz:" : "Bunu öğren ya da tamamla:"}</strong> ${esc(x.advice)}</p>` : ""}<details class="cv-src"><summary>İlandaki ifade</summary><p>${esc(x.posting)}</p></details></div></li>`; };
+  const group = (title, rows) => rows.length ? `<h3>${title}</h3><ul class="tz-list">${rows.map(item).join("")}</ul>` : "";
+  const lead = must.length ? must : plus;
+  out.innerHTML = `<section class="card tz-panel tz-sum cv-out"><header><div><h2>${fmtNum(lead.length)} ${must.length ? "şarttan" : "tercihten"} ${fmtNum(has(lead))} tanesi CV'nde var</h2><p>${r.title ? `${esc(r.title)}. ` : ""}${must.length && plus.length ? `Tercih sebebi sayılan ${fmtNum(plus.length)} maddeden ${fmtNum(has(plus))} tanesi de var. ` : ""}${r.count.belirsiz ? `${fmtNum(r.count.belirsiz)} madde belirsiz; onlara kendin bak.` : ""}</p></div>
+      <div class="st-bar"><button class="btn sm primary" type="button" data-cv-word>${icon("download")}Sonucu indir</button></div></header>
+    ${group("Aranan şartlar", must)}${group("Tercih sebebi olanlar", plus)}
+    <p class="faint">Karşılaştırmayı ${esc(r.provider)} yaptı ve yanılabilir. CV'nde gösterilemeyen hiçbir şart "var" sayılmaz. Yapmadığın bir şeyi CV'ne yazma.</p></section>`;
+  hydrateIcons(out);
+  $("[data-cv-word]", out).onclick = () => saveDocx("CV karşılaştırma", [{ h: 1, text: "CV karşılaştırma" }, ...(r.title ? [{ text: r.title }] : []),
+    ...[["Aranan şartlar", must], ["Tercih sebebi olanlar", plus]].flatMap(([t, rows]) => rows.length ? [{ h: 2, text: t }, ...rows.map((x) => ({ text: `[${CV_STATE[x.state][0]}] ${x.need}. ${x.why}${x.cv ? ` CV: “${x.cv}”` : ""}${x.advice ? ` Öneri: ${x.advice}` : ""}` }))] : [])]);
+}

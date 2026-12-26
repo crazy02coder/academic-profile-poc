@@ -13,6 +13,7 @@
     ortak: ["compass", "Araştırma", "#213768", "#4679b8", "network"],
     literatur: ["compass", "Araştırma", "#213768", "#4679b8", "books"],
     "tez-kontrol": ["filecheck", "Tez öncesi kontrol", "#274461", "#658db5", "cap"],
+    cv: ["cv", "İş ve staj", "#1d4350", "#3f8f8a", "people"],
     karsilastir: ["scale", "Karşılaştırmalı analiz", "#173453", "#4a6bba", "columns"],
     kutuphane: ["bookmark", "Kişisel arşiv", "#4a253e", "#a55662", "books"],
     sistem: ["settings", "Çalışma alanı", "#242b4a", "#566687", "sliders"]

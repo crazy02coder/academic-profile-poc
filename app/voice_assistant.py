@@ -21,6 +21,7 @@ import re
 import time
 import zipfile
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -96,6 +97,45 @@ TOOLS = [
 ]
 
 
+# The first question of a voice session, by the page that is open: (siz, sen).
+_ASK = {
+    "akademisyenler": ("Hangi akademisyeni arıyorsunuz? Adını söyleyin, ben bulayım.", "Hangi akademisyeni arıyorsun? Adını söyle, ben bulayım."),
+    "universiteler": ("Hangi üniversiteye bakmak istersiniz? Adını söyleyin, açayım.", "Hangi üniversiteye bakmak istersin? Adını söyle, açayım."),
+    "firmalar": ("Hangi firmaya bakmak istersiniz? Adını söyleyin, açayım.", "Hangi firmaya bakmak istersin? Adını söyle, açayım."),
+    "ara": ("Hangi konuda yayın arıyorsunuz? İsterseniz size konu da önerebilirim.", "Hangi konuda yayın arıyorsun? İstersen sana konu da önerebilirim."),
+    "danisman": ("Danışman aradığınız konu nedir?", "Danışman aradığın konu ne?"),
+    "ortak": ("Hangi proje için ortak arıyorsunuz? Konusunu kısaca anlatın.", "Hangi proje için ortak arıyorsun? Konusunu kısaca anlat."),
+    "hakem": ("Hangi konudaki makale için hakem arıyorsunuz?", "Hangi konudaki makale için hakem arıyorsun?"),
+    "literatur": ("Hangi soruyu araştırıyorsunuz?", "Hangi soruyu araştırıyorsun?"),
+    "tez-kontrol": ("Tezinizi bu sayfadan yükleyebilirsiniz. Tezinizle ilgili nasıl yardımcı olabilirim?", "Tezini bu sayfadan yükleyebilirsin. Tezinle ilgili nasıl yardımcı olabilirim?"),
+    "cv": ("CV'nizi bu sayfadan yükleyip bir ilanla karşılaştırabilirsiniz. Nasıl yardımcı olabilirim?", "CV'ni bu sayfadan yükleyip bir ilanla karşılaştırabilirsin. Nasıl yardımcı olabilirim?"),
+    "karsilastir": ("Kimleri karşılaştıralım? Adlarını söylemeniz yeterli.", "Kimleri karşılaştıralım? Adlarını söylemen yeterli."),
+    "kutuphane": ("Kütüphanenizdesiniz. Neyi açmamı istersiniz?", "Kütüphanendesin. Neyi açmamı istersin?"),
+    "sistem": ("Ayarlar sayfasındasınız. Nasıl yardımcı olabilirim?", "Ayarlar sayfasındasın. Nasıl yardımcı olabilirim?"),
+}
+
+
+def _opening(page: dict, again: bool) -> str:
+    """What the assistant says when the microphone is opened; it follows the page, the tone and the form of address."""
+    p = _persona()
+    polite = p["address"] == "siz"
+    hour = datetime.now(ZoneInfo("Europe/Istanbul")).hour
+    hello = ("Günaydın" if 5 <= hour < 12 else "İyi günler" if hour < 18 else "İyi akşamlar") if p["tone"] == "resmi" else "Merhaba"
+    hello = f"{'Tekrar merhaba' if again else hello}{' efendim' if polite else ''}"
+    hello += "." if again else f", ben {p['name']}."
+    if p["tone"] == "neşeli" and not again:
+        hello += " Hoş geldiniz!" if polite else " Hoş geldin!"
+    kind, ask = page.get("open") or "", _ASK.get(page.get("route") or "", ("Size nasıl yardımcı olabilirim?", "Sana nasıl yardımcı olabilirim?"))
+    name = " ".join(str((page.get(kind) or {}).get("name") or "").split())[:120]
+    if name and kind == "university":
+        ask = (f"{name} sayfası açık. Bölümlerini, kadrosunu ya da topluluklarını getirebilirim. Hangisini istersiniz?", f"{name} sayfası açık. Bölümlerini, kadrosunu ya da topluluklarını getirebilirim. Hangisini istersin?")
+    elif name and kind == "profile":
+        ask = (f"{name} profili açık. Yayınlarını mı, çalışma alanlarını mı merak ediyorsunuz?", f"{name} profili açık. Yayınlarını mı, çalışma alanlarını mı merak ediyorsun?")
+    elif name and kind == "firm":
+        ask = (f"{name} sayfası açık. Firmayla ilgili neyi öğrenmek istersiniz?", f"{name} sayfası açık. Firmayla ilgili neyi öğrenmek istersin?")
+    return f"{hello} {ask[0 if polite else 1]}"
+
+
 def _persona() -> dict:
     cfg = ai_settings.assistant()
     voice = cfg["voice"] if cfg["voice"] in VOICES else "Kore"
@@ -115,10 +155,10 @@ def _system_prompt(mode: str, history: list[dict] | None = None, place: str = ""
     p = _persona()
     title, task = MODES.get(mode, MODES["topic"])
     address = "Kullanıcıya 'siz' diye hitap et." if p["address"] == "siz" else "Kullanıcıya 'sen' diye hitap et."
-    now = datetime.now()
+    now = datetime.now(ZoneInfo("Europe/Istanbul"))
     return "\n".join([
         f"Sen {p['name']}'sın: Akademik İz uygulamasının sesli araştırma asistanı. "
-        + (f"Kullanıcının ekranında açık olan: {place}." if mode == "copilot" else f"Şu an '{title}' sayfasındasın."),
+        + (f"Konuşma başladığında kullanıcının ekranında açık olan: {place}. Sonradan sayfa değiştirmiş olabilir; emin olmak için current_page aracını kullan." if mode == "copilot" else f"Şu an '{title}' sayfasındasın."),
         f"Bugün {now.strftime('%d.%m.%Y')}, saat {now.strftime('%H:%M')}.",
         f"Görevin: {task}",
         TONES.get(p["tone"], TONES["samimi"]),
@@ -358,6 +398,8 @@ class AssistantSession:
         self.resume = False            # bağlantı koptuktan sonra kendiliğinden yeniden bağlanma: selamlama yapılmaz
         self.model = ""
         self.page: dict = {}           # mode "copilot": the page open in the browser
+        self.go = asyncio.Event()      # the browser has settled the microphone permission and can be spoken to
+        self.spoken = False            # the user wrote something before the greeting
 
     async def send(self, obj: dict) -> None:
         try:
@@ -520,9 +562,13 @@ class AssistantSession:
             elif kind == "text":
                 text = str(data.get("text") or "").strip()[:2000]
                 if text and self.session:
+                    self.spoken = True
+                    self.go.set()
                     await self.send({"type": "message", "speaker": "user", "text": text})
                     await self.send({"type": "state", "state": "thinking"})
                     await self.session.send_client_content(turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
+            elif kind == "go":
+                self.go.set()
             elif kind == "mute":
                 self.muted = bool(data.get("value"))
             elif kind == "page" and self.mode == "copilot":
@@ -549,19 +595,27 @@ class AssistantSession:
             "Belgenin ne olduğunu bir iki cümleyle özetle ve buna göre nasıl yardım edebileceğini sor.")}]}, turn_complete=True)
 
     async def _greet(self):
-        await asyncio.sleep(0.3)
         if self.resume:
             return  # bağlantı yenilendi: kullanıcı konuşmaya devam ediyor, yeniden selam verilmez
+        # While the browser asks for the microphone the greeting would be missed, so it waits for the answer.
+        try:
+            await asyncio.wait_for(self.go.wait(), 25)
+        except asyncio.TimeoutError:
+            pass
+        await asyncio.sleep(0.3)
+        if self.spoken:
+            return  # the user has already asked something
         if self.mode == "copilot":
             await self.session.send_client_content(turns={"role": "user", "parts": [{"text": (
-                "[AÇILIŞ] Kullanıcı mikrofonu açtı. Tek kısa cümleyle dinlediğini söyle ve ne yapmanı istediğini sor. Araç çağırma.")}]}, turn_complete=True)
+                "[AÇILIŞ] Kullanıcı mikrofonu açtı. Onu kendi ses tonunla tam olarak şu sözlerle karşıla; başka bir şey ekleme, araç çağırma, sonra dinle: "
+                f"“{_opening(self.page, bool(self.history))}”")}]}, turn_complete=True)
             return
         if self.history:
             await self.session.send_client_content(turns={"role": "user", "parts": [{"text": (
                 "[GERİ DÖNÜŞ] Kullanıcı sohbete geri döndü. Kısaca 'tekrar hoş geldin' de ve kaldığınız konuyu bir cümleyle "
                 "hatırlatıp devam etmek isteyip istemediğini sor. Araç çağırma.")}]}, turn_complete=True)
             return
-        hour = datetime.now().hour
+        hour = datetime.now(ZoneInfo("Europe/Istanbul")).hour
         part = "Günaydın" if 5 <= hour < 12 else "İyi günler" if hour < 18 else "İyi akşamlar"
         ask = "hangi konuda yayın aradığını" if self.mode == "topic" else "tez ya da proje konusunu ve üniversiteni"
         await self.session.send_client_content(turns={"role": "user", "parts": [{"text": (

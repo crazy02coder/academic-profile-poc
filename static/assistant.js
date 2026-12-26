@@ -169,7 +169,8 @@
     async start(withMic, resume = false) {
       if (this.ws) return;
       clearTimeout(this.retryTimer);
-      this.failed = false; this.readyAt = 0;
+      this.failed = false; this.readyAt = 0; this.closed = false;
+      this.greeting = withMic && !resume; clearTimeout(this.greetTimer);
       this.root.classList.add("va-live");
       $(".va-start", this.root).hidden = true; $(".va-note", this.root).hidden = true;
       $(".va-end", this.root).hidden = false;
@@ -178,7 +179,9 @@
         const AC = window.AudioContext || window.webkitAudioContext;
         // Tarayıcı 24 kHz bağlamı kabul etmezse varsayılan hızla açılır; ses parçaları kendi hızıyla çalınır.
         try { this.playCtx = new AC({ sampleRate: this.recvRate }); } catch { this.playCtx = new AC(); }
-        if (this.playCtx.state === "suspended") await this.playCtx.resume();
+        // Some browsers never answer resume() when the click is too old; the session must not wait for it.
+        if (this.playCtx.state === "suspended") await Promise.race([this.playCtx.resume(), new Promise((done) => setTimeout(done, 1200))]);
+        if (this.closed) return;
         this.analyser = this.playCtx.createAnalyser(); this.analyser.fftSize = 512;
         this.analyser.connect(this.playCtx.destination); this.analyserData = new Uint8Array(this.analyser.fftSize);
       } catch { /* ses çalınamazsa yazı yine görünür */ }
@@ -196,8 +199,18 @@
       // Bağlantı bu arada kapandıysa mikrofon açılmaz (görüşme yokken mikrofon açık kalmasın).
       if (withMic && !this.micStream && this.ws === ws) {
         try { await this.startMic(); $(".va-mic", this.root).hidden = false; }
-        catch { this.muted = true; this.addNote("Mikrofon izni verilmedi; yazarak konuşabilirsin."); }
+        catch (err) {
+          if (!this.closed) {
+            this.muted = true;
+            this.addNote(err?.name === "NotFoundError" ? "Mikrofon bulunamadı; yazarak konuşabilirsin." : err?.name === "NotReadableError" ? "Mikrofonu başka bir uygulama kullanıyor; yazarak konuşabilirsin."
+              : "Mikrofon izni verilmedi. Adres çubuğundaki mikrofon simgesinden izin verebilir ya da yazarak konuşabilirsin.");
+          }
+        }
+        if (this.closed) { this.freeMic(); return; }  // ended while the browser was asking for permission
+        if (this.muted && this.state === "listening") this.setState("muted");
       }
+      if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: "go" }));  // the greeting may start
+      if (this.greeting) this.greetTimer = setTimeout(() => { this.greeting = false; }, 20000);
     }
 
     async startMic() {
@@ -240,7 +253,8 @@
       this.worklet = new AudioWorkletNode(this.micCtx, "va-mic");
       this.worklet.port.onmessage = (e) => {
         this.micLevel = Math.min(1, Math.pow(e.data.level * 4.2, 0.75));
-        if (!this.muted && this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: "audio", pcm: b64(e.data.pcm) }));
+        // During the greeting the microphone stays silent: on speakers the assistant would hear and interrupt itself.
+        if (!this.muted && !this.greeting && this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: "audio", pcm: b64(e.data.pcm) }));
       };
       src.connect(this.worklet);
       const sink = this.micCtx.createGain(); sink.gain.value = 0; this.worklet.connect(sink); sink.connect(this.micCtx.destination);
@@ -261,7 +275,7 @@
         case "interrupted": this.cutAudio(); break;
         case "partial": this.bubble(m.speaker, m.text, true); break;
         case "message": this.bubble(m.speaker, m.text, false); break;
-        case "turn_complete": if (this.state === "thinking") this.setState(this.muted ? "muted" : "listening"); break;
+        case "turn_complete": this.turnDone = true; if (!this.nodes.length) this.greeting = false; if (this.state === "thinking") this.setState(this.muted ? "muted" : "listening"); break;
         case "results": this.results(m); break;
         case "document": this.addNote(`📎 ${m.name} okundu (${m.chars.toLocaleString("tr-TR")} karakter).`); break;
         case "error": this.addNote(m.message, true); this.setStatus(m.message); if (m.fatal) this.failed = true; break;
@@ -275,6 +289,7 @@
       if (this.playCtx.state === "suspended") this.playCtx.resume().catch(() => {});  // sekme arka plandan döndü
       const bytes = unb64(pcm64);
       if (bytes.byteLength < 2) return;  // boş parça
+      this.turnDone = false;
       const int16 = new Int16Array(bytes, 0, bytes.byteLength >> 1), f32 = new Float32Array(int16.length);
       for (let i = 0; i < int16.length; i++) f32[i] = int16[i] / 0x8000;
       const buf = this.playCtx.createBuffer(1, f32.length, this.recvRate);
@@ -287,13 +302,14 @@
       this.nodes.push(node);
       node.onended = () => {
         this.nodes = this.nodes.filter((n) => n !== node);
+        if (!this.nodes.length && this.turnDone) this.greeting = false;
         if (!this.nodes.length && this.state === "speaking") this.setState(this.muted ? "muted" : "listening");
       };
       if (this.state !== "speaking") this.setState("speaking");
     }
     cutAudio() {  // kullanıcı söze girdi: sıradaki ses atılır
       this.nodes.forEach((n) => { try { n.stop(); } catch { /* bitti */ } });
-      this.nodes = []; this.playHead = 0;
+      this.nodes = []; this.playHead = 0; this.greeting = false;
       this.setState(this.muted ? "muted" : "listening");
     }
 
@@ -455,14 +471,19 @@
       }
       this.stop(false);
     }
+    freeMic() {
+      try { this.micStream?.getTracks().forEach((t) => t.stop()); } catch { /* yok */ }
+      try { this.micCtx?.close(); } catch { /* yok */ }
+      this.micStream = this.micCtx = null;
+    }
     stop(byUser) {
+      this.closed = true; clearTimeout(this.greetTimer);
       clearTimeout(this.retryTimer);  // bekleyen yeniden bağlanma, görüşme bitirildikten sonra çalışmasın
       this.recovering = false; this.retries = 0;
       this.closeConnection();
-      try { this.micStream?.getTracks().forEach((t) => t.stop()); } catch { /* yok */ }
-      try { this.micCtx?.close(); } catch { /* yok */ }
+      this.freeMic();
       try { this.playCtx?.close(); } catch { /* yok */ }
-      this.micStream = this.micCtx = this.playCtx = this.analyser = null;
+      this.playCtx = this.analyser = null;
       if (!this.root.isConnected) { cancelAnimationFrame(this.raf); if (active === this) active = null; return; }
       this.root.classList.remove("va-live");
       $(".va-start", this.root).hidden = false; $(".va-end", this.root).hidden = true; $(".va-mic", this.root).hidden = true;

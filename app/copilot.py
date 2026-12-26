@@ -1170,12 +1170,12 @@ PAGES = {"home": ("Ana sayfa", "#/"), "people": ("Akademisyenler", "#/akademisye
          "firms": ("Firmalar", "#/firmalar"), "topics": ("Konu bul", "#/ara"), "advisor": ("Danışman bul", "#/danisman"),
          "compare": ("Karşılaştır", "#/karsilastir"), "library": ("Kütüphanem", "#/kutuphane"), "settings": ("Ayarlar", "#/sistem"),
          "partners": ("Ortak bul", "#/ortak"), "reviewers": ("Hakem bul", "#/hakem"),
-         "literature": ("Literatür tara", "#/literatur"), "thesis": ("Tez kontrol", "#/tez-kontrol")}
+         "literature": ("Literatür tara", "#/literatur"), "thesis": ("Tez kontrol", "#/tez-kontrol"), "cv": ("CV karşılaştır", "#/cv")}
 
 
 @tool("open_page", "Uygulamanın bir sayfasını açar.", "Sayfa açılıyor",
       {"section": "home | people (akademisyenler) | universities | firms | topics (konu bul) | advisor (danışman bul) | compare | library (kütüphanem) | "
-                  "settings | partners (proje ortağı bul) | reviewers (hakem bul) | literature (literatür tara) | thesis (tez kontrol)", "query": "sayfada aranacak söz (isteğe bağlı)"}, required=("section",))
+                  "settings | partners (proje ortağı bul) | reviewers (hakem bul) | literature (literatür tara) | thesis (tez kontrol) | cv (CV'yi iş ilanıyla karşılaştır)", "query": "sayfada aranacak söz (isteğe bağlı)"}, required=("section",))
 async def open_page(args: dict, ctx: Ctx) -> Out:
     key = _pick(args["section"], {k: v[0] for k, v in PAGES.items()})
     if not key:
@@ -1497,7 +1497,7 @@ def read_page(raw, focus=None) -> dict:
         row = source.get(kind) if isinstance(source, dict) else None
         return {k: _cut(row.get(k), 200) for k in _KINDS[kind] if row.get(k)} if isinstance(row, dict) and row.get("name") else {}
     raw = raw if isinstance(raw, dict) else {}
-    out: dict = {"title": _cut(raw.get("title"), 120)}
+    out: dict = {"title": _cut(raw.get("title"), 120), "route": _cut(raw.get("route"), 30)}
     for kind in _KINDS:
         if row := item(raw, kind):
             out[kind], out["open"] = row, kind

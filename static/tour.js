@@ -41,6 +41,7 @@
   const audience = (key) => section(`.audience-tabs [data-audience="${key}"]`, 500);
   // Highlights the radial menu button for a section; a section that does not exist on this page is skipped.
   const menuFor = (sel) => () => { const el = $$(sel).find((x) => !x.hidden); return el ? $(".rm-corner") || el : null; };
+  const kpi = (label) => () => $$(".profile-hero .kpis .kpi").find((x) => $("span", x)?.textContent.trim() === label) || null;
   // The circular main menu is optional: without it these steps leave the side menu as it is.
   const mainWheel = (open) => { if (typeof window.setWheelOpen === "function") window.setWheelOpen(open); };
   // Kapalı bir <details> bölümünü açar (öğrenci bakışındaki fakülte, bölüm, dönem ve ders satırları).
@@ -71,19 +72,15 @@
     { sel: '#nav [data-nav="firmalar"]', side: "right", title: "Firmalar", text: "Ar-Ge yapan firmalar. Bir firmayı açınca hangi akademisyenlerle çalıştığını, projelerini ve patentlerini görürsünüz." },
     { sel: '#nav [data-nav="ara"]', side: "right", title: "Araştırma", text: "Beş araç bir arada: konu bulma, danışman bulma, proje ortağı bulma, hakem bulma ve literatür tarama. Açılan sayfanın solundaki menüden araç değiştirilir." },
     { sel: '#nav [data-nav="tez-kontrol"]', side: "right", title: "Tez kontrol", text: "Yüksek lisans ya da doktora tezinizi yüklersiniz; eksik bölümler, bölüm dağılımı, kaynakça ve içerik kontrol edilir." },
+    { sel: '#nav [data-nav="cv"]', side: "right", title: "CV karşılaştır", text: "CV'nizi bir iş ilanıyla karşılaştırır: ilandaki her şart için CV'nizde var mı, yok mu, hangi cümlede geçiyor, tek tek gösterilir." },
     { sel: '#nav [data-nav="karsilastir"]', side: "right", title: "Karşılaştır", text: "Üniversite, akademisyen veya firma seçin. Yayın ve proje sayıları gibi ölçütleri grafik ve tabloda yan yana inceleyebilirsiniz." },
     { sel: '#nav [data-nav="kutuphane"]', side: "right", title: "Kütüphanem", text: "Yıldızladığınız yayınlar ile favorilere eklediğiniz akademisyen, üniversite ve firmalar burada toplanır." },
     { sel: '#side [data-nav="sistem"]', side: "right", title: "Ayarlar", text: "Yapay zekâ, arama servisleri ve tarama hızı ayarları buradadır." },
     { sel: "#crumbs", side: "bottom", title: "Neredeyim?", text: "Bulunduğunuz sayfanın yolu burada yazar. Yoldaki bir adıma basarak bir önceki sayfaya dönebilirsiniz." },
     { sel: "#themeBtn", side: "left", title: "Açık / koyu görünüm", text: "Ekranı açık renkten koyu renge, koyudan açığa çevirir. Seçiminiz hatırlanır." },
-    { sel: "#copilotFab", side: "left", title: "Asistan", text: "Ne istediğinizi yazın ya da söyleyin, asistan yapsın: üniversite açar, bölümleri ve toplulukları sıralar, akademisyenin profilini çıkarır, konu ve danışman bulur. Hangi sayfada olduğunuzu bilir." },
-    { sel: "#omni", side: "bottom", title: "Tek arama kutusu", text: "Buraya bir <b>akademisyen adı</b>, <b>üniversite</b>, <b>firma</b> ya da <b>konu</b> yazın. Yazdıkça eşleşenler altında listelenir; birini seçince ilgili sayfa açılır." },
-    { sel: ".hero-try", side: "bottom", title: "Hazır örnekler", text: "Ne yazacağınızı bilmiyorsanız bu örneklerden birine basın; arama kutusu sizin yerinize doldurulur." },
-    { sel: ".entry-grid", side: "top", title: "Kısa yollar", text: "Akademisyenler, üniversiteler ve firmalar bölümüne tek tıkla gider. Kartlardaki sayılar o bölümde kaç kayıt olduğunu gösterir." },
-    { sel: ".atlas-tools", side: "top", title: "Araçlar", text: "Konu bulma ve danışman bulma araçlarına buradan da ulaşabilirsiniz." },
-    { sel: ".atlas-recents", side: "top", title: "Son incelenenler", text: "En son baktığınız akademisyen, üniversite ve firmalar burada sıralanır. Birine basınca kaldığınız yerden devam edersiniz." },
-    { sel: ".list-card .person-row", side: "top", title: "Kayıtlı bir profil", text: "Her satır daha önce çıkarılmış bir profildir: ad, unvan, yayın sayısı ve kurum. Satıra basınca profil açılır." },
-    { sel: ".list-card .h-del", side: "left", title: "Kaydı sil", text: "Bu düğme profili listeden kaldırır. Silmeden önce onay istenir; silinen profil yeniden aranıp çıkarılabilir." },
+    { sel: "#copilotFab", side: "left", title: "Asistan", text: "Ne istediğinizi yazın ya da söyleyin, asistan yapsın: üniversite açar, bölümleri ve toplulukları sıralar, akademisyenin profilini çıkarır, konu ve danışman bulur. <b>Sesli konuş</b> düğmesine basarsanız sizi karşılar ve açık olan sayfaya göre soru sorar." },
+    { sel: ".ex-options", side: "bottom", title: "Örnek konular", text: "Bir konu seçin. Harita ve özellik kartlarındaki örnekler birlikte değişir." },
+    { sel: ".ex-card", side: "top", title: "Özellikleri keşfedin", text: "Kartın altındaki bağlantıyla ikinci örneğe geçin. Buradaki kişiler ve sayılar kurgusaldır." },
   ];
 
   const people = () => [
@@ -92,7 +89,7 @@
     { sel: "#pResults", side: "bottom", title: "Arama sonuçları", text: "Bulunan kişiler burada listelenir. Birini seçince kaynaklar taranır ve profil birkaç dakikada hazırlanır." },
     { sel: "[data-byurl]", side: "bottom", title: "Bağlantıyla ekle", text: "Kişinin YÖK Akademik ya da Google Scholar sayfasının adresi elinizdeyse, aramak yerine adresi yapıştırıp doğrudan o kişiyi ekleyebilirsiniz." },
     { sel: "#pInterest", side: "bottom", title: "İlgi alanına göre süz", text: "Kayıtlı profilleri araştırma alanına göre daraltır. Örneğin yalnızca yapay zekâ çalışanları görmek için kullanılır." },
-    { sel: ".seg", side: "bottom", title: "Görünüm", text: "Listeyi kart ya da satır olarak gösterir. İçerik aynıdır, yalnızca dizilişi değişir." },
+    { sel: ".seg", side: "bottom", title: "Görünüm", text: "Profilleri klasör ya da liste olarak gösterir. İçerik aynıdır, yalnızca dizilişi değişir." },
     { sel: "#pList", side: "top", title: "İncelenen profiller", text: "Daha önce çıkardığınız bütün profiller. Bir profile basınca yeniden taramadan, kayıtlı haliyle açılır." },
   ];
 
@@ -105,20 +102,21 @@
     { sel: ".ph-institution", side: "left", title: "Kurumu", text: "Akademisyenin çalıştığı üniversite ve logosu. Kapak rengi de kurumun renginden gelir." },
     { sel: "#phPhoto", side: "right", title: "Fotoğraf", text: "YÖK ya da üniversite sayfasındaki fotoğrafı. Fotoğraf yoksa adının baş harfleri gösterilir. Üzerine basınca büyük hali açılır." },
     { sel: ".profile-hero .identity-info, .profile-hero h1", side: "bottom", title: "Ad ve unvan", text: "Akademisyenin unvanı (Prof. Dr., Doç. Dr. …), adı ve kurumu." },
-    { sel: ".profile-hero .kebab-btn", side: "left", title: "İşlemler", text: "Bu düğme iki işlem açar: <b>Favorilere ekle</b> profili Kütüphanem'e kaydeder; <b>Yenile</b> kaynakları yeniden tarayıp profili günceller." },
-    { sel: ".profile-hero .kpis", side: "top", title: "Özet sayılar", text: "Profilin altı temel sayısı tek satırda. Şimdi her birinin ne anlama geldiğine bakalım." },
+    { sel: ".profile-hero .kebab-btn", side: "left", title: "Profil ayarları", text: "<b>Favorilere ekle</b> profili Kütüphanem'e kaydeder. <b>Yenile</b> ile hangi bilgilerin yeniden alınacağını seçersiniz. <b>Yayınlarını takip et</b> yeni yayın çıkınca WhatsApp'tan haber verir." },
+    { sel: ".profile-hero .kpis", side: "top", title: "Özet sayılar", text: "Profilin temel sayıları tek satırda. Şimdi her birinin ne anlama geldiğine bakalım." },
     { sel: ".profile-hero .kpis .kpi:nth-child(1)", side: "top", title: "Benzersiz yayın", text: "Akademisyenin yayın sayısı. Aynı yayın birden çok kaynakta bulunsa bile <b>bir kez</b> sayılır; bu yüzden \"benzersiz\" denir." },
     { sel: ".profile-hero .kpis .kpi:nth-child(2)", side: "top", title: "Toplam atıf", text: "Başka araştırmacıların bu kişinin yayınlarına yaptığı gönderme sayısı. Bir yayına ne kadar çok atıf yapılırsa, o çalışma o kadar çok kullanılmış demektir." },
     { sel: ".profile-hero .kpis .kpi:nth-child(3)", side: "top", title: "Ders", text: "YÖK kayıtlarına göre verdiği ders sayısı. Ayrıntısı \"Dersler\" sekmesindedir." },
     { sel: ".profile-hero .kpis .kpi-h", side: "top", title: "H-indeks",
       text: "Verimlilik ve etkiyi tek sayıda özetler. <b>H-indeks 5</b> demek, en az 5'er atıf almış 5 yayını var demektir. Sayı kaynağa göre değişir (her kaynak farklı yayınları sayar); bu yüzden hangi kaynaktan geldiği yanında yazar." },
-    { sel: ".profile-hero .kpis .kpi:nth-child(5)", side: "top", title: "Yönetilen tez", text: "Danışmanlığını yaptığı yüksek lisans ve doktora tezlerinin sayısı." },
-    { sel: ".profile-hero .kpis .kpi:nth-child(6)", side: "top", title: "İş birliği", text: "Birlikte çalıştığı kişi ve kurum sayısı: ortak yayınlar, projeler ve sanayi çalışmaları." },
+    { sel: kpi("yönetilen tez"), side: "top", title: "Yönetilen tez", text: "Danışmanlığını yaptığı yüksek lisans ve doktora tezlerinin sayısı." },
+    { sel: kpi("iş birliği"), side: "top", title: "İş birliği", text: "Birlikte çalıştığı kişi ve kurum sayısı: ortak yayınlar, projeler ve sanayi çalışmaları." },
     { sel: ".rm-corner", side: "bottom", title: "Bölüm menüsü", text: "Bütün bölümler bu düğmenin içindedir. Basınca dairesel bir menü açılır; bir bölümü seçince menü kapanır ve o bölüm görünür. Sırayla hepsini açacağız." },
 
     { pre: tab("pubs"), sel: menuFor('.tabs .tab[data-tab="pubs"]'), side: "bottom", title: "Yayınlar sekmesi", text: "Akademisyenin bütün makale, bildiri, kitap ve tezleri. Profil açıldığında bu sekme görünür." },
     { sel: "#profileWosState", side: "bottom", title: "Tarama durumu", text: "Kaynakların taranma durumunu bildirir. Bir kaynak yanıt vermediyse burada yazar; o ana kadar alınan kayıtlar korunur." },
     { sel: ".rm-corner", side: "bottom", title: "Tür, sıralama ve filtre", text: "Yayınlar açıkken menüde <b>Yayınlar</b>'a bir daha basın ya da yanındaki oka dokunun: yayın türü, sıralama, filtreler ve kaynaklar orada açılır." },
+    { sel: ".set-aside", side: "top", title: "Kanıtlanamayan yayınlar", text: "Bu kişiye ait olduğu kesinleşmeyen yayınlar listeye karıştırılmaz, ayrı durur. Sizin ya da kişinin olduğunu biliyorsanız buradan ekleyebilirsiniz." },
     { sel: "#pubs tr:first-child .t-title", side: "bottom", title: "Yayını aç", text: "Yayının adına basınca sağdan bir pencere açılır: özet, yazarlar, dergi bilgisi ve tam metne giden bağlantılar orada yer alır." },
     { sel: "#pubs tr:first-child .publication-status", side: "bottom", title: "Tür ve süreç", text: "Bu yayının türü ve yayın aşaması." },
     { sel: "#pubs tr:first-child .chips", side: "bottom", title: "Kaynak etiketleri", text: "Bu yayının bulunduğu kaynaklar. Aynı yayın birden çok kaynakta varsa hepsi burada yan yana durur." },
@@ -148,7 +146,7 @@
 
     { pre: tab("collab"), sel: menuFor('.tabs .tab[data-tab="collab"]'), side: "bottom", title: "İş birlikleri", text: "Kimlerle ve hangi kurumlarla birlikte çalıştığı." },
     { sel: "#industryBox .card", side: "top", title: "Sanayi ve Ar-Ge iş birlikleri", text: "Yayınlarından, YÖK deneyim kayıtlarından ve projelerinden çıkarılan firma bağlantıları. Kartın köşesindeki düğme bu bilgiyi yeniden tarar." },
-    { sel: "#industryBox .cl-card", side: "top", title: "Birlikte çalıştığı kişi", text: "Ortak yayını ya da projesi olan bir akademisyen: adı, unvanı ve kurumu. Karta basınca o kişinin kısa bilgisi açılır." },
+    { sel: '[data-panel="collab"] a[href^="#/ortak"]', side: "left", title: "Yeni proje ortağı", text: "Bu akademisyen için henüz birlikte çalışmadığı, aynı konularda yayın yapan kişileri arar." },
 
     { pre: tab("patents"), sel: menuFor('.tabs .tab[data-tab="patents"]'), side: "bottom", title: "Patentler", text: "Buluş sahibi olarak adının geçtiği patentler. Sıfır yazıyorsa kayıtlı patenti bulunamamıştır." },
 
@@ -163,7 +161,7 @@
     { sel: "#yokMetricsBox", side: "top", title: "Metrikler", text: "Web of Science gibi kaynaklardaki yayın, atıf ve h-indeks değerleri yan yana." },
     { sel: "#yokSdgBox", side: "top", title: "Sürdürülebilir Kalkınma Amaçları", text: "Çalışmalarının Birleşmiş Milletler'in 17 kalkınma amacından hangileriyle ilgili olduğu." },
 
-    { pre: tab("more"), sel: menuFor('.tabs .tab[data-tab="more"]'), side: "bottom", title: "Teknofest", text: "Akademisyenin takım listesinde ya da danışman olarak adının geçtiği Teknofest takımları. Satıra basınca takımın ayrıntısı açılır." },
+    { pre: tab("news"), sel: menuFor('.tabs .tab[data-tab="news"]'), side: "bottom", title: "Haberler", text: "Akademisyenin adının ve kurumunun birlikte geçtiği haberler. Habere basınca kısa özeti ve kaynağı açılır; aynı adlı başka kişilerin haberleri alınmaz." },
   ];
 
   const university = () => [
@@ -175,7 +173,7 @@
     { sel: "#uLogo", side: "right", title: "Logo", text: "Üniversitenin resmî logosu." },
     { sel: "#uMeta", side: "bottom", title: "Künye satırı", text: "Şehir, kuruluş yılı, türü (devlet / vakıf) ve resmî site bağlantısı." },
     { sel: ".identity-hero .kebab-btn", side: "left", title: "Ayarlar ve yenileme", text: "Üniversite bilgilerini yeniden taramak ya da bu üniversiteden yeni bir akademisyen eklemek için kullanılır." },
-    { sel: ".rm-corner", side: "bottom", title: "Beş görünüm", text: "Aynı üniversite beş farklı gözle gösterilir: genel bakış, akademisyen, öğrenci, aday ve meslek danışmanı. Bu düğme görünümleri dairesel bir menüde açar. Sırayla bakacağız." },
+    { sel: ".rm-corner", side: "bottom", title: "Görünümler", text: "Aynı üniversite farklı gözlerle gösterilir: genel bakış, akademisyen, öğrenci, aday ve meslek danışmanı; bir de haberler. Bu düğme görünümleri dairesel bir menüde açar. Sırayla bakacağız." },
 
     { pre: audience("overview"), sel: menuFor('.audience-tabs [data-audience="overview"]'), side: "bottom", title: "Genel bakış", text: "Üniversitenin kimlik bilgileri tek sayfada." },
     { sel: "#universityOverview .overview-facts, #universityOverview .card", side: "top", wait: 9000, title: "Üniversite künyesi", text: "Rektör, kuruluş yılı, öğrenci ve akademisyen sayısı, sıralamalar ve iş birliği yapılan firmalar gibi bilgiler. Her bilginin kaynağı yanında gösterilir." },
@@ -200,8 +198,8 @@
     { sel: "#candidateView [data-aday-list]", side: "top", title: "Program listesi", text: "Programlar fakültelere göre gruplanır. Her satırda taban puan, başarı sırası, kontenjan, öğretim dili ve burs durumu yer alır." },
     { sel: "#candidateView .aday-table tbody tr, #candidateView .aday-row", side: "top", title: "Bir program", text: "Satıra basınca önceki yılların puanları, kontenjanın nasıl dolduğu ve programın YÖK Atlas sayfası açılır." },
 
-    { pre: audience("patents"), sel: menuFor('.audience-tabs [data-audience="patents"]'), side: "bottom", title: "Patentler", text: "Üniversitenin başvuru sahibi olduğu patentler." },
-    { sel: "#uniPatents .card", side: "top", wait: 9000, title: "Patent listesi", text: "Patentin adı, yılı ve buluş sahipleri. Üstteki kutudan patentlerde arama yapılır; bir patente basınca ayrıntısı açılır." },
+    { pre: audience("news"), sel: menuFor('.audience-tabs [data-audience="news"]'), side: "bottom", title: "Haberler", text: "Üniversitenin kendi sitesindeki ve basındaki güncel haberler." },
+    { sel: "#uniNews .card, #uniNews", side: "top", wait: 9000, title: "Haber listesi", text: "Bir habere basınca kısa özeti, tarihi ve kaynağı açılır; tamamı haberin kendi sayfasında okunur." },
   ];
 
   const firm = (ctx) => [
@@ -209,7 +207,7 @@
     { sel: "#firmQ", side: "bottom", title: "Firma ara", text: "Firmanın adını yazınca liste daralır." },
     { sel: "#firmSector", side: "bottom", title: "Sektör", text: "Firmaları sektörüne göre süzer: savunma, yazılım, otomotiv gibi." },
     { sel: "#firmCity", side: "bottom", title: "Şehir", text: "Firmaları bulundukları şehre göre süzer." },
-    { sel: "#fBody", side: "top", wait: 9000, title: "Firma listesi", text: "Süzgeçlere uyan firmalar. Bir firmaya basınca sayfası açılır." },
+    { sel: "#fBody", side: "top", wait: 9000, title: "Firma haritası", text: "Süzgeçlere uyan firmalar. Sürükleyerek gezin, tekerlekle yakınlaştırın; bir firmayı seçince önizlemesi açılır." },
     ...(!ctx.firm ? [
       { must: true, title: "HAVELSAN listede bulunamadı", text: "Firma listesi bu bilgisayarda yüklü değil ya da HAVELSAN listede yok. Listeden herhangi bir firmayı açarak aynı bölümleri görebilirsiniz; firma sayfası her firmada aynı düzendedir." },
     ] : [
@@ -217,10 +215,10 @@
       { sel: "#firmHead .identity-avatar", side: "right", title: "Logo", text: "Firmanın logosu. Bulunamazsa adının baş harfleri gösterilir." },
       { sel: "#firmHead .chips", side: "bottom", title: "Etiketler", text: "Firmanın Ar-Ge merkezi mi tasarım merkezi mi olduğu, sektörü ve şehri." },
       { sel: "#firmHead .kebab-btn", side: "left", title: "İşlemler", text: "Firmayı favorilere eklemek ve bilgilerini yeniden taramak için kullanılır." },
-      { sel: ".stat-row", side: "bottom", title: "Özet sayılar", text: "Firmanın akademiyle bağını üç sayıda özetler." },
+      { sel: ".stat-row", side: "bottom", title: "Özet sayılar", text: "Firmanın akademiyle bağını özetler." },
       { sel: ".stat-row .stat:nth-child(1)", side: "bottom", title: "Akademisyen", text: "Bu firmayla ortak yayını, projesi ya da deneyimi bulunan akademisyen sayısı." },
       { sel: ".stat-row .stat:nth-child(2)", side: "bottom", title: "Ortak yayın ve proje", text: "Firmanın adının geçtiği yayın ve proje sayısı." },
-      { sel: ".stat-row .stat:nth-child(3)", side: "bottom", title: "Üniversite", text: "Bu akademisyenlerin kaç farklı üniversiteden geldiği." },
+      { sel: ".stat-row .stat:nth-child(3)", side: "bottom", title: "Kaynak", text: "Bilginin hangi kaynaktan kaç kayıtla geldiği ve ne zaman güncellendiği." },
       { sel: ".rm-corner", side: "bottom", title: "Bölüm menüsü", text: "Bütün bölümler bu düğmenin içindedir. Basınca dairesel bir menü açılır; bir bölümü seçince menü kapanır ve o bölüm görünür. Sırayla hepsini açacağız." },
 
       { pre: tab("overview"), sel: menuFor('.tabs .tab[data-tab="overview"]'), side: "bottom", title: "Genel bakış", text: "Firmanın künyesi ve kısa tanıtımı." },
@@ -240,20 +238,43 @@
       { sel: "#firmPatentsBox", side: "top", wait: 9000, title: "Patent listesi", text: "Patentin adı, başvuru yılı ve buluş sahipleri. Bir patente basınca özeti açılır." },
 
       { pre: tab("jobs"), sel: menuFor('.tabs .tab[data-tab="jobs"]'), side: "bottom", title: "İlanlar", text: "Firmanın LinkedIn'deki açık iş ilanları (en çok 25). Sekmeye basınca ilanlar yüklenir." },
-      { sel: "#firmJobsBox", side: "top", wait: 9000, title: "Açık ilanlar", text: "İlanın adı, yeri ve tarihi. İlana basınca ayrıntısı açılır; altındaki bağlantıyla firmanın LinkedIn'deki bütün ilanlarına gidebilirsiniz." },
+      { sel: "#firmJobsBox", side: "top", wait: 9000, title: "Açık ilanlar", text: "İlanın adı, yeri ve tarihi. İlana basınca ayrıntısı açılır; altındaki bağlantıyla firmanın LinkedIn'deki bütün ilanlarına gidebilirsiniz. Ayrıntıdaki <b>CV'mi karşılaştır</b> düğmesi ilanı CV sayfasına taşır." },
+
+      { pre: tab("news"), sel: menuFor('.tabs .tab[data-tab="news"]'), side: "bottom", title: "Haberler", text: "Firmanın kendi sitesindeki ve basındaki güncel haberler." },
+      { sel: "#firmNewsBox", side: "top", wait: 9000, title: "Haber listesi", text: "Bir habere basınca kısa özeti ve kaynağı açılır." },
     ]),
   ];
 
-  const tools = () => [
-    { pre: go("#/ara"), sel: ".section-head", must: true, side: "bottom", title: "Konu bul", text: "Bir kişiyi değil bir <b>konuyu</b> aramak için kullanılır." },
-    { sel: "#searchForm", side: "bottom", title: "Konu yazın", text: "Örneğin \"derin öğrenme\" ya da \"batarya yönetim sistemi\" yazıp arayın." },
+  const research = () => [
+    { pre: go("#/ara"), sel: ".sn-tools", must: true, wait: 6000, side: "right", title: "Araştırma", text: "Beş araç bu menüdedir. Birine basınca sayfa kayarak değişir; yazdığınız konu da yeni araca taşınır." },
+    { sel: "#searchForm", side: "bottom", title: "Konu bul", text: "Örneğin \"derin öğrenme\" ya da \"batarya yönetim sistemi\" yazıp arayın. O konudaki yayınlar ve en çok yayını olan akademisyenler listelenir." },
     { sel: "#topicSources", side: "bottom", title: "Kaynak seçimi", text: "Aramanın hangi yayın kaynaklarında yapılacağını seçersiniz." },
-    { sel: "#sResults, #shelves", side: "top", title: "Sonuçlar", text: "O konuda yazılmış yayınlar ve o alanda en çok yayını olan akademisyenler burada listelenir." },
+    { sel: ".ag-where", side: "bottom", wait: 7000, title: "Türkiye, dünya ya da ülke gündemi", text: "Hangi konularda yayın arttığını Türkiye, dünya ya da seçtiğiniz bir ülke için gösterir." },
+    { sel: "#sResults, #shelves", side: "top", title: "Konular", text: "Bir kategoriye ya da konuya basınca o konunun yayınları açılır." },
 
-    { pre: go("#/danisman"), sel: "#aForm", must: true, side: "bottom", title: "Danışman bul", text: "Tez ya da TÜBİTAK 2209-A projen için konunu yaz, üniversiteni seç ve ara." },
+    { pre: go("#/danisman?mode=tez"), sel: ".rs-tabs", must: true, wait: 6000, side: "bottom", title: "Danışman bul", text: "İki sekmesi vardır: <b>Tez danışmanı</b> ve <b>TÜBİTAK 2209-A</b>. 2209-A'da danışman öğrencinin kendi üniversitesinden aranır." },
     { sel: "#aQ", side: "bottom", title: "Konunuz", text: "Çalışmak istediğiniz konuyu birkaç kelimeyle yazın." },
-    { sel: "#aUni", side: "bottom", title: "Üniversite", text: "Aramayı tek bir üniversiteyle sınırlamak isterseniz buradan seçersiniz; boş bırakırsanız hepsinde aranır." },
-    { sel: "#aResults", side: "top", title: "Önerilen akademisyenler", text: "Konunuzda yayını olan akademisyenler, ilgili yayınlarıyla birlikte sıralanır." },
+    { sel: "#aUni", side: "bottom", title: "Üniversite", text: "Aramayı tek bir üniversiteyle sınırlamak için seçersiniz. Tez danışmanında boş bırakırsanız hepsinde aranır." },
+    { sel: "#aResults", side: "top", title: "Adaylar", text: "Konunuzda yayını olan akademisyenler ilgili yayınlarıyla burada sıralanır. Arama yapmadıysanız örnek konular görünür." },
+
+    { pre: go("#/ortak"), sel: "#oForm", must: true, wait: 6000, side: "bottom", title: "Proje ortağı bul", text: "Projenin konusunu yazın ve kimin için ortak aradığınızı seçin; konuya katkı verebilecek, daha önce birlikte çalışılmamış kişiler aranır." },
+    { pre: go("#/hakem"), sel: "#rvForm", must: true, wait: 6000, side: "bottom", title: "Hakem bul", text: "Makalenin başlığını ya da özetini yazın. Yazarları ve kurumlarını da girerseniz çıkar ilişkisi olabilecek kişiler listeden çıkarılır." },
+    { pre: go("#/literatur"), sel: "#litForm", must: true, wait: 6000, side: "bottom", title: "Literatür tara", text: "Araştırma sorunuzu yazın. Yayınlar ve tezler bulunur, özetleri okunur ve her cümlesi kaynağa dayanan bir tarama metni çıkar. Metni Word olarak indirebilirsiniz." },
+    { sel: "#litLevel", side: "bottom", title: "Ne için?", text: "Ödev, yüksek lisans ya da doktora. Metnin uzunluğu ve kaynak sayısı buna göre değişir." },
+  ];
+
+  const tools = () => [
+    { pre: go("#/tez-kontrol"), sel: ".section-head", must: true, side: "bottom", title: "Tez kontrol", text: "Yüksek lisans ya da doktora tezinizin eksiklerini gösterir. İntihal taraması değildir." },
+    { sel: "[data-tz-drop]", side: "bottom", title: "Tezinizi yükleyin", text: "PDF ya da Word dosyasını buraya bırakın. Dosya diske kaydedilmez." },
+    { sel: ".tz-guide", side: "left", title: "Okul kılavuzu", text: "Enstitünüzün yazım kılavuzunu da eklerseniz biçim kuralları onunla karşılaştırılır." },
+    { sel: ".tz-ai", side: "left", title: "Yapay zekâ incelemesi", text: "Açıkken içerik de okunur. Kapatırsanız yalnızca sayılabilen kurallara bakılır ve metin yapay zekâya gitmez." },
+
+    { pre: go("#/cv"), sel: ".section-head", must: true, side: "bottom", title: "CV karşılaştır", text: "CV'nizi bir iş ilanındaki şartlarla tek tek karşılaştırır." },
+    { sel: "[data-cv-drop]", side: "bottom", title: "CV'nizi yükleyin", text: "PDF ya da Word. CV kaydedilmez; adınız, telefonunuz ve e-postanız yapay zekâya gitmeden silinir." },
+    { sel: ".cv-job", side: "left", title: "İlanı seçin", text: "İlanın metnini yapıştırın ya da bir firma arayıp açık ilanlarından birini seçin." },
+    { sel: "#cvForm [type=submit]", side: "top", title: "Karşılaştırın", text: "Her şart için <b>var</b>, <b>yok</b> ya da <b>belirsiz</b> yazar ve CV'nizde dayandığı cümleyi gösterir. Puan uydurulmaz." },
+
+    { pre: go("#/karsilastir"), sel: "#cmpPick", must: true, wait: 6000, side: "bottom", title: "Karşılaştır", text: "Üniversite, akademisyen ya da firma ekleyin; en az iki, en çok altı seçim yapılır. Sonuç grafik ve tabloda yan yana gelir." },
 
     { pre: go("#/kutuphane"), sel: ".section-head", must: true, side: "bottom", title: "Kütüphanem", text: "Yıldızladığınız ve favorilere eklediğiniz her şey burada toplanır." },
     { sel: ".library-tabs, .tabs", side: "bottom", title: "Dört liste", text: "Yayınlar, akademisyenler, üniversiteler ve firmalar ayrı sekmelerdedir. Bir kaydı listeden çıkarmak için üzerindeki <b>Çıkar</b> düğmesine basılır." },
@@ -273,7 +294,7 @@
     { sel: "#notifyCard", side: "top", wait: 7000, title: "WhatsApp bildirimi", text: "Veri tarifi kontrollerinin ve site taramasının sonucu seçtiğiniz kişilere ya da gruplara WhatsApp'tan gelir. Bu bilgisayar, WhatsApp Web gibi bağlı cihaz olarak eklenir; ekrandaki kodu telefonla okutmanız yeterli." },
     { sel: "#mailCard", side: "top", wait: 7000, title: "E-posta (Gmail)", text: "Gmail adresinizi ve uygulama şifrenizi girerseniz uygulama sizin adınıza mail gönderebilir. Örneğin bir yayının ayrıntısındaki <b>Bu yayını teze dönüştür</b> ile hazırlanan mesaj, akademisyene buradan gider. Şifre yalnızca bu bilgisayarda saklanır." },
     { sel: "#scoreCard", side: "top", title: "Puan ayarları", text: "Performans, doçentlik ve teşvik puanı hesabında kullanılan ölçütler." },
-    { sel: "#sysState", side: "top", wait: 7000, title: "Durum", text: "Uygulamanın parçalarının hazır olup olmadığı: yapay zekâ, tarayıcı, REA ve patent servisi. Kırmızı görünen satır o parçanın kurulu olmadığını söyler." },
+    { sel: "#contractList", side: "top", wait: 7000, title: "Veri tarifleri", text: "Doğrudan okunan kaynakların yanıt biçimini denetler. <b>Kontrol et</b> kaynaktan bir örnek kayıt alır; biçim değiştiyse burada yazar." },
     { sel: "[data-recipes]", side: "top", title: "Öğrenilen tarifler", text: "Uygulama bir sitede bilgiyi nasıl bulduğunu \"tarif\" olarak kaydeder ve bir sonraki sefer aynı yoldan hızlıca gider. Bu düğme öğrenilen tarifleri listeler." },
     { sel: "[data-scan]", side: "top", title: "Değişiklikleri tara", text: "Sitelerde yapı değişikliği olup olmadığını kontrol eder; değişen sitelerin tarifi yeniden öğrenilir." },
     { must: true, title: "Rehber tamamlandı", text: "Uygulamanın bütün bölümlerini gördünüz. Rehberi istediğiniz zaman sağ alttaki <b>Rehber</b> düğmesinden yeniden açabilir, yalnızca merak ettiğiniz bölümü baştan izleyebilirsiniz." },
@@ -282,10 +303,11 @@
   const TOURS = [
     { id: "home", title: "Ana sayfa ve menü", sub: "Uygulamanın düzeni, menü ve arama", build: home },
     { id: "people", title: "Akademisyen arama", sub: "Kişi bulma ve kayıtlı profiller", build: people },
-    { id: "profile", title: "Akademisyen profili", sub: "Yayınlar, h-indeks, dersler, tezler, Teknofest", build: profile },
-    { id: "university", title: "Üniversite: OSTİM", sub: "Beş görünüm, fakülteler, ders planı", build: university },
-    { id: "firm", title: "Firma: HAVELSAN", sub: "Akademisyenler, projeler, patentler, ilanlar", build: firm },
-    { id: "tools", title: "Araçlar", sub: "Konu bul, danışman bul, kütüphanem", build: tools },
+    { id: "profile", title: "Akademisyen profili", sub: "Yayınlar, h-indeks, dersler, tezler, haberler", build: profile },
+    { id: "university", title: "Üniversite: OSTİM", sub: "Görünümler, fakülteler, aday, haberler", build: university },
+    { id: "firm", title: "Firma: HAVELSAN", sub: "Akademisyenler, projeler, ilanlar, haberler", build: firm },
+    { id: "research", title: "Araştırma", sub: "Konu, danışman, proje ortağı, hakem, literatür", build: research },
+    { id: "tools", title: "Araçlar", sub: "Tez kontrol, CV, karşılaştırma, kütüphanem", build: tools },
     { id: "settings", title: "Ayarlar", sub: "Yapay zekâ, arama, WhatsApp, e-posta", build: settings },
   ];
 
@@ -434,7 +456,7 @@
     box.setAttribute("aria-label", "Rehber");
     box.innerHTML = `<header><div><small>AKADEMİK İZ</small><h2>Rehber</h2></div><button type="button" class="guide-x" aria-label="Kapat">×</button></header>
       <p class="guide-lead">Uygulamayı adım adım anlatır. Siz yalnızca <b>İleri</b> düğmesine basarsınız; sayfaları rehber açar.</p>
-      <button type="button" class="guide-all" data-guide-all>${PLAY}<span><b>Baştan sona anlat</b><small>Bütün bölümler sırayla · yaklaşık 15 dakika</small></span></button>
+      <button type="button" class="guide-all" data-guide-all>${PLAY}<span><b>Baştan sona anlat</b><small>Bütün bölümler sırayla · yaklaşık 20 dakika</small></span></button>
       <div class="guide-progress"><b></b></div><p class="guide-progress-text"></p>
       <ol class="guide-list">${TOURS.map((t, i) => `<li><button type="button" data-guide="${t.id}"><i>${i + 1}</i><span><b>${t.title}</b><small>${t.sub}</small></span><em>${CHECK}</em></button></li>`).join("")}</ol>
       <button type="button" class="guide-reset" data-guide-reset>İlerlemeyi sıfırla</button>`;
