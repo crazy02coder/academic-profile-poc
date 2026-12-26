@@ -131,6 +131,7 @@ class StudentChatIn(BaseModel):
 class RefreshIn(BaseModel):
     sections: list[str] | None = Field(default=None, max_length=12)
     sources: list[str] | None = Field(default=None, max_length=12)
+    scholar: str = Field(default="", max_length=300)  # address of the person's Scholar profile, given by the user
 
 
 _JOB_LOG = ROOT / "data" / "job-log"
@@ -1012,6 +1013,14 @@ async def refresh_job(jid: str, body: RefreshIn | None = None, *, wos: bool = Tr
         if "publications" in sections and not sources:
             raise HTTPException(422, "Yayınlar için en az bir kaynak seçin.")
         options = {"sections": sections, "sources": sources}
+        if body.scholar.strip():
+            from .discover import SCHOLAR_RE
+            found = SCHOLAR_RE.search(body.scholar.replace("&amp;", "&"))
+            if not found:
+                raise HTTPException(422, "Bu bir Google Scholar profil bağlantısı değil. Örnek: scholar.google.com/citations?user=…")
+            options["scholar"] = f"https://scholar.google.com/citations?user={found[1]}"
+            sections.add("publications")
+            sources.add("scholar")
     running = next((j for j in JOBS.values() if (j.get("refresh") or {}).get("job_id") == jid and not j["done"]), None)
     if running:
         return {"id": running["id"], "steps": STEPS}
@@ -1023,7 +1032,7 @@ async def refresh_job(jid: str, body: RefreshIn | None = None, *, wos: bool = Tr
         raise HTTPException(422, "Bu kayıtta başlangıç bağlantısı yok; akademisyeni yeniden arayın.")
     data = JobIn(url=url, name=inp.get("name") or prof.get("name") or prof.get("query_name") or "", yok_url=yok_url,
                  university=inp.get("university") or "", department=inp.get("department") or "", email=inp.get("email") or "")
-    if not (options and "scopus" in options["sources"] and "publications" in options["sections"]) and (newer := await asyncio.to_thread(history_store.recent_profile, old)):
+    if not (options and options.get("scholar")) and not (options and "scopus" in options["sources"] and "publications" in options["sections"]) and (newer := await asyncio.to_thread(history_store.recent_profile, old)):
         # Başka bilgisayar bu profili son 7 günde tazelemiş ve git'teki daha yeni: kaynaklara gitmeden o alınır
         newer["job_id"] = jid
         newer["chat_id"] = history_store.refresh(old.get("chat_id") or "", jid, newer)["id"]
@@ -1078,6 +1087,8 @@ async def _selective_pipeline(job: dict, options: dict):
     jid = job["refresh"]["job_id"]
     try:
         old = copy.deepcopy(_result_for(jid))
+        if options.get("scholar"):  # the name on the page is still compared when it is read
+            old["profile"].setdefault("links", {})["scholar"] = options["scholar"]
         llm = await _llm()
         job["llm"] = llm
         result = await profile_refresh.collect(old, options["sections"], options["sources"], llm, log)

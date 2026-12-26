@@ -981,6 +981,10 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .refresh-sources[hidden] { display: none; }
 .refresh-sources legend { font-size: 12px; font-weight: 600; padding: 0 6px; }
 .refresh-sources .source-options { grid-template-columns: 1fr 1fr 1fr; }
+.refresh-scholar { display: grid; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
+.refresh-scholar span { font-weight: 600; }
+.refresh-scholar small { color: var(--muted); font-size: 12px; }
+.refresh-scholar .input { width: 100%; }
 .refresh-note { color: var(--muted); font-size: 12px; margin: 17px 0; }
 .modal-footer { display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; }
 .library-tabs { gap: 10px; }

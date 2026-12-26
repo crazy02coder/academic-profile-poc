@@ -205,7 +205,7 @@ def drop_foreign_theses(papers: list[dict], education: list[dict] | None) -> tup
 
 def absorb(current: dict, record: dict) -> None:
     """Fills what the kept publication lacks from another record of the same work."""
-    for field in ("doi", "venue", "issn", "abstract", "year", "date", "url", "type", "authors", "yok_context", "orgs", "wos", "jcr", "scopus"):
+    for field in ("doi", "venue", "issn", "abstract", "year", "date", "url", "type", "authors", "yok_context", "orgs", "wos", "jcr", "scopus", "yok_entries"):
         if not current.get(field) and record.get(field):
             current[field] = record[field]
             if field == "abstract":
@@ -433,6 +433,9 @@ async def resolve(records: list[dict], subject: str, llm=None, log=None) -> tupl
         best["date"] = max(dates, key=len) if dates else ""
         cites = [m["citations"] for m in members if isinstance(m.get("citations"), int)]
         best["citations"] = max(cites) if cites else None
+        books = {m.get("source_id") for m in members if m["source"] == "yok" and m.get("type") == "book"}
+        if len(books) > 1:  # chapters of one book: YÖK lists each under the name of the book
+            best["yok_entries"] = len(books)
         best["sources"] = sorted({m["source"] for m in members}, key=lambda s: SOURCE_PRIORITY.get(s, 9))
         yok_context = next((m["yok_context"] for m in members if m.get("yok_context")), None)
         if yok_context:

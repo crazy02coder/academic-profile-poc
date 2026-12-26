@@ -16,7 +16,7 @@ from . import identity, rea
 from .config import CONTACT_MAIL, OPENALEX_PARAMS, USER_AGENT
 from .discover import Profile, registrable, tr_title
 from .net import fetch_smart, parse, wall_reason
-from .text import clean, doi_key, fold, name_score, title_key
+from .text import clean, doi_key, fold, name_score, name_tokens, title_key
 from .yok_rate import HOOKS as RATE_HOOKS, throttle_sync
 
 OPENALEX = "https://api.openalex.org"
@@ -383,7 +383,7 @@ def _scholar_rows(sel) -> list[dict]:
 
 
 async def _declared_scholar(profile: Profile, log) -> str:
-    """Scholar id that the person published: on the public ORCID page, then on the university profile page."""
+    """Scholar id that the person published: on the public ORCID page, then on the university profile page; else a proven search hit."""
     from .discover import SCHOLAR_RE
     if orcid := identity.trusted_orcid(profile):
         try:
@@ -409,7 +409,60 @@ async def _declared_scholar(profile: Profile, log) -> str:
                 return ids.pop()
         except Exception:  # noqa: BLE001
             pass
-    return ""
+    return await _searched_scholar(profile, log)
+
+
+async def _searched_scholar(profile: Profile, log) -> str:
+    """Scholar id from a web search, for people whose own pages do not link it.
+
+    The search only suggests profiles. One is taken when Scholar itself shows the same full name and an e-mail address
+    verified at the person's university, and when no second profile does; a name alone proves nothing."""
+    from . import org_assets, websearch, yokdir
+    from .discover import SCHOLAR_RE
+    name = profile.name or profile.query_name
+    path = [x for x in (profile.yok or {}).get("path") or [] if x]
+    institution = (path[0] if path else "") or profile.get("institution", "")
+    tokens = set(name_tokens(name))
+    if len(tokens) < 2 or not institution:
+        return ""
+    try:
+        home = await asyncio.wait_for(org_assets.university_home(yokdir.uni_id(institution)), 15)
+    except Exception:  # noqa: BLE001
+        home = ""
+    domain = registrable(urlparse(home if "://" in home else f"https://{home}").hostname or "") if home else ""
+    if not domain:
+        return ""
+    ids: list[str] = []
+    for query in (f"site:scholar.google.com/citations {name}", f"{name} {yokdir.display_uni(institution)} Google Scholar"):
+        try:
+            rows = await asyncio.wait_for(websearch.web_results(query, k=10), 30)
+        except Exception:  # noqa: BLE001 — the next wording is tried
+            continue
+        for row in rows:
+            m = SCHOLAR_RE.search(unquote(str(row.get("url") or "")).replace("&amp;", "&"))
+            title = re.split(r"\s[-–—|]\s", clean(row.get("title") or ""))[0]
+            if m and set(name_tokens(title)) == tokens and m[1] not in ids:
+                ids.append(m[1])
+        if ids:
+            break
+    proven = []
+    for uid in ids[:3]:
+        try:
+            page = await fetch_smart(_scholar_url(uid))
+        except Exception:  # noqa: BLE001
+            continue
+        if wall_reason(page.status, page.html):
+            profile.notes["scholar"] = "Aynı adlı bir Google Scholar profili bulundu ama Scholar şu an sunucuyu engellediği için bu kişiye ait olduğu doğrulanamadı. " \
+                                       "Profil bu kişininse bağlantısını Yenile penceresine yapıştırın: " + f"https://scholar.google.com/citations?user={uid}"
+            return ""
+        shown = clean(page.selector.css("#gsc_prf_in::text").get() or "")
+        email = re.search(r"([\w.-]+\.[a-z]{2,})", clean(" ".join(page.selector.css("#gsc_prf_ivh::text").getall())).lower())
+        if set(name_tokens(shown)) == tokens and email and registrable(email[1]) == domain:
+            proven.append(uid)
+    if len(proven) != 1:
+        return ""
+    await log("publications", "running", f"Scholar profili web aramasıyla bulundu; adı ve {domain} e-postası doğrulandı.")
+    return proven[0]
 
 
 def _scholar_url(uid: str, newest: bool = False) -> str:
@@ -442,7 +495,7 @@ async def scholar_works(profile: Profile, log) -> tuple[list[dict], dict | None]
     # From here on the Scholar profile is known to be the person's own.
     if not m:
         # Scholar is not searched: robots.txt forbids it, and the block it causes also closes the profile pages.
-        profile.notes.setdefault("scholar", "Bu kişiye ait olduğu kesin bir Google Scholar profili bulunamadı.")
+        profile.notes.setdefault("scholar", "Bu kişiye ait olduğu kesin bir Google Scholar profili bulunamadı. Bağlantısını biliyorsanız Yenile penceresine yapıştırın.")
         await log("publications", "running", profile.notes["scholar"])
         return [], None
     uid = m.group(1)

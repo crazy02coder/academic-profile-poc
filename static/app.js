@@ -830,16 +830,16 @@ function bindSourcePicker(root, onApply) {
   $("[data-sources-apply]", root).onclick = () => { const sources = selectedSources(root); if (sources.length) { root.open = false; onApply(sources); } };
   update();
 }
-async function runProfileRefresh(r, sections, sources) {
+async function runProfileRefresh(r, sections, sources, scholar = "") {
   wosProfileWatch?.stop();
   await startJob(r.profile.institution || r.profile.source_url || "", r.profile.name,
-    () => post(`/api/jobs/${r.job_id}/refresh`, { sections, sources }), "yenileniyor", sections,
+    () => post(`/api/jobs/${r.job_id}/refresh`, { sections, sources, scholar }), "yenileniyor", sections,
     sections.includes("publications") && sources.includes("wos"));
 }
 function refreshProfileModal(r) {
   const prefs = r.refresh_preferences || {};
   const chosen = new Set(prefs.sections || ["publications"]);
-  openModal(`<form id="refreshForm"><div class="modal-heading"><span class="modal-emblem">${icon("refresh")}</span><div><h2 id="refreshTitle">Neyi yenileyelim?</h2><p class="muted">${esc(r.profile.name)} · Yalnız seçtiğin bilgiler taranır.</p></div></div><div class="pick-all"><button class="link" type="button" data-pick-all="section">Tümünü seç</button></div><div class="refresh-grid">${REFRESH_SECTIONS.map(([id, title, desc, ic]) => `<label class="refresh-choice"><input type="checkbox" name="section" value="${id}" ${chosen.has(id) ? "checked" : ""}><span class="choice-icon">${icon(ic)}</span><span><b>${title}</b><small>${desc}</small></span></label>`).join("")}</div><fieldset class="refresh-sources" id="refreshSources"><legend>Yayın kaynakları</legend><div class="pick-all in-box"><button class="link" type="button" data-pick-all="scan-source">Tümünü seç</button></div><div class="source-options">${PROFILE_SOURCES.map((s) => `<label><input type="checkbox" name="scan-source" value="${s}" ${(prefs.sources || PROFILE_SOURCES).includes(s) ? "checked" : ""}><span>${esc(SRC_TR[s] || s)}</span></label>`).join("")}</div></fieldset><p class="refresh-note">Seçmediğin bilgiler, sohbetin ve kayıtlı yayınların korunur.</p><div class="modal-footer"><button class="btn" type="button" data-close>Vazgeç</button><button class="btn primary" id="refreshSubmit" type="submit">${icon("refresh")}Seçilenleri yenile</button></div></form>`);
+  openModal(`<form id="refreshForm"><div class="modal-heading"><span class="modal-emblem">${icon("refresh")}</span><div><h2 id="refreshTitle">Neyi yenileyelim?</h2><p class="muted">${esc(r.profile.name)} · Yalnız seçtiğin bilgiler taranır.</p></div></div><div class="pick-all"><button class="link" type="button" data-pick-all="section">Tümünü seç</button></div><div class="refresh-grid">${REFRESH_SECTIONS.map(([id, title, desc, ic]) => `<label class="refresh-choice"><input type="checkbox" name="section" value="${id}" ${chosen.has(id) ? "checked" : ""}><span class="choice-icon">${icon(ic)}</span><span><b>${title}</b><small>${desc}</small></span></label>`).join("")}</div><fieldset class="refresh-sources" id="refreshSources"><legend>Yayın kaynakları</legend><div class="pick-all in-box"><button class="link" type="button" data-pick-all="scan-source">Tümünü seç</button></div><div class="source-options">${PROFILE_SOURCES.map((s) => `<label><input type="checkbox" name="scan-source" value="${s}" ${(prefs.sources || PROFILE_SOURCES).includes(s) ? "checked" : ""}><span>${esc(SRC_TR[s] || s)}</span></label>`).join("")}</div><label class="refresh-scholar"><span>Google Scholar bağlantısı</span><input class="input" type="text" inputmode="url" name="scholar" maxlength="300" placeholder="https://scholar.google.com/citations?user=…" value="${esc(safeUrl(r.profile.links?.scholar) || "")}"><small>Kendiliğinden bulunamazsa kişinin Scholar sayfasının adresini buraya yapıştır.</small></label></fieldset><p class="refresh-note">Seçmediğin bilgiler, sohbetin ve kayıtlı yayınların korunur.</p><div class="modal-footer"><button class="btn" type="button" data-close>Vazgeç</button><button class="btn primary" id="refreshSubmit" type="submit">${icon("refresh")}Seçilenleri yenile</button></div></form>`);
   $(".modal-box").setAttribute("aria-labelledby", "refreshTitle");
   const form = $("#refreshForm");
   const update = () => {
@@ -853,7 +853,11 @@ function refreshProfileModal(r) {
   pickers.forEach((b) => b.onclick = () => { const boxes = $$(`[name="${b.dataset.pickAll}"]`, form), all = boxes.every((x) => x.checked); boxes.forEach((x) => { x.checked = !all; }); update(); label(); });
   form.onchange = () => { update(); label(); };
   label();
-  form.onsubmit = (e) => { e.preventDefault(); const sections = $$("[name=section]:checked", form).map((el) => el.value); if (!sections.length) return; const sources = selectedSources(form); closeModal(); runProfileRefresh(r, sections, sources); };
+  form.onsubmit = (e) => { e.preventDefault(); const sections = $$("[name=section]:checked", form).map((el) => el.value); if (!sections.length) return; const sources = selectedSources(form), given = form.elements.scholar.value.trim();
+    // Only a new address is sent; the saved one is used anyway.
+    const scholar = sections.includes("publications") && given !== (safeUrl(r.profile.links?.scholar) || "") ? given : "";
+    if (scholar && !/scholar\.google\.[a-z.]+\/citations\?.*user=[\w-]{12}/.test(scholar)) { toast("Bu bir Google Scholar profil bağlantısı değil."); form.elements.scholar.focus(); return; }
+    closeModal(); runProfileRefresh(r, sections, sources, scholar); };
   update();
 }
 
@@ -1308,7 +1312,7 @@ function paperCard(p, source, i = 0) {
       ${p.unit_authors?.length ? `<div class="p-meta">Birimdeki yazar: <b>${esc(p.unit_authors.join(", "))}</b></div>` : ""}
       ${p.person ? `<div class="p-meta">Akademisyen: <b>${esc(p.person)}</b></div>` : ""}
       ${p.abstract ? `<div class="p-abs">${esc(p.abstract)}</div>` : ""}
-      <div class="p-tags">${p.publication_kind || p.type ? `<span class="chip">${esc(publicationKind(p))}</span>` : ""}
+      <div class="p-tags">${p.publication_kind || p.type ? `<span class="chip">${esc(publicationKind(p))}</span>` : ""}${p.yok_entries > 1 ? `<span class="chip" title="Aynı kitaptaki bölümler YÖK'te kitabın adıyla ayrı ayrı kayıtlı">YÖK'te ${fmtNum(p.yok_entries)} kayıt</span>` : ""}
         ${sourceBadges(p)}
         ${p.doi ? `<a class="chip" href="https://doi.org/${esc(normDoi(p.doi))}" target="_blank" rel="noopener">DOI ${icon("external")}</a>` : ""}</div>
     </div>
