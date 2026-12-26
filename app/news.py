@@ -109,12 +109,12 @@ async def _allowed(url: str) -> bool:
     return saved[1].can_fetch("*", url)
 
 
-async def _page(url: str):
+async def _page(url: str, seconds: int = 20):
     from .net import fetch_smart
     if not await _allowed(url):
         return None
     try:
-        page = await asyncio.wait_for(fetch_smart(url, allow_stealth=False), 20)
+        page = await asyncio.wait_for(fetch_smart(url, allow_stealth=False), seconds)
     except Exception as exc:  # noqa: BLE001 — one unreadable page must not stop the others
         logger.info("Haber sayfası okunamadı (%s).", type(exc).__name__)
         return None
@@ -269,7 +269,7 @@ def _phrase(name: str, text: str) -> bool:
     return bool(name) and f" {fold(name)} " in f" {fold(text)} "
 
 
-async def _serper(query: str, world: bool, pages: int = 2) -> list[dict]:
+async def _serper(query: str, world: bool, pages: int = 2, kind: str = "news") -> list[dict]:
     """Plain words only: the free plan refuses quotation marks, OR and longer pages (HTTP 400)."""
     from . import websearch
     key = websearch._keys()["serper_key"]
@@ -278,11 +278,11 @@ async def _serper(query: str, world: bool, pages: int = 2) -> list[dict]:
     place = {"gl": "us", "hl": "en"} if world else {"gl": "tr", "hl": "tr"}
 
     async def read(client, page: int) -> list[dict]:
-        r = await client.post("https://google.serper.dev/news", headers={"X-API-KEY": key, "Content-Type": "application/json"},
+        r = await client.post(f"https://google.serper.dev/{kind}", headers={"X-API-KEY": key, "Content-Type": "application/json"},
                               json={"q": query, **place, **({"page": page} if page > 1 else {})})
         if r.status_code >= 400:
             raise RuntimeError(f"HTTP {r.status_code}")
-        return [x for x in r.json().get("news") or [] if isinstance(x, dict)]
+        return [x for x in r.json().get("news" if kind == "news" else "organic") or [] if isinstance(x, dict)]
     async with httpx.AsyncClient(timeout=12) as client:
         first, *more = await asyncio.gather(*(read(client, n + 1) for n in range(pages)), return_exceptions=True)
     if isinstance(first, BaseException):
@@ -314,51 +314,131 @@ async def _gdelt(query: str, world: bool) -> list[dict]:
             | {"fulltext": True} for x in r.json().get("articles") or []]
 
 
-async def _press(names: list[str], world: bool, with_any: list[str] | None = None, skip_domain: str = "") -> list[dict]:
-    """Stories naming one of `names` (and, for a person, one of the institution names). Raises when no source answered."""
-    either = lambda values: " OR ".join(f'"{v}"' for v in values)  # noqa: E731
-    query = " ".join([names[-1] if with_any else names[0], *(with_any or [])[-1:]])
-    gdelt = " ".join(f"({either(v)})" if len(v) > 1 else either(v) for v in (names, with_any or []) if v)
+async def _press(names: list[str], world: bool, skip_domain: str = "") -> list[dict]:
+    """Stories about an institution. Raises when no source answered."""
+    either = f'"{names[0]}"' if len(names) == 1 else "(" + " OR ".join(f'"{n}"' for n in names) + ")"
     rows, failed = None, []
-    for label, call in (("Serper", _serper(query, world, 1 if with_any else 2)), ("GDELT", _gdelt(gdelt, world))):
-        if rows is not None:
-            call.close()
-            continue
+    for label, search in (("Serper", lambda: _serper(names[0], world)), ("GDELT", lambda: _gdelt(either, world))):
         try:
-            rows = await call
+            rows = await search()
+            break
         except Exception as exc:  # noqa: BLE001 — the next source is tried
-            failed.append(f"{label} {type(exc).__name__ if not isinstance(exc, RuntimeError) else exc}")
+            failed.append(f"{label} {exc if isinstance(exc, RuntimeError) else type(exc).__name__}")
     if rows is None:
         raise RuntimeError("Haber araması yanıt vermedi (" + ", ".join(failed) + ")")
     out = []
     for row in rows:
-        text = f"{row['title']} {row.get('snippet', '')}"
-        if registrable(urlsplit(row["url"]).hostname or "") == skip_domain and skip_domain:
+        if skip_domain and registrable(urlsplit(row["url"]).hostname or "") == skip_domain:
             continue
         if world and detect_language(row["title"])[0] == "tr":
             continue
-        row["_named"] = any(_phrase(n, text) for n in names)
-        row["_placed"] = not with_any or any(_phrase(n, text) for n in with_any)
-        if row["_named"] or row.get("fulltext") or with_any:
+        if row.get("fulltext") or any(_phrase(n, f"{row['title']} {row.get('snippet', '')}") for n in names):
             out.append(row)
-    if with_any:
-        out = await _same_person(out[:15], names, with_any)
-    return _tidy([{k: r[k] for k in ("title", "url", "date", "source")} for r in out])
+    return _tidy(_plain(out))
 
 
-async def _same_person(rows: list[dict], names: list[str], places: list[str]) -> list[dict]:
-    """Namesakes: a story stays only when the person's name and the institution are both in it; the story is opened to check."""
-    gate = asyncio.Semaphore(5)
+def _plain(rows: list[dict]) -> list[dict]:
+    return [{k: r[k] for k in ("title", "url", "date", "source")} for r in rows]
+
+
+# ------------------------------------------------------------------ an academic
+# Pages that are not news: social networks, forums, contact sellers, publication indexes.
+_NOT_NEWS = re.compile(r"(?:^|\.)(?:linkedin|instagram|facebook|twitter|x|youtube|tiktok|threads|pinterest|eksisozluk|rocketreach|zoominfo|signalhire|"
+                       r"researchgate|academia|semanticscholar|scholar\.google|wikipedia|dergipark|yok\.gov|orcid|sciencedirect|springer|ieee|mdpi|"
+                       r"doktortakvimi|kitapyurdu|amazon)\.", re.I)
+_COMPANY_TAIL = re.compile(r"\b(?:a\.?\s?ş\.?|ltd\.?|şti\.?|inc\.?|gmbh|san\.?|tic\.?|limited şirketi|anonim şirketi)(?=\W|$).*", re.I)
+_COMMON_CAPS = {"tubitak", "turkiye", "ankara", "istanbul", "izmir", "proje", "projesi", "teydeb", "ardeb", "bilimsel", "arastirma", "universitesi",
+                "yazilim", "sistem", "sistemi", "horizon", "erasmus", "avrupa", "teknoloji"}
+
+
+class _Ties:
+    """What connects a story to this person and not to a namesake: universities, workplaces and projects."""
+
+    def __init__(self, profile: dict, university_names: list[str]):
+        yok = profile.get("yok") or {}
+        sections = yok.get("sections") or {}
+        self.name = " ".join(strip_titles(profile.get("name") or "").split())
+        self.universities = list(university_names)
+        for row in [*(yok.get("career") or []), *(yok.get("education") or [])]:
+            self.universities.append(tr_title(row.get("place") or ""))
+        self.workplaces = []
+        for row in sections.get("experience") or []:
+            place = str(row.get("place") or row.get("title") or "").split(",")[0]
+            place = _COMPANY_TAIL.sub("", place).strip(" .-–")
+            # "SDT- Uzay ve Savunma Teknolojileri": the press uses the short name in front
+            short = re.split(r"\s*[-–(/]\s*", place)[0].strip()
+            self.workplaces += [x for x in (short, place) if len(x) >= 3]
+        self.projects = [clean(row.get("title") or "") for row in [*(sections.get("projects") or []), *(yok.get("tr_projects") or [])]]
+        self.projects = [re.sub(r"^[\dA-Z]*\d[\dA-Z]*\s*-\s*", "", t) for t in self.projects if len(t) >= 12]
+        own = set(fold(self.name).split())
+        # Project names written in capitals ("MİLGEM", "GENESIS") in the project titles
+        caps = [w for t in self.projects if not t.isupper() for w in re.findall(r"\b[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ0-9-]{4,}\b", t)]
+        self.codes = [w for w in caps if fold(w) not in _COMMON_CAPS | own]
+        for key in ("universities", "workplaces", "projects", "codes"):
+            first: dict[str, str] = {}
+            for value in getattr(self, key):
+                if fold(value):
+                    first.setdefault(fold(value), value)
+            setattr(self, key, list(first.values()))
+        self.known_as = university_names
+
+    def named(self, text: str) -> bool:
+        return _phrase(self.name, text)
+
+    def tied(self, text: str) -> bool:
+        if any(_phrase(p, text) for p in (*self.universities, *self.workplaces, *self.codes)):
+            return True
+        words = set(fold(text).split())
+        for title in self.projects:
+            parts = {w for w in fold(title).split() if len(w) > 3}
+            if len(parts) >= 4 and len(parts & words) >= max(4, round(len(parts) * 0.8)):
+                return True
+        return False
+
+
+async def _person_press(ties: _Ties, world: bool) -> list[dict]:
+    """News search for recent stories, web search for older ones that the news search no longer lists."""
+    word, name = ("news", ties.name) if world else ("haber", ties.name)
+    university = (ties.known_as[-1:] if world else ties.known_as[:1]) or ties.universities[:1]
+    former = [u for u in ties.universities if u not in ties.known_as and fold(u) not in {fold(x) for x in university}]
+    firms = [w for i, w in enumerate(ties.workplaces) if not any(fold(v) in fold(w) for v in ties.workplaces[:i])]
+    searches = [("news", name), ("news", " ".join([name, *university])), ("organic", " ".join([name, *university, word]))]
+    searches += [("organic", f"{name} {firm} {word}") for firm in firms[:1 if world else 3]]
+    if not world:
+        searches += [("organic", f"{name} {u} {word}") for u in former[:2]]
+        searches += [("organic", f"{name} {' '.join(t.split()[:6])} {word}") for t in (ties.codes or ties.projects)[:2]]
+    searches = list(dict.fromkeys(searches))
+    answers = await asyncio.gather(*(_serper(q, world, 1, "news" if kind == "news" else "search") for kind, q in searches), return_exceptions=True)
+    rows = [row for answer in answers if isinstance(answer, list) for row in answer]
+    if all(isinstance(a, BaseException) for a in answers):
+        try:
+            rows = await _gdelt(f'"{name}"', world)
+        except Exception:  # noqa: BLE001
+            raise RuntimeError("Haber araması yanıt vermedi") from None
+    seen, picked = set(), []
+    for row in rows:
+        host, key = urlsplit(row["url"]).hostname or "", row["url"].split("#")[0].rstrip("/")
+        if key in seen or not row["date"] or _NOT_NEWS.search(host) or urlsplit(row["url"]).path in ("", "/"):
+            continue
+        if world and detect_language(row["title"])[0] == "tr":
+            continue
+        seen.add(key)
+        picked.append(row)
+    # Stories whose headline or excerpt already names the person are opened first.
+    picked.sort(key=lambda r: not ties.named(f"{r['title']} {r.get('snippet', '')}"))
+    gate = asyncio.Semaphore(8)
 
     async def check(row: dict) -> bool:
-        if row["_named"] and row["_placed"] or row.get("fulltext"):
+        text = f"{row['title']} {row.get('snippet', '')}"
+        if ties.named(text) and ties.tied(text):
             return True
         async with gate:
-            page = await _page(row["url"])
-        text = page.selector.get_all_text(separator=" ", ignore_tags=("script", "style", "nav", "footer")) if page else ""
-        return any(_phrase(n, text) for n in names) and any(_phrase(n, text) for n in places)
-    keep = await asyncio.gather(*(check(r) for r in rows))
-    return [r for r, ok in zip(rows, keep) if ok]
+            page = await _page(row["url"], 10)
+        if page:
+            text += " " + page.selector.get_all_text(separator=" ", ignore_tags=("script", "style", "nav", "footer"))
+        return ties.named(text) and ties.tied(text)
+    keep = await asyncio.gather(*(check(r) for r in picked[:30]))
+    return _tidy(_plain([r for r, ok in zip(picked, keep) if ok]))
 
 
 # ------------------------------------------------------------------ saved copy + the three pages
@@ -445,26 +525,24 @@ async def for_university(uid: str, refresh: bool = False) -> dict | None:
 
 
 async def for_person(jid: str, profile: dict, refresh: bool = False) -> dict:
-    """An academic: stories must carry both the name and the university. Saved on this computer only."""
+    """An academic: a story must carry the name and one of the person's universities, workplaces or projects."""
     from . import history, hogwarts, yokdir
     institution = ((profile.get("yok") or {}).get("path") or [""])[0] or profile.get("institution") or ""
     uid = yokdir.uni_id(institution) if institution else ""
 
     async def build() -> dict:
-        words = strip_titles(profile.get("name") or "").split()
-        if len(words) < 2 or not institution or jid == hogwarts.JOB_ID:
-            return {p: _nothing() for p in PARTS}
-        names = list(dict.fromkeys([" ".join(words), f"{words[0]} {words[-1]}"]))
-        known = bool(await yokdir._university(uid))
+        known = bool(uid and await yokdir._university(uid))
         places = (await _university_names(uid))[0] if known else []
-        places = places or [tr_title(institution)]
+        ties = _Ties(profile, places or ([tr_title(institution)] if institution else []))
+        if len(ties.name.split()) < 2 or jid == hogwarts.JOB_ID:
+            return {p: _nothing() for p in PARTS}
 
         async def own() -> list[dict]:
             data = await for_university(uid, refresh) if known else None
-            return [r for r in (data or {}).get("own") or [] if any(_phrase(n, r["title"]) for n in names)]
-        return {"own": own(), "tr": _press(names, False, places[:1]), "world": _press(names, True, places)}
+            return [r for r in (data or {}).get("own") or [] if ties.named(r["title"])]
+        return {"own": own(), "tr": _person_press(ties, False), "world": _person_press(ties, True)}
     key = history.profile_key((profile.get("links") or {}).get("yok")) or jid
-    return await _collect(f"person-{key}", refresh, build)
+    return await _collect(f"person-v2-{key}", refresh, build)
 
 
 # ------------------------------------------------------------------ one story, for the dialog
