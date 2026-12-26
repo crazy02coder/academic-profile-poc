@@ -184,12 +184,21 @@
     floating.style.setProperty("--rm-accent", getComputedStyle(layout).getPropertyValue("--rm-accent"));
     changes.observe(tabs, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class", "hidden"] });
     $$(':scope > .panel[data-panel="pubs"], :scope > .panel[data-panel="theses"]', layout).forEach((p) => changes.observe(p, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] }));
-    // Once the card scrolls away, the same button stays reachable in the corner of the screen.
-    watcher = new IntersectionObserver(([entry]) => {
+    // The button scrolls with the card, stops under the top bar and then glides to the edge of the screen; it never pops in.
+    const TOP = 74;
+    const follow = () => {
       if (!button.isConnected) { floating.hidden = true; return; }
-      floating.hidden = entry.isIntersecting || entry.boundingClientRect.top > innerHeight / 2;
-    });
-    watcher.observe(button);
+      const at = button.getBoundingClientRect(), away = at.top < TOP;
+      if (away === !floating.hidden) return;
+      const from = away ? at : floating.getBoundingClientRect();
+      floating.getAnimations().forEach((x) => x.cancel());
+      floating.hidden = !away; button.classList.toggle("is-away", away);
+      if (still()) return;
+      const el = away ? floating : button, to = el.getBoundingClientRect(), near = Math.abs(at.top - TOP) < 90;
+      el.animate([{ transform: `translateX(${from.right - to.right}px)`, opacity: near ? 1 : 0 }, { transform: "none", opacity: 1 }], { duration: 420, easing: "cubic-bezier(.22,.8,.24,1)" });
+    };
+    document.addEventListener("scroll", follow, { capture: true, passive: true }); window.addEventListener("resize", follow);
+    watcher = { disconnect() { document.removeEventListener("scroll", follow, { capture: true }); window.removeEventListener("resize", follow); } };
     refresh();
   }
 

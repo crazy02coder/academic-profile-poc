@@ -14,6 +14,9 @@
 .sn-nav :is([aria-current=page],[aria-pressed=true]) {background:var(--brand);color:#fff;font-weight:600}
 .sn-nav [aria-pressed=true] small {color:#fff}
 .sn-nav :focus-visible,.tg-row:focus-visible,.fd-examples button:focus-visible {outline:3px solid var(--glow);outline-offset:1px}
+.sn-nav:has(>.thumb) {position:relative}
+.sn-nav:has(>.thumb)>:is(a,button) {position:relative;z-index:1}
+.sn-nav:has(>.thumb)>[aria-pressed=true] {background:none}
 .sn-main {min-width:0;container-type:inline-size}
 
 /* Topic list */

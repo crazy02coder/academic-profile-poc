@@ -3138,7 +3138,7 @@ async function viewUnis() {
     render: x => `<a class="uni-card" data-uni-peek="${esc(x.id)}" href="#/universite/${encodeURIComponent(x.id)}">
       <span class="campus-face">
       ${organizationLogo("universities",x.id,x.name,"uni-mark")}
-      <span class="uc-main"><b>${esc(x.name)}</b>${x.people.length ? `<span>${icon("users")} ${fmtNum(x.people.length)} profil incelendi</span>` : ""}</span></span></a>` });
+      <span class="uc-main"><b>${esc(x.name)}</b></span></span></a>` });
   function draw() {
     const q = fold(query.value);
     const list = items.filter(x => {

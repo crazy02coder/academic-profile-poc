@@ -22,19 +22,31 @@ const studySteps = (steps, stage) => {
 // One panel at a time, chosen in the left menu, or in a row of pills where the left side already holds the tools.
 function studyPanels(host, rows, pills = false) {
   const nav = `<nav class="${pills ? "pill-nav" : "sn-nav"}" aria-label="Bölümler">${rows.map(([key, ic, label, n]) => `<button type="button" data-st-go="${key}" aria-pressed="false">${icon(ic)}<span>${label}</span>${n != null ? `<small>${fmtNum(n)}</small>` : ""}</button>`).join("")}</nav>`;
-  host.innerHTML = pills ? `${nav}<div data-st-panel></div>` : `<div class="sn"><aside class="sn-side">${nav}</aside><div class="sn-main" data-st-panel></div></div>`;
-  const panel = $("[data-st-panel]", host);
+  host.innerHTML = pills ? `${nav}<div class="rs-slide"><div data-st-panel></div></div>` : `<div class="sn"><aside class="sn-side">${nav}</aside><div class="rs-slide"><div class="sn-main" data-st-panel></div></div></div>`;
+  let panel = $("[data-st-panel]", host);
   let shown = "";
   const go = (key, scroll) => {
     const row = rows.find(([k]) => k === key) || rows[0];
     const at = rows.findIndex(([k]) => k === shown), dir = shown ? Math.sign(rows.indexOf(row) - at) : 0;
     shown = row[0];
     $$("nav > [data-st-go]", host).forEach((b) => b.setAttribute("aria-pressed", b.dataset.stGo === row[0]));
-    if (pills) slideThumb($(".pill-nav", host));
-    panel.innerHTML = "";
+    slideThumb($("nav", host));
+    // The section on screen slides out while the chosen one slides in, as between the research tools.
+    const old = panel, stage = old.parentElement, fresh = old.cloneNode(false);
+    $$(":scope > [inert]", stage).forEach((el) => el.remove());
+    old.before(fresh); panel = fresh;
     row[4](panel);
     hydrateIcons(panel);
-    slideIn(panel, dir);
+    if (dir && !calmMotion()) {
+      const time = { duration: 440, easing: SLIDE };
+      old.inert = true; old.setAttribute("aria-hidden", "true"); old.removeAttribute("data-st-panel");
+      $$("[id]", old).forEach((el) => el.removeAttribute("id"));
+      Object.assign(old.style, { position: "absolute", left: 0, top: 0, width: "100%" });
+      stage.classList.add("moving");
+      old.animate([{ transform: "none", opacity: 1 }, { transform: `translateX(${-dir * 100}%)`, opacity: 0 }], { ...time, fill: "forwards" });
+      fresh.animate([{ transform: `translateX(${dir * 100}%)`, opacity: .3 }, { transform: "none", opacity: 1 }], time);
+      setTimeout(() => { old.remove(); if (!$(":scope > [inert]", stage)) stage.classList.remove("moving"); }, time.duration);
+    } else old.remove();
     if (scroll) host.scrollIntoView({ block: "start", behavior: calmMotion() ? "auto" : "smooth" });
   };
   host.onclick = (e) => { const b = e.target.closest("[data-st-go]"); if (b) go(b.dataset.stGo, !b.closest("nav")); };
