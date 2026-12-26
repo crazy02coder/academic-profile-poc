@@ -2016,153 +2016,17 @@ async function otFill(target) {
 // =================================================================== ANA SAYFA
 function viewHome() {
   setCrumbs([{ label: "Ana sayfa" }]);
-  // Ana sayfa örnekleri oturumdan ve kayıtlı profillerden bağımsızdır.
-  const topics = [
-    ["Yapay zekâ", "Görüntü işleme", "Tıbbi görüntüler", "Bilgisayar", "Derin öğrenme", "Akıllı tanı", "Görüntü analizi"],
-    ["Temiz enerji", "Güneş panelleri", "Enerji depolama", "Enerji sistemleri", "Fotovoltaik", "Akıllı şebeke", "Pil ömrü"],
-    ["Kent yaşamı", "Akıllı ulaşım", "Kentsel tasarım", "Şehir planlama", "Ulaşım ağları", "Trafik tahmini", "Yaya hareketleri"]
-  ];
-  const features = [
-    ["users","Akademisyen profili","Bir araştırmacının yayınlarını, derslerini ve akademik geçmişini aynı profilde inceleyin.","Uzmanlık alanı","Akademik geçmiş"],
-    ["building","Üniversite keşfi","Fakülteden bölüme, bölümden ders planına ve akademik kadroya geçin.","Bölüm","Ders planı"],
-    ["briefcase","Sanayi iş birlikleri","Ortak yayınlar ve projeler üzerinden firmalarla araştırmacılar arasındaki bağları görün.","Ortak proje","Proje ekibi"],
-    ["book","Literatür taraması","Bir araştırma sorusundan ilgili yayınlara ulaşın. Özetteki bulguları kaynaklarıyla birlikte okuyun.","Araştırma sorusu","Kaynaklar"],
-    ["cap","Danışman eşleşmesi","Tez konunuzu araştırmacıların güncel çalışma alanlarıyla eşleştirip adayları inceleyin.","Tez konusu","Danışman adayları"],
-    ["scale","Karşılaştırma","Üniversiteleri, firmaları veya akademisyenleri aynı ölçütlerle yan yana değerlendirin.","Yayınlar","Atıflar"],
-    ["filecheck","Tez kontrolü","Tez taslağında eksik bölümleri, tablo numaralarını ve kaynakçada karşılığı olmayan atıfları görün.","Tez taslağı","Kontrol raporu"],
-    ["partners","Proje ortağı bulma","Aynı alanda çalışan ve henüz birlikte yayın yapmadığınız araştırmacılardan ekip kurun.","Proje fikri","Ortak adayı"],
-    ["users","Hakem önerileri","Makale başlığı veya özetiyle ilgili yayınları olan hakem adaylarını bulun. Makalenin yazarlarını listeden çıkarın.","Makale","Hakem adayı"],
-    ["compass","Konu araştırması","Türkçe veya İngilizce bir konuyu arayın. Aynı yayının farklı dizinlerdeki kayıtlarını birlikte görün.","Arama konusu","Birleştirilmiş kayıt"],
-    ["book","Araştırma boşlukları","Yayın özetlerinden yola çıkarak az incelenen soruları keşfedin ve ilgili tezlere göz atın.","İncelenen alan","Açık soru"],
-    ["layers","Dergi önerileri","Makalenizin konusuna uygun dergi önerilerini inceleyin ve yayın kapsamlarını karşılaştırın.","Makale konusu","Örnek dergi"],
-    ["news","Haberler","Akademisyenler, üniversiteler ve firmalarla ilgili gelişmeleri kurum sitelerinden ve basından izleyin.","Kurum duyurusu","Basında"],
-    ["award","Akademik puanlama","Yayın, proje ve patentlerin tahmini puanlara katkısını inceleyin. Üniversitelerin atama ölçütlerine bakın.","Akademik faaliyet","Örnek puan dağılımı"],
-    ["bookmark","Kütüphanem","Yayınları ve araştırmacıları kaydedin. Okuma köşesinde alanınıza göre açık erişimli makaleleri keşfedin.","Kayıtlı yayın","Okuma köşesi"],
-    ["file","Patentler","Üniversitelerin ve firmaların buluşlarını inceleyin. Patent özetinden özgün belgenin sayfalarına geçin.","Buluş","Özgün belge"],
-    ["cap","Öğrenci rehberliği","İlginizi çeken bölümün ders planını ve mezuniyet sonrası meslek seçeneklerini keşfedin.","Ders","Meslek seçeneği"],
-    ["sparkle","Akademik asistan","Sorunuzu yazın veya sesli sorun. Asistanla ilgili bölüm, kurum ve araştırmacıları keşfedin.","Örnek soru","Örnek yanıt"]
-  ];
-  const groups = [
-    ["Genel bakış", [0,1,2,3,4,5]],
-    ["Araştırma ve tez", [6,9,10,7,8,11]],
-    ["Takip ve araçlar", [12,13,14,15,16,17]]
-  ];
-  const actions = ["Akademik geçmişi göster", "Ders planını göster", "Proje ekibini göster", "Kaynakları göster", "Adayları göster", "Atıfları karşılaştır",
-    "Raporu incele", "Ortak adayını gör", "Hakem adayını gör", "Kaynakları birleştir", "Açık soruyu gör", "Dergi önerisini gör",
-    "Basındaki haberi gör", "Puanları incele", "Okuma köşesini göster", "Belgeyi önizle", "Mesleği keşfet", "Yanıtı göster"];
-  const dots = [];
-  for (let j = -12; j <= 12; j++) {
-    const lat = j * Math.PI / 26, n = Math.round(45 * Math.cos(lat));
-    for (let k = 0; k <= n; k++) {
-      const angle = (k / n - .5) * Math.PI;
-      const x = 300 + 144 * Math.cos(lat) * Math.sin(angle);
-      const y = 190 + 144 * Math.sin(lat);
-      dots.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(.65+Math.cos(angle)*.85).toFixed(2)}"/>`);
-    }
-  }
-  const globe = `<svg class="ex-globe" viewBox="0 0 600 380" aria-hidden="true">
-    <defs><radialGradient id="exSea" cx="35%" cy="26%" r="80%"><stop stop-color="#308adb"/><stop offset=".67" stop-color="#114f9a"/><stop offset="1" stop-color="#052453"/></radialGradient></defs>
-    <g stroke="#93d6ff" fill="none" opacity=".4"><circle cx="300" cy="190" r="173" stroke-dasharray="2 7"/><ellipse cx="300" cy="190" rx="282" ry="94" transform="rotate(-21 300 190)"/></g>
-    <circle cx="300" cy="190" r="145" fill="url(#exSea)" stroke="#73cfff"/>
-    <g fill="#a1e5ff" opacity=".78" transform="rotate(-19 300 190)">${dots.join("")}</g>
-    ${["M60 112 Q253 -8 375 170 T558 254","M56 277 Q235 397 327 155 T548 101","M85 82 Q218 347 520 194","M91 295 Q352 10 536 125"].map((d,i)=>`<path d="${d}" fill="none" stroke="#bfeaff" opacity=".46"/><path class="ex-flow" d="${d}" pathLength="100" fill="none" stroke="#89ffea" stroke-linecap="round" stroke-width="3" style="animation-delay:-${i*1.1}s"/>`).join("")}
-    ${[[180,112],[333,87],[404,264],[232,297],[456,161],[116,262]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="9" fill="#86ffdf44"/><circle cx="${x}" cy="${y}" r="4" fill="#baffed"/>`).join("")}
-  </svg>`;
-  setView(`<div class="exhibit">
-    <section class="ex-intro">
-      <div class="ex-copy">
-        <div class="ex-eyebrow">${icon("compass")} Akademik İz</div>
-        <h1>Bir konudan<br><em>kimlere ulaşılır?</em></h1>
-        <p>Bir araştırma konusunun yayınlar, akademisyenler ve kurumlar arasında nasıl bağ kurduğunu keşfedin.</p>
-        <div class="ex-options" role="group" aria-label="Örnek konu seçin">${topics.map(([name],i)=>`<button type="button" data-example="${i}" aria-pressed="${i===0}">${name}</button>`).join("")}</div>
-      </div>
-      <div class="ex-map">${globe}<div class="ex-nodes" aria-live="polite"></div></div>
-    </section>
-    <div class="ex-heading"><h2>Akademik İz ile neler yapabilirsiniz?</h2><span>Örnekler kurgusaldır</span></div>
-    <div class="ex-groups" role="group" aria-label="Özellik grupları">
-      ${groups.map(([label],i)=>`<button type="button" aria-pressed="${i===0}" aria-controls="exCards">${label}</button>`).join("")}
-    </div>
-    <div class="ex-grid" id="exCards"></div>
-  </div>`, "ex-home");
-  const root = $(".exhibit",view()), grid = $(".ex-grid",root);
-  let topic = 0, group = 0;
-  const line = (ic, text) => `<div class="ex-line">${icon(ic)}<span>${text}</span></div>`;
-  const tags = (...items) => `<div class="ex-tags">${items.map(item=>`<span>${item}</span>`).join("")}</div>`;
-  const barsHtml = rows => `<div class="ex-bars">${rows.map(([label,value])=>`<div><span>${label}</span><div><i style="--bar:${100*value/Math.max(...rows.map(r=>r[1]))}%"></i></div><b>${value}</b></div>`).join("")}</div>`;
-  const person = (initials, name, sub) => `<div class="ex-person"><b>${initials}</b><div><strong>${name}</strong><small>${sub}</small></div></div>`;
-  function draw(card, i, second) {
-    const [name,field,paper,dept,lesson,project,thesis] = topics[topic];
-    const bars = second ? [78,48,92] : [43,86,65];
-    const scene = [
-      second ? `<div class="ex-path">${["Doktora","Doçentlik","Profesörlük"].map((s,j)=>`<span><b>${2012+j*6}</b>${s}</span>`).join("")}</div>`
-        : `${person("DA","Dr. Deniz Aydın",field)}<div class="ex-tags"><span>${name}</span><span>${paper}</span></div>`,
-      second ? `<div class="ex-line">${icon("book")} ${lesson}</div><div class="ex-line">${icon("layers")} ${field}</div>`
-        : `<div class="ex-tree">${icon("building")} Örnek Üniversitesi</div><div class="ex-branch">${icon("grid")} ${dept}</div>`,
-      second ? person("EK","Ela Kaya","Ar-Ge ekibi") + person("DA","Deniz Aydın","Araştırma ekibi")
-        : `<div class="ex-pair">${icon("building")}<span></span>${icon("briefcase")}</div><strong>${project}</strong>`,
-      second ? `<div class="ex-line">${icon("file")} ${paper} üzerine bir derleme</div><div class="ex-line">${icon("file")} ${field} uygulamaları</div>`
-        : `<div class="ex-question">${icon("search")}<strong>${["Yapay zekâ tıbbi görüntülerde hataları nasıl saptar?","Güneş enerjisi nasıl daha uzun süre depolanır?","Toplu taşıma yaya hareketlerini nasıl etkiler?"][topic]}</strong></div>`,
-      second ? person("DA","Deniz Aydın",field)+person("SU","Selin Uçar",lesson)
-        : `<div class="ex-pair">${icon("cap")}<span></span>${icon("users")}</div><strong>${thesis}</strong>`,
-      barsHtml(bars.map((v,j)=>["ABC"[j]+" Üniversitesi",second?v*6:v])),
-      second ? line("check","Bölümler tamam") + line("filecheck","Aydın (2024) kaynakçada eksik")
-        : line("file",thesis+" üzerine bir inceleme") + tags("Yüksek lisans","84 sayfa"),
-      second ? person("SU","Selin Uçar",field) + tags("Ortak yayın yok")
-        : line("partners",project) + tags(field,lesson),
-      second ? person("ET","Ege Tan",lesson) + tags("Yazarlar hariç")
-        : line("file",paper+" için yeni yöntemler") + line("user","Yazar · Deniz Aydın"),
-      second ? line("file",field+" uygulamaları") + tags("OpenAlex","Crossref","TR Dizin")
-        : line("search",field) + tags(name,lesson),
-      second ? line("compass",["Model farklı hastanelerde aynı doğruluğu koruyor mu?","Kış koşulları pil ömrünü nasıl etkiliyor?","Gece seferleri yaya güvenliğini nasıl etkiliyor?"][topic])
-        : line("book",paper) + tags(field,"Yayın özetleri"),
-      second ? line("book",["Görüntü Bilimi Dergisi","Enerji Araştırmaları","Kent ve Planlama"][topic]) + tags(field,lesson)
-        : line("file",field+" üzerine bir çalışma") + tags(name),
-      second ? line("news",project+" projesi ilk sonuçlarını açıkladı") + tags("Bilim gazetesi")
-        : line("building",project+" araştırma ekibi kuruldu") + tags("Örnek Üniversitesi"),
-      second ? barsHtml([["Yayın",40],["Proje",20],["Patent",10]])
-        : line("award",project) + tags("2 yayın","1 proje","1 patent"),
-      second ? line("book",field+" alanında yeni yöntemler") + tags("Açık erişim")
-        : line("bookmark",paper+" üzerine bir derleme") + tags(name),
-      second ? `<div class="ex-spec">${icon("layers")}<span>Şekil 1<br>Parça yerleşimi</span></div>`
-        : line("file",["Tıbbi görüntü tarayıcısı","Güneş paneli bağlantı aparatı","Akıllı yaya sensörü"][topic]) + tags("Patent başvurusu"),
-      second ? line("briefcase",["Görüntü işleme uzmanı","Enerji mühendisi","Şehir plancısı"][topic]) + tags(field)
-        : line("cap",lesson) + tags(dept,"5 AKTS"),
-      second ? line("sparkle","Örnek Üniversitesi bünyesinde bu konuyu çalışan bir ekip var.") + tags(project)
-        : line("message",project+" projesi hangi üniversitede yürütülüyor?")
-    ][i];
-    card.dataset.step = second ? "1" : "0";
-    $(".ex-scene",card).innerHTML = `<div class="ex-art"><small>${features[i][second?4:3]}</small>${scene}</div>`;
-    const action = second ? "İlk örneğe dön" : actions[i];
-    $(".ex-step span",card).textContent = action;
-    $(".ex-step",card).setAttribute("aria-label", features[i][1] + " · " + action);
-  }
-  function showGroup(index) {
-    group = index;
-    $$(".ex-groups button",root).forEach((btn,j)=>btn.setAttribute("aria-pressed",String(index===j)));
-    grid.innerHTML = groups[group][1].map((i,j)=>{
-      const [ic,title,desc] = features[i];
-      return `<article class="ex-card ex-c${j}" style="--delay:${j*45}ms">
-        <div class="ex-scene" aria-live="polite"></div>
-        <div class="ex-description"><h3>${icon(ic)}${title}</h3><p>${desc}</p></div>
-        <button class="ex-step" type="button"><span></span>${icon("arrow")}</button>
-      </article>`;
-    }).join("");
-    [...grid.children].forEach((card,j)=>{
-      const i = groups[group][1][j];
-      draw(card,i,false);
-      $(".ex-step",card).onclick = () => draw(card,i,card.dataset.step==="0");
-    });
-  }
-  function select(i) {
-    topic = i;
-    const t = topics[i];
-    $$(".ex-options button",root).forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)));
-    $(".ex-nodes",root).innerHTML = [t[0],t[1],t[4],t[5]].map((v,j)=>`<span>${icon(["compass","book","cap","briefcase"][j])}${v}</span>`).join("");
-    showGroup(group);
-  }
-  select(0);
-  $$(".ex-options button",root).forEach((btn,i)=>btn.onclick=()=>{if(topic!==i) select(i);});
-  $$(".ex-groups button",root).forEach((btn,i)=>btn.onclick=()=>{if(group!==i) showGroup(i);});
+  setView(HomeFilm.html() + HomeCards.html(), "ex-home");
+  const host = view(), root = $(".ex-home", host);
+  const stopCards = HomeCards.mount(root, host);
+  const stopFilm = HomeFilm.mount(root, host);
+  const cleanup = new MutationObserver(() => {
+    if (root.isConnected) return;
+    cleanup.disconnect();
+    stopFilm();
+    stopCards();
+  });
+  cleanup.observe(host, {childList:true});
 }
 
 function searchBox() {
