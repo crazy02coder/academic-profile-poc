@@ -411,3 +411,17 @@
 .uf-company:not(:has(img)) {padding-inline-start:12px}
 .uf-company b {padding:3px 8px;border-radius:7px;background:var(--primary-soft);color:var(--primary);font-size:13px}
 .uf-companies .uf-company:is(:hover,:focus-visible) {border-color:var(--primary);color:var(--primary)}
+
+/* Publications found by name only, kept beside the list */
+.set-aside {display:grid;gap:10px;margin-top:18px}
+.set-aside[hidden] {display:none}
+.set-aside details {border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.set-aside summary {display:flex;align-items:center;gap:9px;padding:13px 16px;cursor:pointer;font-weight:600;color:var(--text)}
+.set-aside summary b {padding:2px 8px;border-radius:7px;background:var(--primary-soft);color:var(--primary);font-size:13px}
+.set-aside p {margin:0;padding:0 16px 10px;color:var(--muted);font-size:13px}
+.set-aside ul {margin:0;padding:0;list-style:none;max-height:460px;overflow:auto}
+.set-aside li {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 16px;border-top:1px solid var(--line)}
+.set-aside li>div {min-width:0;overflow-wrap:anywhere}
+.set-aside li b {display:block;font-weight:600;font-size:14px;line-height:1.4}
+.set-aside li small {color:var(--muted);font-size:12.5px}
+.set-aside li .btn {flex:none}

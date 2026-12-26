@@ -10,7 +10,7 @@ import re
 import httpx
 
 from .config import OPENALEX_PARAMS, USER_AGENT
-from .text import fold, name_score, name_tokens
+from .text import fold, name_score, name_tokens, title_key
 
 ENG, SCI, LIFE, HEALTH, SOCIAL, ARTS = "eng", "sci", "life", "health", "social", "arts"
 
@@ -204,7 +204,7 @@ async def settle(papers: list[dict], profile) -> tuple[list[dict], list[dict]]:
 
     def certain(p: dict) -> bool:
         sources = set(p.get("sources") or [p.get("source")])
-        if sources & _LISTED or (p.get("orcid_match") and (orcid or "scholar" in sources)):
+        if p.get("user_confirmed") or sources & _LISTED or (p.get("orcid_match") and (orcid or "scholar" in sources)):
             return True
         # Rows saved before the evidence existed came from the author record of this ORCID.
         by_author = "openalex" in sources and (not p.get("own") or str(p["own"].get("orcid") or "").upper() == orcid)
@@ -254,6 +254,13 @@ async def settle(papers: list[dict], profile) -> tuple[list[dict], list[dict]]:
     shared_desk = not confirmed and here.count(False) > here.count(True)
     venues = {v for p in sure if (v := fold(p.get("venue") or "")) and not _NOT_A_JOURNAL.search(v)}
     backed = {id(p) for p in loose if not other_person(p) and (not shared_desk and at_home(p) or fit(p) is not False and fold(p.get("venue") or "") in venues)}
+    # People YÖK names as the person's co-authors; full names, because surname and initial alone meet by chance.
+    team = {frozenset(name_tokens(c.get("name") or "")) for c in yok.get("collaborators") or [] if isinstance(c, dict)}
+    # YÖK lists the person too, sometimes with a second given name.
+    team = {t for t in team if len(t) > 1 and not t <= set(name_tokens(name)) and not set(name_tokens(name)) <= t}
+    if team:
+        backed |= {id(p) for p in loose if id(p) not in backed and not other_person(p) and fit(p) is not False
+                   and any(frozenset(name_tokens(str(a or ""))) in team for a in p.get("authors") or [])}
     circle = {id(p): _coauthors(p, name) for p in papers}
     grew = True
     while grew:  # a co-author of a proven work proves the next one
@@ -281,7 +288,50 @@ async def settle(papers: list[dict], profile) -> tuple[list[dict], list[dict]]:
         if single:
             agree = not mine or bool(fields) and not strangers and not against or sum(fit(p) is True for p in loose) * 2 >= len(loose)
             keep |= {id(p) for p in open_rows if confirmed or agree or fit(p) is True}
-    return [p for p in papers if id(p) in keep], [p for p in papers if id(p) not in keep]
+    gone = [p for p in papers if id(p) not in keep]
+    for p in gone:
+        p["why"] = "other" if other_person(p) or fit(p) is False else "unsure"
+    return [p for p in papers if id(p) in keep], gone
+
+
+def set_aside(result: dict, *rows) -> None:
+    """Nothing is dropped silently: rows left out of the list are kept beside it, and the user can add them."""
+    have = {title_key(p.get("title") or "") for p in result.get("publications") or []}
+    out: dict[str, dict] = {}
+    for p in [p for group in rows for p in group or []] + list(result.get("set_aside") or []):
+        key = title_key(p.get("title") or "")
+        if key and key not in have and key not in out:
+            out[key] = {k: v for k, v in p.items() if k != "id"} | {"why": p.get("why") or "unsure", "key": key}
+    result["set_aside"] = sorted(out.values(), key=lambda p: (p["why"] == "other", -(p.get("year") or 0)))
+
+
+def move_paper(result: dict, key: str, mine: bool) -> dict | None:
+    """The user's own decision: adds a row that was left out, or takes back one added this way."""
+    papers, aside = result.setdefault("publications", []), result.get("set_aside") or []
+    if mine:
+        row = next((p for p in aside if p.get("key") == key), None)
+        if row is None:
+            return None
+        aside.remove(row)
+        last = max((int(m[1]) for p in papers if (m := re.fullmatch(r"P(\d+)", p.get("id") or ""))), default=0)
+        # orcid_match keeps later clean-ups away from it
+        row = {k: v for k, v in row.items() if k not in ("why", "key")} | {"id": f"P{last + 1}", "user_confirmed": True, "orcid_match": True, "own_key": key}
+        papers.append(row)
+        papers.sort(key=lambda p: -(p.get("year") or 0))
+    else:
+        row = next((p for p in papers if p.get("user_confirmed") and key in (p.get("own_key"), title_key(p.get("title") or ""))), None)
+        if row is None:
+            return None
+        papers.remove(row)
+        back = {k: v for k, v in row.items() if k not in ("user_confirmed", "orcid_match", "own_key")}
+        set_aside(result, [back])
+    result["unique_count"] = len(papers)
+    counts: dict[str, int] = {}
+    for p in papers:
+        for s in p.get("sources") or []:
+            counts[s] = counts.get(s, 0) + 1
+    result["by_source"] = counts
+    return row
 
 
 async def clean(papers: list[dict], profile, meta: dict | None = None) -> tuple[list[dict], list[dict]]:

@@ -482,7 +482,8 @@ async def collect(old: dict, sections: set[str], sources: set[str], llm, log) ->
         result["profile"].setdefault("links", {})["scholar"] = p.links["scholar"]  # the next refresh opens it directly
     if "publications" in sections and records:
         await log("dedup", "running", "Yeni kayıtlar mevcut yayınlarla birleştiriliyor…")
-        incoming, _ = await resolve(records, p.name, llm, log)
+        incoming, stats = await resolve(records, p.name, llm, log)
+        left_out = stats.pop("dropped_rows", [])
         for paper in incoming:
             titles = {title_key(v.get("title", "")) for v in paper.get("variants") or []}
             paper["citations_by_source"] = {record["source"]: record["citations"] for record in records
@@ -507,7 +508,9 @@ async def collect(old: dict, sections: set[str], sources: set[str], llm, log) ->
             result["publications"] = kept
             by_source = Counter(source for paper in kept for source in paper.get("sources") or [])
             result.update(unique_count=len(kept), by_source=dict(by_source), raw_count=sum(by_source.values()))
-            await log("dedup", "running", f"Adaş ayıklama: kişinin diğer yayınlarıyla bağı olmayan {len(dropped)} kayıt profilden çıkarıldı.")
+            await log("dedup", "running", f"Adaş ayıklama: kişinin diğer yayınlarıyla bağı olmayan {len(dropped)} kayıt listeden ayrıldı; "
+                                          "Yayınlar sekmesinin altında duruyor.")
+        identity.set_aside(result, others, dropped, left_out)
         result["analysis"] = {"mode": "pending", "summary": "", "areas": [], "methods": [], "timeline": []}
     if "scopus" in selected:
         warning = await add_scopus(result, log)

@@ -459,6 +459,7 @@ async def resolve(records: list[dict], subject: str, llm=None, log=None) -> tupl
 
     papers, dropped = drop_homonyms(papers, subject)
     stats["homonym_dropped"] = len(dropped)
+    stats["dropped_rows"] = dropped  # taken out of the stats by the caller
     if dropped and log:
         await log("dedup", "running", f"Adaş ayıklama: yalnız ada göre eşleşen ve kişinin diğer yayınlarıyla ortak yazarı ya da "
                                       f"dergisi olmayan {len(dropped)} kayıt çıkarıldı (ör. {dropped[0]['title'][:70]}).")

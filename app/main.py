@@ -479,6 +479,9 @@ async def pipeline(job: dict, data: JobIn):
         from .dedup import clean_theses
         checked = clean_theses({"profile": {"yok": profile.yok or {}, "institution": profile.get("institution", ""),
                                             "department": profile.get("department", "")}, "publications": papers})
+        left_out = stats.pop("dropped_rows", [])
+        staying = {id(p) for p in checked["publications"]}
+        left_out += [p for p in papers if id(p) not in staying]
         foreign, papers = len(papers) - len(checked["publications"]), checked["publications"]
         if foreign:
             stats["unique"] = len(papers)
@@ -489,7 +492,7 @@ async def pipeline(job: dict, data: JobIn):
                 paper["id"] = f"P{i}"
             stats["unique"] = len(papers)
             await log("dedup", "running", f"Adaş ayıklama: yalnız adı tutan, kurumu, alanı ya da ortak yazarı bu kişiyle "
-                                          f"uyuşmayan {len(others)} kayıt alınmadı.")
+                                          f"uyuşmayan {len(others)} kayıt listeye alınmadı; Yayınlar sekmesinin altında ayrı duruyor.")
         await log("dedup", "done", f"{stats['raw']} ham kayıt → {stats['unique']} benzersiz yayın "
                                    f"(DOI {stats['doi']}, birebir başlık {stats['exact']}, bulanık {stats['fuzzy']}, "
                                    f"TR↔EN {stats['cross_lang']}).")
@@ -535,6 +538,7 @@ async def pipeline(job: dict, data: JobIn):
         if result["industry"]:
             await log("verify", "done", f"Sanayi iş birlikleri: {len(result['industry'])} firma "
                                         f"({sum(e['official'] for e in result['industry'])} resmi Ar-Ge/Tasarım Merkezi).")
+        identity_rules.set_aside(result, others, left_out)
         result["input"] = data.model_dump()
         if light:
             result["light"] = True  # yalnız yayınlar toplandı; tam profil için kişi sayfasından yenilenir
@@ -550,9 +554,10 @@ async def pipeline(job: dict, data: JobIn):
             await log("verify", "done", "Bu akademisyenin kaydı zaten vardı; yeni kayıt açılmadı, mevcut kayıt güncellendi.")
         if prev:
             previous = history_store.load_result(prev["job_id"]) or {}
-            kept = [p for p in previous.get("publications", []) if p.get("scopus")]
+            kept = [p for p in previous.get("publications", []) if p.get("scopus") or p.get("user_confirmed")]
             if kept:
                 profile_refresh.merge_publications(result, kept)
+            identity_rules.set_aside(result)  # a row the user has added is no longer an open question
         if data.scopus and not light:
             await profile_refresh.add_scopus(result, log)
         if prev:  # yenileme: kayıt kimliği, sohbet geçmişi ve favori korunur
@@ -1119,6 +1124,28 @@ async def industry_job(jid: str):
     history_store.save_result(jid, result)
     KB_CACHE.pop(jid, None)
     return {"industry": result["industry"], "industry_v": industry.VERSION, "centers": industry.centers_info()}
+
+
+class OwnPaperIn(BaseModel):
+    key: str = Field(max_length=1000)
+    mine: bool = True
+
+
+@app.post("/api/jobs/{jid}/own-paper")
+async def own_paper(jid: str, data: OwnPaperIn):
+    """The user says that a publication left out of the list is (or is not) this person's."""
+    result = _result_for(jid)
+    if not result:
+        raise HTTPException(404, "Profil sonucu bulunamadı.")
+    if identity_rules.move_paper(result, data.key, data.mine) is None:
+        raise HTTPException(404, "Yayın bulunamadı; sayfayı yenileyip tekrar deneyin.")
+    result["industry"] = industry.collaborations(result["publications"], result["profile"])
+    if result.get("chat_id"):
+        history_store.refresh(result["chat_id"], jid, result)
+    history_store.save_result(jid, result)
+    KB_CACHE.pop(jid, None)
+    return {"publications": result["publications"], "set_aside": result.get("set_aside") or [],
+            "unique_count": result["unique_count"], "by_source": result["by_source"], "industry": result["industry"]}
 
 
 @app.post("/api/jobs/{jid}/analyze")

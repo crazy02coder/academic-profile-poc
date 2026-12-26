@@ -1050,6 +1050,35 @@ function publicationRows(list, sourceFor = () => ({}), prefix = "pub", offset = 
 // Sekmesi olmayan paneli (ör. Tezler) açar; "Yayınlara dön" ile geri gelinir.
 function showPanel(name) { $$(".panel[data-panel]").forEach((p) => p.classList.toggle("active", p.dataset.panel === name)); }
 document.addEventListener("click", (e) => { if (e.target.closest("[data-panel-back]")) showPanel(e.target.closest("[data-panel-back]").dataset.panelBack); });
+// Publications found under the same name but without proof stay beside the list, never lost and never counted.
+function mountSetAside(after, r, redraw) {
+  if (!after || !r.job_id) return;
+  const box = document.createElement("div"); box.className = "set-aside"; after.after(box);
+  const row = (p, mine) => `<li><div><b>${p.url || p.doi ? `<a href="${esc(safeUrl(p.url || "https://doi.org/" + p.doi))}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}</b>
+    <small>${[p.year, p.venue, (p.authors || []).slice(0, 4).join(", ")].filter(Boolean).map(esc).join(" · ")}</small></div>
+    <button type="button" class="btn sm" data-own="${esc(p.key)}" data-mine="${mine ? 1 : ""}">${mine ? "Onun, ekle" : "Geri al"}</button></li>`;
+  const block = (title, note, rows, mine, open) => rows.length ? `<details${open ? " open" : ""}><summary>${esc(title)}<b>${fmtNum(rows.length)}</b></summary><p>${esc(note)}</p><ul>${rows.map((p) => row(p, mine)).join("")}</ul></details>` : "";
+  const draw = (opened = []) => {
+    const aside = r.set_aside || [], added = r.publications.filter((p) => p.user_confirmed).map((p) => ({ ...p, key: p.own_key || p.title }));
+    box.innerHTML = block("Bu kişinin olabilir", "Aynı adla bulundu ama onun olduğu kesinleşmedi. Yayın sayısına katılmaz.", aside.filter((p) => p.why !== "other"), true, opened[0])
+      + block("Adaşına ait görünenler", "Alanı ya da ORCID'i bu kişiyle uyuşmuyor. Yanlış ayrıldıysa ekleyin.", aside.filter((p) => p.why === "other"), true, opened[1])
+      + block("Elle eklenenler", "Bu kişinin olduğunu siz onayladınız.", added, false, opened[2]);
+    box.hidden = !box.innerHTML;
+  };
+  box.onclick = async (e) => {
+    const b = e.target.closest("[data-own]"); if (!b) return;
+    const mine = !!b.dataset.mine, names = ["Bu kişinin olabilir", "Adaşına ait görünenler", "Elle eklenenler"];
+    const opened = names.map((n) => $$("details", box).some((d) => d.open && d.querySelector("summary").textContent.startsWith(n)));
+    b.disabled = true;
+    try {
+      const { publications, ...rest } = await post(`/api/jobs/${encodeURIComponent(r.job_id)}/own-paper`, { key: b.dataset.own, mine });
+      r.publications.splice(0, r.publications.length, ...publications); Object.assign(r, rest);
+      redraw(); updatePublicationStats(r); draw(opened);
+      toast(mine ? "Yayın listeye eklendi." : "Yayın listeden çıkarıldı.");
+    } catch (err) { toast(esc(err.message || "Kaydedilemedi.")); b.disabled = false; }
+  };
+  draw();
+}
 function mountPublicationTable(host, prefix, listKey, papers, defaultSort = "year", options = {}) {
   let all = papers, page = 0, sort = defaultSort, direction = defaultSort === "title" ? "asc" : "desc";
   host.innerHTML = publicationTableHtml(prefix, listKey, options.rowId);
@@ -5084,6 +5113,7 @@ function renderProfile(r, chat) {
   if (p.name) tfCard($('[data-panel="more"] .stack'), { person: p.name, institution: p.institution || "" }, "Bu akademisyenin üniversitesinden, takım listesinde ya da danışman olarak adının geçtiği Teknofest takımları. Satıra tıklayınca takım ayrıntısı açılır.");
   const drawPubs = () => publicationTable.update(pubList());
   S.redrawPubs = drawPubs;
+  mountSetAside($("#profilePublications"), r, drawPubs);
 
   $("#refreshProfileBtn").onclick = () => refreshProfileModal(r);
   $("#followPubsBtn").onclick = async (e) => {
