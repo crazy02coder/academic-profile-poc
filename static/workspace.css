@@ -215,7 +215,21 @@ body .profile-card-list .pr-count {color:var(--primary)}
 .job .progress {height:8px;border-radius:9px;background:var(--surface-3)}
 .job .progress > div {background:linear-gradient(90deg,#5297dc,#2eaeac)}
 .job .live-profile,.job .tech {border-radius:16px;border:1px solid var(--line);background:var(--surface)}
-.job .live-row {padding:12px}
+.job {--job-inset:clamp(14px,2vw,26px)}
+.job .live-profile {padding:var(--job-inset);overflow-wrap:anywhere}
+.job .live-head {padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+.job .live-head:empty {display:none}
+.job .live-list-head {flex-wrap:wrap;gap:4px 12px}
+.job .live-row {padding:12px 0;grid-template-columns:44px minmax(0,1fr) fit-content(32%)}
+.job .live-src {white-space:normal;text-align:right}
+.job .live-loading {padding:4px 0 0}
+.job .live-loading .spinner {flex:none}
+.job details.tech>summary {padding:14px var(--job-inset);font-size:14px;font-weight:500;color:var(--text-2)}
+.job .tech .log {margin:0 var(--job-inset) 16px}
+@media(max-width:640px) {
+  .job .live-row {grid-template-columns:38px minmax(0,1fr);gap:5px 8px}
+  .job .live-src {grid-column:2;text-align:left}
+}
 /* Kurum ve kişi sayfaları */
 #view .identity-hero {border-radius:24px;box-shadow:var(--shadow);border:1px solid var(--line)}
 #view .identity-hero .identity-cover {

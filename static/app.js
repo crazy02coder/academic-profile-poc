@@ -2284,7 +2284,18 @@ function mountPager(host, { per, render, pageClass = "", empty = "" }) {
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") { event.preventDefault(); go(page + (event.key === "ArrowRight" ? 1 : -1)); }
     if (event.key === "Escape") reset();
   });
-  return { set(list) { reset(); items = list; page = 0; stage.replaceChildren(sheet(0)); ui(); }, go };
+  const defaultSize = per;
+  return {
+    set(list, pageSize = defaultSize) {
+      reset();
+      items = list;
+      per = pageSize;
+      page = 0;
+      stage.replaceChildren(sheet(0));
+      ui();
+    },
+    go
+  };
 }
 // Daktilo: metin harf harf yazılır
 function typeText(el, text, speed = 38) {
@@ -3143,17 +3154,32 @@ async function viewUnis() {
       <span class="campus-face">
       ${organizationLogo("universities",x.id,x.name,"uni-mark")}
       <span class="uc-main"><b>${esc(x.name)}</b></span></span></a>` });
+  const directory = items.map(item => {
+    const name = fold(item.name);
+    const words = name.split(" ");
+    const initials = words.filter(word => word !== "ve").map(word => word[0]).join("");
+    return {item, name, initials, compact: words.join("")};
+  });
   function draw() {
     const q = fold(query.value);
-    const list = items.filter(x => {
-      const name = fold(x.name);
-      return !q || name.includes(q) || name.split(" ").map(w=>w[0]).join("").startsWith(q);
-    });
+    const terms = q.split(" ");
+    const compact = terms.join("");
+    const results = q ? directory.filter(({name, initials, compact: full}) =>
+      full.includes(compact) || initials.startsWith(compact) ||
+      terms.every(term => name.includes(term))
+    ).sort((a,b) => {
+      const priority = entry => entry.name === q || entry.initials === compact ? 0 :
+        entry.name.startsWith(q) ? 1 : 2;
+      return priority(a) - priority(b);
+    }).map(entry => entry.item) : items;
     clearTilt();
-    $("#uSub",root).textContent = `${list.length} üniversite`;
-    pager.set(list);
+    $("#uSub",root).textContent = `${results.length} üniversite`;
+    pager.set(results, q ? Math.max(1, results.length) : 24);
   }
-  query.oninput = draw;
+  root.addEventListener("input", event => {
+    if (event.target === query) draw();
+  });
+  query.addEventListener("search", draw);
   draw();
 }
 
@@ -4162,7 +4188,7 @@ async function renderCandidateView() {
       const diff = now?.rank != null && prev?.rank != null ? now.rank - prev.rank : null;
       const trend = diff == null || diff === 0 ? "" : `<small class="aday-trend ${diff < 0 ? "up" : "down"}" title="${prev.year} başarı sırası: ${num(prev.rank)}">${diff < 0 ? "▲" : "▼"} ${num(Math.abs(diff))}</small>`;
       const past = (x.years || []).slice(1).map((y) => `<span title="${y.year}">${y.year}: ${num(y.score, 2)} · ${num(y.rank)}</span>`).join("");
-      return `<tr class="aday-row" data-aday-code="${esc(String(x.code || ""))}" tabindex="0" title="Ayrıntılar için tıkla"><td><div class="aday-name"><b>${esc(x.name)}</b>${x.code && (x.years || []).some((y) => y.score != null) ? `<button class="aday-netbtn" type="button" aria-label="${esc(x.name)}: kaç net yapmalıyım?" title="Kaç net yapmalıyım?">Kaç net?</button>` : ""}</div><div class="aday-tags"><span class="chip blue">${esc(x.score_type || "—")}</span>${x.language && x.language !== "Türkçe" ? `<span class="chip">${esc(x.language)}</span>` : ""}${x.scholarship !== "Ücretsiz" ? `<span class="chip gold">${esc(x.scholarship)}</span>` : ""}${x.level !== "Lisans" ? `<span class="chip">${esc(x.level)}</span>` : ""}${x.study && x.study !== "Örgün Öğretim" ? `<span class="chip">${esc(x.study)}</span>` : ""}</div>${past ? `<div class="aday-past">${past}</div>` : ""}</td>
+      return `<tr class="aday-row" aria-expanded="false" data-aday-code="${esc(String(x.code || ""))}" tabindex="0" title="Ayrıntılar için tıkla"><td><div class="aday-name"><b>${esc(x.name)}</b>${x.code && (x.years || []).some((y) => y.score != null) ? `<button class="aday-netbtn" type="button" aria-label="${esc(x.name)}: kaç net yapmalıyım?" title="Kaç net yapmalıyım?">Kaç net?</button>` : ""}</div><div class="aday-tags"><span class="chip blue">${esc(x.score_type || "—")}</span>${x.language && x.language !== "Türkçe" ? `<span class="chip">${esc(x.language)}</span>` : ""}${x.scholarship !== "Ücretsiz" ? `<span class="chip gold">${esc(x.scholarship)}</span>` : ""}${x.level !== "Lisans" ? `<span class="chip">${esc(x.level)}</span>` : ""}${x.study && x.study !== "Örgün Öğretim" ? `<span class="chip">${esc(x.study)}</span>` : ""}</div>${past ? `<div class="aday-past">${past}</div>` : ""}</td>
         <td>${num(now?.quota ?? x.quota)}${now?.placed != null ? `<small> / ${num(now.placed)}</small>` : ""}</td><td>${num(now?.score, 2)}</td><td>${num(now?.rank)}${trend}</td></tr>`;
     };
     // Ayrıntı: yıllara göre başarı sırası ve taban puan (Atlas'ın verdiği 4 yıl), doluluk, süre, ilçe, akreditasyon.
@@ -4174,14 +4200,14 @@ async function renderCandidateView() {
         .filter(([, , v]) => v).map(([ic, k, v]) => `<div class="aday-fact"><span class="aday-fact-ic" aria-hidden="true">${icon(ic)}</span><div><dt>${k}</dt><dd>${esc(String(v))}</dd></div></div>`).join("");
       const fillRows = ys.filter((y) => y.quota).map((y) => { const p = y.placed == null ? null : Math.min(100, Math.round(y.placed / y.quota * 100));
         return `<li><span>${y.year}</span><i role="presentation"><b style="--w:${p ?? 0}%"></b></i><em>${p == null ? "—" : `%${p}`}<small>${num(y.placed)} / ${num(y.quota)}</small></em></li>`; }).join("");
-      return `<tr class="aday-detail"><td colspan="4"><div class="aday-detail-box">
+      return `<tr class="aday-detail"><td colspan="4"><div class="aday-reveal"><div class="aday-clip"><div class="aday-detail-box">
         <dl class="aday-facts">${facts}</dl>
         <div class="aday-charts">${adayLine(ys.map((y) => ({ year: y.year, v: y.rank })), { title: "Başarı sırası", invert: true, num })}${adayLine(ys.map((y) => ({ year: y.year, v: y.score })), { title: "Taban puan", digits: 2, num })}
           ${fillRows ? `<figure class="aday-chart"><figcaption><b>Doluluk</b><span>yerleşen / kontenjan</span></figcaption><ul class="aday-bars">${fillRows}</ul></figure>` : ""}</div>
         ${(x.quotas || []).length ? `<div><div class="aday-yrs-h">Kontenjan ve yerleşme</div><table class="aday-quota"><thead><tr><th>Kontenjan türü</th><th>Kontenjan</th><th>Yerleşen</th></tr></thead><tbody>${x.quotas.map((q) => `<tr><td>${esc(q.name)}</td><td>${num(q.quota)}</td><td>${num(q.placed)}</td></tr>`).join("")}</tbody></table></div>` : ""}
         <div data-aday-nets="${esc(String(x.code || ""))}"><div class="aday-yrs-h">Son yerleşen adayın netleri</div><div class="loading-line"><span class="spinner"></span>YÖK Atlas'tan okunuyor…</div></div>
         ${(x.conditions || []).length ? `<details class="student-links"><summary>Programa yerleşme koşulları (${x.conditions.length})</summary><ol class="aday-cond">${x.conditions.map((c) => `<li><b>Koşul ${esc(c.code)}</b> ${esc(c.text)}</li>`).join("")}</ol></details>` : ""}
-        <div class="aday-links">${x.code ? `<a class="source-link" href="https://yokatlas.yok.gov.tr/detay/${encodeURIComponent(x.code)}" target="_blank" rel="noopener">${icon("external")}YÖK Atlas program sayfası · kod ${esc(String(x.code))}</a>` : ""}</div></div></td></tr>`;
+        <div class="aday-links">${x.code ? `<a class="source-link" href="https://yokatlas.yok.gov.tr/detay/${encodeURIComponent(x.code)}" target="_blank" rel="noopener">${icon("external")}YÖK Atlas program sayfası · kod ${esc(String(x.code))}</a>` : ""}</div></div></div></div></td></tr>`;
     };
     const sorters = { rank: (a, b) => (a.years?.[0]?.rank ?? 9e9) - (b.years?.[0]?.rank ?? 9e9), score: (a, b) => (b.years?.[0]?.score ?? -1) - (a.years?.[0]?.score ?? -1),
       quota: (a, b) => (b.years?.[0]?.quota ?? b.quota ?? 0) - (a.years?.[0]?.quota ?? a.quota ?? 0), name: (a, b) => a.name.localeCompare(b.name, "tr"),
@@ -4193,13 +4219,28 @@ async function renderCandidateView() {
       || '<p class="student-missing">Süzgece uyan program yok.</p>';
     hydrateIcons($("[data-aday-list]", box));
     $$(".aday-row", box).forEach((tr) => {
+      let panel, removal;
       const toggle = () => {
-        const open = tr.nextElementSibling?.classList.contains("aday-detail");
-        if (open) { tr.nextElementSibling.remove(); tr.classList.remove("open"); return; }
-        const x = all.find((p) => String(p.code) === tr.dataset.adayCode);
-        if (!x) return;
-        tr.insertAdjacentHTML("afterend", detail(x)); tr.classList.add("open"); hydrateIcons(tr.nextElementSibling);
-        loadAdayNets(tr.nextElementSibling, x.code);
+        const expanding = !tr.classList.contains("open");
+        clearTimeout(removal);
+        if (!panel) {
+          const x = all.find((p) => String(p.code) === tr.dataset.adayCode);
+          if (!x) return;
+          tr.insertAdjacentHTML("afterend", detail(x));
+          panel = tr.nextElementSibling;
+          hydrateIcons(panel);
+          loadAdayNets(panel, x.code);
+          // Commit the collapsed grid before starting its transition.
+          void panel.offsetHeight;
+        }
+        tr.classList.toggle("open", expanding);
+        tr.setAttribute("aria-expanded", String(expanding));
+        panel.inert = !expanding;
+        if (!expanding) {
+          const remove = () => { panel.remove(); panel = null; };
+          if (calmMotion()) remove();
+          else removal = setTimeout(remove, 430);
+        }
       };
       tr.onclick = toggle;
       tr.onkeydown = (e) => { if (e.target === tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(); } };
