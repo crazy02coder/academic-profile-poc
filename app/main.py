@@ -34,6 +34,7 @@ from .dedup import resolve
 from .discover import Profile, llm_enrich, locate, registrable
 from . import ai_settings
 from .llm import LLM, list_models
+from .openalex_twins import split_author_works
 from .sources import (crossref_works, openalex_by_doi, openalex_prefetch_authors, openalex_works, orcid_works,
                       scholar_works, yok_works)
 import httpx
@@ -470,6 +471,10 @@ async def pipeline(job: dict, data: JobIn):
             profile.observe("interests", sch["interests"], "scholar", profile.links.get("scholar", ""))
         if not profile.get("interests") and meta.get("scholar", {}).get("interests"):
             profile.set("interests", meta["scholar"]["interests"], "scholar", profile.links.get("scholar", ""))
+        try:
+            records.extend(await asyncio.wait_for(split_author_works(records, profile, meta.get("openalex"), log), 60))
+        except Exception as exc:  # noqa: BLE001
+            await log("publications", "warning", f"OpenAlex bölünmüş yazar kayıtları bakılamadı ({type(exc).__name__}).")
         try:
             records.extend(await openalex_by_doi(records, profile.name or profile.query_name, log))
         except Exception as exc:  # noqa: BLE001

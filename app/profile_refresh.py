@@ -10,6 +10,7 @@ from collections import Counter
 from . import identity, industry, patents, person_page, publication_status, quartiles, trsources, wos, wos_enrichment
 from .discover import Fact, Profile, locate
 from .dedup import resolve
+from .openalex_twins import split_author_works
 from .sources import crossref_works, openalex_by_doi, openalex_works, orcid_works, scholar_works, yok_works
 from .text import doi_key, fold, title_key
 
@@ -445,6 +446,11 @@ async def collect(old: dict, sections: set[str], sources: set[str], llm, log) ->
         else:
             p.yok.pop("tr_projects", None)
     if "openalex" in selected and records:
+        try:
+            records.extend(await asyncio.wait_for(
+                split_author_works(records, p, source_meta.get("openalex"), log, known=old.get("publications") or []), 60))
+        except Exception as exc:
+            await warn(f"OpenAlex bölünmüş yazar kayıtları bakılamadı ({type(exc).__name__}).")
         try:
             records.extend(await asyncio.wait_for(openalex_by_doi(records, p.name, log), 60))
         except Exception as exc:
