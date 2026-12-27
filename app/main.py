@@ -1335,6 +1335,19 @@ async def patents_job(jid: str):
     return {"enabled": True, "patents": found, "patents_v": patents.VERSION}
 
 
+@app.get("/api/jobs/{jid}/status")
+async def job_status(jid: str):
+    """Step messages of a running extraction as plain JSON, for programs that cannot follow the event stream."""
+    job = JOBS.get(jid)
+    if not job:
+        if not _result_for(jid):
+            raise HTTPException(404)
+        return {"done": True, "error": "", "events": []}
+    logs = [e for e in job["events"] if e.get("type") == "log"]
+    return {"done": job["done"], "error": next((e.get("message", "") for e in job["events"] if e.get("type") == "error"), ""),
+            "events": logs[-40:], "result_id": (job.get("result") or {}).get("job_id") or jid}
+
+
 @app.get("/api/jobs/{jid}/events")
 async def events(jid: str, request: Request):
     job = JOBS.get(jid)
