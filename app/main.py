@@ -1644,13 +1644,36 @@ async def _yok_photo_bytes(guid: str) -> bytes | None:
 async def yok_photo(guid: str):
     """YÖK Akademik'teki profil fotoğrafı (iş birliği kartları için); oturum boyunca bellekte saklanır."""
     from fastapi.responses import Response
-    from . import yokdir
+    from . import people_photos
     if not re.fullmatch(r"[A-Za-z0-9-]{8,64}", guid):
         raise HTTPException(422, "Geçersiz kimlik.")
-    raw = await _yok_photo_bytes(guid)
+    raw = await asyncio.to_thread(people_photos.stored, guid)
+    if raw is None:
+        raw = await _yok_photo_bytes(guid)
+        if raw:
+            await asyncio.to_thread(people_photos.keep, guid, raw)
     if not raw:
         raise HTTPException(404, "Fotoğraf okunamadı." if raw is None else "Fotoğraf yok.")
-    return Response(raw, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+    kind = "image/png" if raw[:4] == b"\x89PNG" else "image/webp" if raw[8:12] == b"WEBP" else "image/jpeg"
+    return Response(raw, media_type=kind, headers={"Cache-Control": "max-age=86400"})
+
+
+class PersonFace(BaseModel):
+    name: str = Field(min_length=3, max_length=200)
+    university: str = Field(default="", max_length=200)
+    orcid: str = Field(default="", max_length=80)
+    yok_id: str = Field(default="", max_length=64)
+
+
+class PeopleFaces(BaseModel):
+    people: list[PersonFace] = Field(max_length=80)
+
+
+@app.post("/api/people/photos")
+async def people_faces(body: PeopleFaces):
+    """Which of these people have a portrait; missing ones are read in the background, so the caller may ask again."""
+    from . import people_photos
+    return {"items": await people_photos.look([p.model_dump() for p in body.people])}
 
 
 @app.get("/api/whatsapp/contacts")
@@ -3406,13 +3429,13 @@ async def university_department_staff(uid: str, faculty: str = Query(default="",
 
 @app.get("/api/universities/{uid}/site-photos")
 async def university_site_photos(uid: str, faculty: str = Query(default="", max_length=200),
-                                 department: str = Query(default="", max_length=200)):
+                                 department: str = Query(default="", max_length=200), background: bool = False):
     """YÖK kadrosundaki kişilerin fotoğrafları: bölümün (yoksa fakültenin) kendi sayfasındaki kişi kartlarından,
     ad eşleşmesiyle. YÖK'e istek atmaz. {"photos": {ad: foto adresi}, "urls": {ad: profil sayfası}}."""
     if not re.fullmatch(r"[a-z0-9-]{1,120}", uid) or not faculty:
         raise HTTPException(422, "Geçersiz istek.")
     try:
-        deps = await university_site_departments(uid, faculty)
+        deps = await university_site_departments(uid, faculty, background)
     except HTTPException:
         return {"photos": {}, "urls": {}}
     dep = max(deps["departments"], key=lambda x: _unit_score(department, x["name"]), default=None) if department else None
