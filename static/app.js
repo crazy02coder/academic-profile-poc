@@ -4162,7 +4162,7 @@ async function renderCandidateView() {
       const diff = now?.rank != null && prev?.rank != null ? now.rank - prev.rank : null;
       const trend = diff == null || diff === 0 ? "" : `<small class="aday-trend ${diff < 0 ? "up" : "down"}" title="${prev.year} başarı sırası: ${num(prev.rank)}">${diff < 0 ? "▲" : "▼"} ${num(Math.abs(diff))}</small>`;
       const past = (x.years || []).slice(1).map((y) => `<span title="${y.year}">${y.year}: ${num(y.score, 2)} · ${num(y.rank)}</span>`).join("");
-      return `<tr class="aday-row" data-aday-code="${esc(String(x.code || ""))}" tabindex="0" title="Ayrıntılar için tıkla"><td><b>${esc(x.name)}</b><div class="aday-tags"><span class="chip blue">${esc(x.score_type || "—")}</span>${x.language && x.language !== "Türkçe" ? `<span class="chip">${esc(x.language)}</span>` : ""}${x.scholarship !== "Ücretsiz" ? `<span class="chip gold">${esc(x.scholarship)}</span>` : ""}${x.level !== "Lisans" ? `<span class="chip">${esc(x.level)}</span>` : ""}${x.study && x.study !== "Örgün Öğretim" ? `<span class="chip">${esc(x.study)}</span>` : ""}</div>${past ? `<div class="aday-past">${past}</div>` : ""}</td>
+      return `<tr class="aday-row" data-aday-code="${esc(String(x.code || ""))}" tabindex="0" title="Ayrıntılar için tıkla"><td><div class="aday-name"><b>${esc(x.name)}</b>${x.code && (x.years || []).some((y) => y.score != null) ? `<button class="aday-netbtn" type="button" aria-label="${esc(x.name)}: kaç net yapmalıyım?" title="Kaç net yapmalıyım?">Kaç net?</button>` : ""}</div><div class="aday-tags"><span class="chip blue">${esc(x.score_type || "—")}</span>${x.language && x.language !== "Türkçe" ? `<span class="chip">${esc(x.language)}</span>` : ""}${x.scholarship !== "Ücretsiz" ? `<span class="chip gold">${esc(x.scholarship)}</span>` : ""}${x.level !== "Lisans" ? `<span class="chip">${esc(x.level)}</span>` : ""}${x.study && x.study !== "Örgün Öğretim" ? `<span class="chip">${esc(x.study)}</span>` : ""}</div>${past ? `<div class="aday-past">${past}</div>` : ""}</td>
         <td>${num(now?.quota ?? x.quota)}${now?.placed != null ? `<small> / ${num(now.placed)}</small>` : ""}</td><td>${num(now?.score, 2)}</td><td>${num(now?.rank)}${trend}</td></tr>`;
     };
     // Ayrıntı: yıllara göre başarı sırası ve taban puan (Atlas'ın verdiği 4 yıl), doluluk, süre, ilçe, akreditasyon.
@@ -4202,7 +4202,9 @@ async function renderCandidateView() {
         loadAdayNets(tr.nextElementSibling, x.code);
       };
       tr.onclick = toggle;
-      tr.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
+      tr.onkeydown = (e) => { if (e.target === tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(); } };
+      const plan = $(".aday-netbtn", tr);  // net planner (nets.js); the row itself must not open
+      if (plan) plan.onclick = (e) => { e.stopPropagation(); const x = all.find((p) => String(p.code) === tr.dataset.adayCode); if (x) openNetPlan(x, plan); };
     });
   };
   draw();

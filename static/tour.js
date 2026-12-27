@@ -201,6 +201,7 @@
     { sel: "#candidateView .aday-filters", side: "bottom", title: "Süzgeçler", text: "Programları adıyla arayabilir, puan türüne (SAY, EA, SÖZ, DİL) ve düzeye göre süzebilir, başarı sırasına ya da puana göre sıralayabilirsiniz." },
     { sel: "#candidateView [data-aday-list]", side: "top", title: "Program listesi", text: "Programlar fakültelere göre gruplanır. Her satırda taban puan, başarı sırası, kontenjan, öğretim dili ve burs durumu yer alır." },
     { sel: "#candidateView .aday-table tbody tr, #candidateView .aday-row", side: "top", title: "Bir program", text: "Satıra basınca önceki yılların puanları, kontenjanın nasıl dolduğu ve programın YÖK Atlas sayfası açılır." },
+    { sel: "#candidateView .aday-netbtn", side: "left", title: "Kaç net yapmalıyım?", text: "Son yerleşen adayın netleri açılır. Bir dersin netini düşürünce hangi TYT ya da AYT dersinden kaç net çıkarmanız gerektiğini söyler." },
 
     { pre: audience("news"), sel: menuFor('.audience-tabs [data-audience="news"]'), side: "bottom", title: "Haberler", text: "Üniversitenin kendi sitesindeki ve basındaki güncel haberler." },
     { sel: "#uniNews .card, #uniNews", side: "top", wait: 9000, title: "Haber listesi", text: "Bir habere basınca kısa özeti, tarihi ve kaynağı açılır; tamamı haberin kendi sayfasında okunur." },

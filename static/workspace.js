@@ -112,6 +112,7 @@
     if (cover) cover.insertAdjacentHTML("afterbegin",`<div class="iz-label">${icon(ic)}${label}</div>${plate(kind)}`);
   };
   const panels=[
+    [".np","trend","Net hesabı"],
     [".m-title","book","Yayın ayrıntıları"],[".pat-modal","file","Patent belgesi"],
     [".project-modal","layers","Proje ve araştırma"],[".firm-publications, [data-firm-loading]","users","Akademisyen yayınları"],
     ['.reading-head [data-icon="award"]',"award","Puan ayrıntıları"],
