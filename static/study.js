@@ -217,7 +217,7 @@ async function viewThesis(params) {
   bar.onclick = (e) => { const b = e.target.closest("[data-tzt]"); if (b) open(b.dataset.tzt); };
   bar.onkeydown = (e) => { if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return; e.preventDefault(); open(now === "iz" ? "yapi" : "iz"); $(`[data-tzt="${now}"]`, bar).focus(); };
   thesisPane($("#tzp-yapi"), ids.yapi, { url: "/api/thesis-check/", steps: TZ_STEPS, first: "read", note: "Uzun tezlerde birkaç dakika sürebilir. Bu sayfa açık kalsın.", again: "#/tez-kontrol", form: (el) => drawThesisForm(el, ids), draw: drawThesis });
-  thesisPane($("#tzp-iz"), ids.iz, { url: "/api/ai-trace/", steps: IZ_STEPS, first: "wait", note: "Tezler sırayla incelenir. Bu sayfa açık kalsın.", again: "#/tez-kontrol?sekme=iz", form: (el) => drawTraceForm(el, ids), draw: drawTrace });
+  thesisPane($("#tzp-iz"), ids.iz, { url: "/api/ai-trace/", steps: IZ_STEPS, first: "wait", art: izSheet("reading"), note: "Tezler sırayla incelenir. Bu sayfa açık kalsın.", again: "#/tez-kontrol?sekme=iz", form: (el) => drawTraceForm(el, ids), draw: drawTrace });
 }
 const thesisHash = (ids, tab) => {
   const q = new URLSearchParams(Object.entries({ id: ids.yapi, iz: ids.iz, sekme: tab === "iz" ? "iz" : "" }).filter(([, v]) => v)).toString();
@@ -247,7 +247,7 @@ function tzScan(stage, old, next, forward) {
 
 async function thesisPane(out, id, o) {
   if (!id) { o.form(out); return; }
-  const steps = (stage) => { out.innerHTML = `<div class="card st-wait">${studySteps(o.steps, stage)}<p>${o.note}</p></div>`; hydrateIcons(out); };
+  const steps = (stage) => { out.innerHTML = `<div class="card st-wait ${o.art ? "has-art" : ""}">${o.art || ""}<div>${studySteps(o.steps, stage)}<p>${o.note}</p></div></div>`; hydrateIcons(out); };
   steps(o.first);
   let shown = o.first, r;
   try { r = await studyPoll(`${o.url}${encodeURIComponent(id)}`, () => out.isConnected, (stage) => { if (stage !== shown) { shown = stage; steps(stage); } }); }
@@ -353,13 +353,15 @@ function drawThesis(out, r, id) {
 
 // ------------------------------------------------------------------ wording that resembles a language model
 const IZ_STEPS = [["wait", "Sıra bekleniyor"], ["read", "Paragraflar inceleniyor"]];
+// A small page with two marked lines; a light runs down it while a thesis is being read.
+const izSheet = (cls = "") => `<span class="tz-sheet tzi-scan ${cls}" aria-hidden="true"><i></i><i></i><i class="high"></i><i></i><i class="mid"></i><i></i><i></i><u></u></span>`;
 const IZ_LEVEL = { high: "Belirgin iz", mid: "Belirsiz", low: "Düşük" };
 
 function drawTraceForm(out, ids) {
   out.innerHTML = `<form class="tz-form" id="izForm">
-      <label class="tz-drop" data-iz-drop><input type="file" accept=".pdf,.docx"><span class="tz-sheet" aria-hidden="true">${icon("sparkle")}</span><b>Tezini buraya bırak ya da seç</b><small>PDF ya da Word (.docx), en çok 40 MB</small></label>
-      <div class="tz-side iz-side"><div><h2>Paragraf paragraf bakılır</h2><p>Tez 120-250 kelimelik parçalara ayrılır. Her parçanın dili, yapay zekâ metinlerine ne kadar benzediğine göre işaretlenir.</p>
-          <ul class="iz-key">${Object.entries({ high: "Yapay zekâ metnine açıkça benziyor", mid: "İki yöne de yorulabilir", low: "Belirgin bir benzerlik görülmedi" }).map(([k, t]) => `<li class="${k}"><i aria-hidden="true"></i><b>${IZ_LEVEL[k]}</b><span>${t}</span></li>`).join("")}</ul></div>
+      <label class="tz-drop" data-iz-drop><input type="file" accept=".pdf,.docx">${izSheet()}<b>Tezini buraya bırak ya da seç</b><small>PDF ya da Word (.docx), en çok 40 MB</small></label>
+      <div class="tz-side tzi-side"><div><h2>Paragraf paragraf bakılır</h2><p>Tez 120-250 kelimelik parçalara ayrılır. Her parçanın dili, yapay zekâ metinlerine ne kadar benzediğine göre işaretlenir.</p>
+          <ul class="tzi-key">${Object.entries({ high: "Yapay zekâ metnine açıkça benziyor", mid: "İki yöne de yorulabilir", low: "Belirgin bir benzerlik görülmedi" }).map(([k, t]) => `<li class="${k}"><i aria-hidden="true"></i><b>${IZ_LEVEL[k]}</b><span>${t}</span></li>`).join("")}</ul></div>
         <button class="btn primary" type="submit">${icon("search")}Tezi incele</button></div></form>
     <section class="tz-what"><div><h2>Ne kadar güvenilir?</h2><p>Tek başına kanıt değildir. İnsan yazısı da işaretlenebilir, yapay zekâ metni de gözden kaçabilir. Sonucu taslaklar, notlar ve yazarla konuşarak değerlendir.</p><p>Yalnız Türkçe metinde çalışır. İntihal taraması yapmaz.</p></div>
       <div><h2>Dosyana ne olur?</h2><p>İnceleme bu sunucuda yapılır; metin hiçbir yapay zekâ hizmetine gönderilmez ve diske yazılmaz. Sonucu metnin üstünde gösterebilmek için okunan metin iki saat bellekte durur, istersen hemen silebilirsin.</p></div></section>`;
@@ -378,21 +380,57 @@ function drawTraceForm(out, ids) {
   };
 }
 
+// The ring fills, the map lights up in reading order, markings are drawn when they come into view and the side strip follows the reader.
+function izMotion(out, r) {
+  if (!("IntersectionObserver" in window)) return;
+  const bars = $$(".tzi-bars i", out), now = $(".tzi-now", out), rows = $$(".tzi-pass", out), at = (el) => Number(el.id.slice(3));
+  const show = (i) => {
+    const x = r.parts[i];
+    bars.forEach((b, n) => b.classList.toggle("on", n === i));
+    now.className = `tzi-now ${x.level}`;
+    $("b", now).textContent = `%${x.percent}`; $("span", now).textContent = IZ_LEVEL[x.level]; $("small", now).textContent = x.chapter;
+  };
+  show(0);
+  const spy = new IntersectionObserver((list) => list.forEach((e) => { if (e.isIntersecting) show(at(e.target)); }), { rootMargin: "-42% 0px -57% 0px" });
+  rows.forEach((el) => spy.observe(el));
+  out.classList.toggle("ink", !calmMotion());
+  if (calmMotion()) return;
+  const ring = $(".tzi-ring", out), label = $("b", ring), high = r.share.high, both = high + r.share.mid;
+  const paint = (k) => { ring.style.setProperty("--a", `${high * k}%`); ring.style.setProperty("--b", `${both * k}%`); label.textContent = `%${Math.round(high * k)}`; };
+  const fill = () => {
+    const from = performance.now();
+    const step = (t) => { const p = Math.min(1, Math.max(0, (t - from) / 1100)); paint(1 - (1 - p) ** 3); if (p < 1 && ring.isConnected) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  };
+  const gap = Math.min(45, 1100 / r.parts.length);
+  $$(".tzi-row button", out).forEach((b) => b.style.setProperty("--d", `${Math.round(300 + Number(b.dataset.izGo) * gap)}ms`));
+  paint(0);
+  const seen = new IntersectionObserver((list) => list.forEach((e) => {
+    if (!e.isIntersecting) return;
+    seen.unobserve(e.target);
+    if (e.target === ring) { fill(); out.classList.add("lit"); } else e.target.classList.add("seen");
+  }), { rootMargin: "0px 0px -18% 0px" });
+  seen.observe(ring);
+  rows.filter((el) => !el.classList.contains("low")).forEach((el) => seen.observe(el));
+}
+
 function drawTrace(out, r, id) {
   const place = (x, i) => r.paged ? `${r.exact_pages ? "" : "yaklaşık "}${r.kind === "pdf" ? "PDF sayfası" : "sayfa"} ${x.page}` : `${i + 1}. paragraf`;
   const count = (k) => r.parts.filter((x) => x.level === k).length, marked = r.parts.map((x, i) => [x, i]).filter(([x]) => x.level !== "low");
   const body = (x) => x.sentences.map((t, i) => x.marks.includes(i) ? `<mark>${esc(t)}</mark>` : esc(t)).join(" ");
-  const pass = (x, i) => `<article class="iz-pass ${x.level}" id="iz-${i}" tabindex="-1"><div><b>%${x.percent}</b><span>${IZ_LEVEL[x.level]}</span><small>${place(x, i)}</small></div><p>${body(x)}</p></article>`;
-  out.innerHTML = `<section class="card tz-panel tz-sum"><header><div class="iz-head"><div class="iz-ring" role="img" aria-label="Belirgin iz yüzde ${r.share.high}, belirsiz yüzde ${r.share.mid}, düşük yüzde ${r.share.low}" style="--a:${r.share.high}%;--b:${r.share.high + r.share.mid}%"><b>%${r.share.high}</b></div>
-        <div><h2>${r.share.high ? "yapay zekâ izi" : "Belirgin yapay zekâ izi yok"}</h2><p>${esc(r.name)}. ${fmtNum(r.passages)} paragraf, ${fmtNum(r.words)} kelime incelendi.${r.foreign ? ` Türkçe olmayan ${fmtNum(r.foreign)} parça atlandı.` : ""}</p></div></div>
+  const pass = (x, i) => `<article class="tzi-pass ${x.level}" id="iz-${i}" tabindex="-1"><div><b>%${x.percent}</b><span>${IZ_LEVEL[x.level]}</span><small>${place(x, i)}</small></div><p>${body(x)}</p></article>`;
+  out.innerHTML = `<section class="card tz-panel tz-sum"><header><div class="tzi-head"><div class="tzi-ring" role="img" aria-label="Belirgin iz yüzde ${r.share.high}, belirsiz yüzde ${r.share.mid}, düşük yüzde ${r.share.low}" style="--a:${r.share.high}%;--b:${r.share.high + r.share.mid}%"><b>%${r.share.high}</b></div>
+        <div><h2>${r.share.high ? "Belirgin yapay zekâ izi" : "Belirgin yapay zekâ izi yok"}</h2><p>${esc(r.name)}. ${fmtNum(r.passages)} paragraf, ${fmtNum(r.words)} kelime incelendi.${r.foreign ? ` Türkçe olmayan ${fmtNum(r.foreign)} parça atlandı.` : ""}</p></div></div>
       <div class="st-bar"><button class="btn sm primary" type="button" data-iz-word>${icon("download")}Raporu indir</button><a class="btn sm" href="#/tez-kontrol?sekme=iz">${icon("refresh")}Yeni inceleme</a><button class="btn sm ghost" type="button" data-iz-del>${icon("trash")}Sonucu sil</button></div></header>
-    <ul class="iz-sums">${["high", "mid", "low"].map((k) => `<li class="${k}"><i aria-hidden="true"></i><b>%${r.share[k]}</b><span>${IZ_LEVEL[k]}</span><small>${fmtNum(count(k))} paragraf</small></li>`).join("")}</ul>
+    <ul class="tzi-sums">${["high", "mid", "low"].map((k) => `<li class="${k}"><i aria-hidden="true"></i><b>%${r.share[k]}</b><span>${IZ_LEVEL[k]}</span><small>${fmtNum(count(k))} paragraf</small></li>`).join("")}</ul>
     <h3>Nerede?</h3><p class="faint">Her kutu bir paragraftır, içindeki sayı yapay zekâ metnine benzerlik yüzdesidir. Basınca metindeki yerine gider.</p>
-    ${r.chapters.map((c) => `<div class="iz-row"><span>${esc(c.title)}<small>${c.high ? `%${c.high} belirgin` : c.mid ? `%${c.mid} belirsiz` : "düşük"}</small></span><div>${r.parts.map((x, i) => x.chapter !== c.title ? "" : `<button type="button" class="${x.level}" data-iz-go="${i}" aria-label="Yüzde ${x.percent}, ${IZ_LEVEL[x.level]}, ${place(x, i)}">${x.percent}</button>`).join("")}</div></div>`).join("")}
-    <p class="iz-note">${icon("info")}<span><b>Bu sonuç tek başına kanıt değildir.</b> Denememizde insan yazısı her 100 paragraftan yaklaşık ${r.measured.false_high} tanesi yanlışlıkla “belirgin iz”, ${r.measured.false_any} tanesi en az “belirsiz” çıktı. Ayar eski makale metinleri ve Gemini yazılarıyla yapıldı; teknik rapor gibi başka türlerde yanılma payı daha yüksek olabilir, elle düzeltilmiş metin de gözden kaçabilir.</span></p></section>
-  <section class="card tz-panel iz-text" data-iz-text><header><div><h2>Metin</h2><p>Altı çizili cümleler, paragrafın yüzdesini en çok yükselten cümlelerdir.</p></div>${marked.length ? `<label class="iz-only"><input type="checkbox" data-iz-only><span>Yalnız işaretlenenler</span></label>` : ""}</header>
-    ${r.chapters.map((c) => `<div class="iz-chap ${c.high || c.mid ? "" : "low"}"><h3>${esc(c.title)}</h3>${r.parts.map((x, i) => x.chapter === c.title ? pass(x, i) : "").join("")}</div>`).join("")}</section>`;
+    ${r.chapters.map((c) => `<div class="tzi-row"><span>${esc(c.title)}<small>${c.high ? `%${c.high} belirgin` : c.mid ? `%${c.mid} belirsiz` : "düşük"}</small></span><div>${r.parts.map((x, i) => x.chapter !== c.title ? "" : `<button type="button" class="${x.level}" data-iz-go="${i}" aria-label="Yüzde ${x.percent}, ${IZ_LEVEL[x.level]}, ${place(x, i)}">${x.percent}</button>`).join("")}</div></div>`).join("")}
+    <p class="tzi-note">${icon("info")}<span><b>Bu sonuç tek başına kanıt değildir.</b> Denememizde insan yazısı her 100 paragraftan yaklaşık ${r.measured.false_high} tanesi yanlışlıkla “belirgin iz”, ${r.measured.false_any} tanesi en az “belirsiz” çıktı. Ayar eski makale metinleri ve Gemini yazılarıyla yapıldı; teknik rapor gibi başka türlerde yanılma payı daha yüksek olabilir, elle düzeltilmiş metin de gözden kaçabilir.</span></p></section>
+  <section class="card tz-panel tzi-text" data-iz-text><header><div><h2>Metin</h2><p>Altı çizili cümleler, paragrafın yüzdesini en çok yükselten cümlelerdir.</p></div>${marked.length ? `<label class="tzi-only"><input type="checkbox" data-iz-only><span>Yalnız işaretlenenler</span></label>` : ""}</header>
+    <div class="tzi-cols"><div>${r.chapters.map((c) => `<div class="tzi-chap ${c.high || c.mid ? "" : "low"}"><h3>${esc(c.title)}</h3>${r.parts.map((x, i) => x.chapter === c.title ? pass(x, i) : "").join("")}</div>`).join("")}</div>
+      <aside class="tzi-rail" aria-hidden="true"><div class="tzi-now"><b></b><span></span><small></small></div><div class="tzi-bars">${r.parts.map((x, i) => `<i class="${x.level}" data-iz-go="${i}" style="flex-grow:${x.words}"></i>`).join("")}</div></aside></div></section>`;
   hydrateIcons(out);
+  izMotion(out, r);
   const only = $("[data-iz-only]", out);
   if (only) only.onchange = () => $("[data-iz-text]", out).classList.toggle("only", only.checked);
   out.onclick = async (e) => {
@@ -401,6 +439,7 @@ function drawTrace(out, r, id) {
       const row = $(`#iz-${cell.dataset.izGo}`), only = $("[data-iz-only]", out);
       if (only?.checked && row.classList.contains("low")) { only.checked = false; only.onchange(); }
       row.scrollIntoView({ behavior: calmMotion() ? "auto" : "smooth", block: "center" }); row.focus({ preventScroll: true });
+      if (out.classList.contains("ink")) { row.classList.remove("seen"); void row.offsetWidth; row.classList.add("seen"); } // draw the marking again where the reader lands
     } else if (e.target.closest("[data-iz-word]")) {
       saveDocx(`Yapay zekâ izi raporu ${r.name.replace(/\.\w+$/, "")}`, [{ h: 1, text: `Yapay zekâ izi raporu: ${r.name}` }, { text: `${r.passages} paragraf, ${r.words} kelime. Belirgin iz %${r.share.high}, belirsiz %${r.share.mid}, düşük %${r.share.low}.` },
         { text: `Bu sonuç tek başına kanıt değildir. Denemede insan yazısı her 100 paragraftan yaklaşık ${r.measured.false_high} tanesi yanlışlıkla belirgin iz olarak işaretlendi.` }, { h: 2, text: "Bölümler" }, ...r.chapters.map((c) => ({ text: `${c.title}: belirgin %${c.high}, belirsiz %${c.mid}` })),
