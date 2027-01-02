@@ -18,7 +18,7 @@ from functools import lru_cache
 
 from .config import ROOT
 from .text import clean, fold
-from .thesis_check import CAPTION, KEEP, ThesisError, outline, read_file
+from .thesis_check import BACK, CAPTION, KEEP, ThesisError, _kind, outline, read_file
 
 log = logging.getLogger(__name__)
 MODEL = ROOT / "app" / "criteria" / "ai_trace.json.gz"
@@ -94,53 +94,90 @@ def _lines(page: str, running: set[str]) -> list[str]:
     return out
 
 
+def _chapter_lines(doc: dict, tree: dict) -> list[tuple[str, int, list[str]]]:
+    """(chapter, page, lines) in reading order. A chapter starts at its heading line, so files without page breaks are cut correctly too."""
+    pages, (first, end) = doc["pages"], tree["body"]
+    chapters = [(c["title"], c["page"] - 1, fold(c["title"])) for c in tree["chapters"]]
+    size, done = sum(len(p) for p in pages) or 1, sum(len(p) for p in pages[:first])
+    out, current = [], "" if chapters else "Metin"
+    for i in range(first, min(len(pages), end + 1)):
+        if i in tree["toc"]:
+            done += len(pages[i])
+            continue
+        lines = pages[i].splitlines()
+        keys = [fold(x) for x in lines]
+        here = {key: title for title, page, key in chapters if page == i}
+        lost = [title for key, title in here.items() if key not in keys]
+        current = lost[-1] if lost else current
+        held: list[str] = []
+        for line, key in zip(lines, keys):
+            done += len(line) + 1
+            if len(line) < 90 and done > size * .4 and _kind(re.sub(r"^[\d.\s]+", "", line), BACK) == "kaynaklar":
+                return [*out, (current, i, held)]
+            if key in here:
+                out.append((current, i, held))
+                current, held = here[key], []
+            else:
+                held.append(line)
+        if i == end and end > first and tree["refs"] is not None:
+            break  # the reference list begins somewhere on this page but its heading was not read as a line
+        out.append((current, i, held))
+    return out
+
+
 def passages(doc: dict, tree: dict) -> tuple[list[dict], int]:
     """Running text of the abstract and the chapters, cut at sentence ends. Also returns how many passages were not Turkish."""
     pages = doc["pages"]
-    edge = Counter(fold(x) for p in pages for x in {*[clean(y) for y in p.splitlines() if clean(y)][:2], *[clean(y) for y in p.splitlines() if clean(y)][-2:]})
+    edge = Counter(k for p in pages for k in {fold(x) for x in (lambda y: y[:2] + y[-2:])([clean(x) for x in p.splitlines() if clean(x)])})
     running = {k for k, n in edge.items() if k and n > max(3, len(pages) * .04)}
-    first, end = tree["body"]
-    spans = [("Özet", r["page"], r["page"] + 1) for r in tree["rows"] if r["front"] == "ozet" and r["page"] < first][:1]
-    chapters = tree["chapters"] or [{"title": "Metin", "page": first + 1, "pages": max(1, end - first)}]
-    for i, c in enumerate(chapters):
-        stop = chapters[i + 1]["page"] - 1 if i + 1 < len(chapters) else end
-        spans.append((c["title"], c["page"] - 1, max(stop, c["page"])))
-    out, foreign, used = [], 0, set()
-    for title, start, stop in spans:
-        sentences: list[tuple[str, int]] = []
-        for i in range(start, min(stop, len(pages))):
-            if i in used or i in tree["toc"]:
-                continue
-            used.add(i)
-            text = re.sub(r"(\w)-\s+(?=[a-zçğıöşü])", r"\1", " ".join(_lines(pages[i], running)))
-            for s in re.split(r"(?<=[.!?…])\s+(?=[A-ZÇĞİÖŞÜ“\"])", text):
-                if s:
-                    sentences.append((s, i + 1))
-        held: list[tuple[str, int]] = []
-
-        def close():
-            nonlocal foreign
-            text = " ".join(s for s, _ in held)
-            words = text.split()
-            if len(words) >= LEAST:
-                if len(_TURKISH.findall(text)) / len(words) < .035:
-                    foreign += 1
-                else:
-                    out.append({"chapter": title, "page": held[0][1], "words": len(words), "text": text})
-            held.clear()
+    blocks = [("Özet", r["page"], pages[r["page"]].splitlines()) for r in tree["rows"] if r["front"] == "ozet" and r["page"] < tree["body"][0]][:1]
+    spans: dict[str, list[tuple[str, int]]] = {}
+    for title, page, lines in blocks + _chapter_lines(doc, tree):
+        if not title:
+            continue  # cover page before the first chapter
+        text = re.sub(r"(\w)-\s+(?=[a-zçğıöşü])", r"\1", " ".join(_lines("\n".join(lines), running)))
+        spans.setdefault(title, []).extend((s, page + 1) for s in re.split(r"(?<=[.!?…])\s+(?=[A-ZÇĞİÖŞÜ“\"])", text) if s)
+    out, foreign = [], 0
+    for title, sentences in spans.items():
+        groups: list[list[tuple[str, int]]] = [[]]
         count = 0
         for sentence, page in sentences:
             size = len(sentence.split())
-            if count and count + size > MOST:
-                close()
+            if count and (count + size > MOST or count >= 200):
+                groups.append([])
                 count = 0
-            held.append((sentence, page))
+            groups[-1].append((sentence, page))
             count += size
-            if count >= 200:
-                close()
-                count = 0
-        close()
+        if len(groups) > 1 and count < LEAST:  # share a short ending with the passage before it instead of dropping it
+            last = groups.pop()
+            rows = groups.pop() + last
+            half, run, cut = sum(len(x.split()) for x, _ in rows) / 2, 0, 0
+            while run < half and cut < len(rows) - 1:
+                run += len(rows[cut][0].split())
+                cut += 1
+            groups += [rows[:cut], rows[cut:]]
+        for rows in groups:
+            words = sum(len(s.split()) for s, _ in rows)
+            if words < LEAST:
+                continue
+            if len(_TURKISH.findall(" ".join(s for s, _ in rows))) / words < .035:
+                foreign += 1
+            else:
+                out.append({"chapter": title, "page": rows[0][1], "words": words, "sentences": [s for s, _ in rows]})
     return out, foreign
+
+
+def _weigh(part: dict) -> None:
+    """Adds the percentage, the level and the sentences without which the passage would look clearly more human."""
+    m, sentences = model(), part["sentences"]
+    value = score(" ".join(sentences))
+    part["percent"] = min(99, max(1, round(100 / (1 + math.exp(-(m["slope"] * value + m["offset"]))))))
+    part["level"] = "high" if value >= m["high"] else "mid" if value >= m["mid"] else "low"
+    part["marks"] = []
+    if part["level"] != "low" and len(sentences) > 1:
+        gains = [(value - score(" ".join(sentences[:i] + sentences[i + 1:])), i) for i in range(len(sentences))]
+        top = sorted((g for g in gains if g[0] > 0), reverse=True)[:max(1, round(len(sentences) * .4))]
+        part["marks"] = sorted(i for _, i in top)
 
 
 def analyse(name: str, raw: bytes) -> dict:
@@ -150,10 +187,8 @@ def analyse(name: str, raw: bytes) -> dict:
     if not parts:
         raise ThesisError("İncelenecek uzunlukta Türkçe paragraf bulunamadı. Yöntem yalnız Türkçe metinde çalışır." if foreign
                           else "İncelenecek uzunlukta paragraf bulunamadı.")
-    m = model()
     for p in parts:
-        value = score(p["text"])
-        p["level"] = "high" if value >= m["high"] else "mid" if value >= m["mid"] else "low"
+        _weigh(p)
     total = sum(p["words"] for p in parts)
     share = {k: round(100 * sum(p["words"] for p in parts if p["level"] == k) / total) for k in ("high", "mid")}
     share["low"] = max(0, 100 - share["high"] - share["mid"])
@@ -162,9 +197,10 @@ def analyse(name: str, raw: bytes) -> dict:
         rows = [p for p in parts if p["chapter"] == title]
         words = sum(p["words"] for p in rows)
         chapters.append({"title": title, "count": len(rows), "words": words, **{k: round(100 * sum(p["words"] for p in rows if p["level"] == k) / words) for k in ("high", "mid")}})
-    return {"name": name, "kind": doc["kind"], "exact_pages": doc["exact_pages"], "pages": len(doc["pages"]), "words": total, "passages": len(parts),
-            "foreign": foreign, "share": share, "chapters": chapters, "measured": m["measured"],
-            "parts": [{k: p[k] for k in ("chapter", "page", "words", "level")} | ({"text": p["text"]} if p["level"] != "low" else {}) for p in parts]}
+    return {"name": name, "kind": doc["kind"], "exact_pages": doc["exact_pages"], "pages": len(doc["pages"]), "paged": doc["exact_pages"] or len(doc["pages"]) > 1, "words": total, "passages": len(parts),
+            "foreign": foreign, "share": share, "chapters": chapters, "measured": model()["measured"],
+            "parts": [{k: p[k] for k in ("chapter", "page", "words", "level", "percent", "sentences", "marks")} for p in parts]}
+
 
 
 # ------------------------------------------------------------------ background jobs

@@ -353,7 +353,7 @@ function drawThesis(out, r, id) {
 
 // ------------------------------------------------------------------ wording that resembles a language model
 const IZ_STEPS = [["wait", "Sıra bekleniyor"], ["read", "Paragraflar inceleniyor"]];
-const IZ_LEVEL = { high: "Belirgin iz", mid: "Belirsiz", low: "İz yok" };
+const IZ_LEVEL = { high: "Belirgin iz", mid: "Belirsiz", low: "Düşük" };
 
 function drawTraceForm(out, ids) {
   out.innerHTML = `<form class="tz-form" id="izForm">
@@ -362,7 +362,7 @@ function drawTraceForm(out, ids) {
           <ul class="iz-key">${Object.entries({ high: "Yapay zekâ metnine açıkça benziyor", mid: "İki yöne de yorulabilir", low: "Belirgin bir benzerlik görülmedi" }).map(([k, t]) => `<li class="${k}"><i aria-hidden="true"></i><b>${IZ_LEVEL[k]}</b><span>${t}</span></li>`).join("")}</ul></div>
         <button class="btn primary" type="submit">${icon("search")}Tezi incele</button></div></form>
     <section class="tz-what"><div><h2>Ne kadar güvenilir?</h2><p>Tek başına kanıt değildir. İnsan yazısı da işaretlenebilir, yapay zekâ metni de gözden kaçabilir. Sonucu taslaklar, notlar ve yazarla konuşarak değerlendir.</p><p>Yalnız Türkçe metinde çalışır. İntihal taraması yapmaz.</p></div>
-      <div><h2>Dosyana ne olur?</h2><p>İnceleme bu sunucuda yapılır; metin hiçbir yapay zekâ hizmetine gönderilmez ve diske yazılmaz. İşaretlenen paragraflar sonuçla birlikte iki saat bellekte durur, istersen hemen silebilirsin.</p></div></section>`;
+      <div><h2>Dosyana ne olur?</h2><p>İnceleme bu sunucuda yapılır; metin hiçbir yapay zekâ hizmetine gönderilmez ve diske yazılmaz. Sonucu metnin üstünde gösterebilmek için okunan metin iki saat bellekte durur, istersen hemen silebilirsin.</p></div></section>`;
   hydrateIcons(out);
   const form = $("#izForm"), chosen = tzPicker($("[data-iz-drop]", form));
   form.onsubmit = async (e) => {
@@ -379,26 +379,32 @@ function drawTraceForm(out, ids) {
 }
 
 function drawTrace(out, r, id) {
-  const page = (x) => `${r.exact_pages ? "" : "yaklaşık "}${r.kind === "pdf" ? "PDF sayfası" : "sayfa"} ${x.page}`;
-  const marked = r.parts.map((x, i) => ({ ...x, i })).filter((x) => x.level !== "low"), count = (k) => r.parts.filter((x) => x.level === k).length;
-  const head = r.share.high ? `Metnin yüzde ${r.share.high} kadarında belirgin iz var` : count("high") ? "Çok az yerde belirgin iz var" : "Belirgin bir iz bulunmadı";
-  out.innerHTML = `<section class="card tz-panel tz-sum"><header><div><h2>${head}</h2><p>${esc(r.name)}. ${fmtNum(r.passages)} paragraf, ${fmtNum(r.words)} kelime incelendi.${r.foreign ? ` Türkçe olmayan ${fmtNum(r.foreign)} parça atlandı.` : ""}</p></div>
+  const place = (x, i) => r.paged ? `${r.exact_pages ? "" : "yaklaşık "}${r.kind === "pdf" ? "PDF sayfası" : "sayfa"} ${x.page}` : `${i + 1}. paragraf`;
+  const count = (k) => r.parts.filter((x) => x.level === k).length, marked = r.parts.map((x, i) => [x, i]).filter(([x]) => x.level !== "low");
+  const body = (x) => x.sentences.map((t, i) => x.marks.includes(i) ? `<mark>${esc(t)}</mark>` : esc(t)).join(" ");
+  const pass = (x, i) => `<article class="iz-pass ${x.level}" id="iz-${i}" tabindex="-1"><div><b>%${x.percent}</b><span>${IZ_LEVEL[x.level]}</span><small>${place(x, i)}</small></div><p>${body(x)}</p></article>`;
+  out.innerHTML = `<section class="card tz-panel tz-sum"><header><div class="iz-head"><div class="iz-ring" role="img" aria-label="Belirgin iz yüzde ${r.share.high}, belirsiz yüzde ${r.share.mid}, düşük yüzde ${r.share.low}" style="--a:${r.share.high}%;--b:${r.share.high + r.share.mid}%"><b>%${r.share.high}</b></div>
+        <div><h2>${r.share.high ? "yapay zekâ izi" : "Belirgin yapay zekâ izi yok"}</h2><p>${esc(r.name)}. ${fmtNum(r.passages)} paragraf, ${fmtNum(r.words)} kelime incelendi.${r.foreign ? ` Türkçe olmayan ${fmtNum(r.foreign)} parça atlandı.` : ""}</p></div></div>
       <div class="st-bar"><button class="btn sm primary" type="button" data-iz-word>${icon("download")}Raporu indir</button><a class="btn sm" href="#/tez-kontrol?sekme=iz">${icon("refresh")}Yeni inceleme</a><button class="btn sm ghost" type="button" data-iz-del>${icon("trash")}Sonucu sil</button></div></header>
     <ul class="iz-sums">${["high", "mid", "low"].map((k) => `<li class="${k}"><i aria-hidden="true"></i><b>%${r.share[k]}</b><span>${IZ_LEVEL[k]}</span><small>${fmtNum(count(k))} paragraf</small></li>`).join("")}</ul>
-    <h3>Tezin haritası</h3><p class="faint">Her kutu bir paragraftır, soldan sağa okuma sırasıyla. İşaretli kutuya basınca metni açılır.</p>
-    ${r.chapters.map((c) => `<div class="iz-row"><span>${esc(c.title)}<small>${c.high ? `%${c.high} belirgin` : c.mid ? `%${c.mid} belirsiz` : "iz yok"}</small></span><div>${r.parts.map((x, i) => x.chapter !== c.title ? "" : x.level === "low" ? `<i class="low" title="${page(x)}"></i>` : `<button type="button" class="${x.level}" data-iz-go="${i}" aria-label="${IZ_LEVEL[x.level]}, ${page(x)}" title="${IZ_LEVEL[x.level]}, ${page(x)}"></button>`).join("")}</div></div>`).join("")}
-    <p class="iz-note">${icon("info")}<span><b>Bu sonuç tek başına kanıt değildir.</b> Denememizde insan yazısı her 100 paragraftan yaklaşık ${r.measured.false_high} tanesi yanlışlıkla “belirgin iz”, ${r.measured.false_any} tanesi en az “belirsiz” çıktı. Ayar eski makale metinleri ve Gemini yazılarıyla yapıldı; başka araçların yazdığı ya da elle düzeltilmiş metni gözden kaçırabilir.</span></p></section>
-  ${marked.length ? `<section class="card tz-panel iz-list"><h2>İşaretlenen paragraflar</h2>${marked.map((x) => `<details id="iz-${x.i}" class="${x.level}"><summary><i aria-hidden="true"></i><b>${IZ_LEVEL[x.level]}</b><span>${esc(x.chapter)}, ${page(x)}</span></summary><blockquote>${esc(x.text)}</blockquote></details>`).join("")}</section>` : ""}`;
+    <h3>Nerede?</h3><p class="faint">Her kutu bir paragraftır, içindeki sayı yapay zekâ metnine benzerlik yüzdesidir. Basınca metindeki yerine gider.</p>
+    ${r.chapters.map((c) => `<div class="iz-row"><span>${esc(c.title)}<small>${c.high ? `%${c.high} belirgin` : c.mid ? `%${c.mid} belirsiz` : "düşük"}</small></span><div>${r.parts.map((x, i) => x.chapter !== c.title ? "" : `<button type="button" class="${x.level}" data-iz-go="${i}" aria-label="Yüzde ${x.percent}, ${IZ_LEVEL[x.level]}, ${place(x, i)}">${x.percent}</button>`).join("")}</div></div>`).join("")}
+    <p class="iz-note">${icon("info")}<span><b>Bu sonuç tek başına kanıt değildir.</b> Denememizde insan yazısı her 100 paragraftan yaklaşık ${r.measured.false_high} tanesi yanlışlıkla “belirgin iz”, ${r.measured.false_any} tanesi en az “belirsiz” çıktı. Ayar eski makale metinleri ve Gemini yazılarıyla yapıldı; teknik rapor gibi başka türlerde yanılma payı daha yüksek olabilir, elle düzeltilmiş metin de gözden kaçabilir.</span></p></section>
+  <section class="card tz-panel iz-text" data-iz-text><header><div><h2>Metin</h2><p>Altı çizili cümleler, paragrafın yüzdesini en çok yükselten cümlelerdir.</p></div>${marked.length ? `<label class="iz-only"><input type="checkbox" data-iz-only><span>Yalnız işaretlenenler</span></label>` : ""}</header>
+    ${r.chapters.map((c) => `<div class="iz-chap ${c.high || c.mid ? "" : "low"}"><h3>${esc(c.title)}</h3>${r.parts.map((x, i) => x.chapter === c.title ? pass(x, i) : "").join("")}</div>`).join("")}</section>`;
   hydrateIcons(out);
+  const only = $("[data-iz-only]", out);
+  if (only) only.onchange = () => $("[data-iz-text]", out).classList.toggle("only", only.checked);
   out.onclick = async (e) => {
     const cell = e.target.closest("[data-iz-go]");
     if (cell) {
-      const row = $(`#iz-${cell.dataset.izGo}`);
-      row.open = true; row.scrollIntoView({ behavior: calmMotion() ? "auto" : "smooth", block: "center" }); $("summary", row).focus({ preventScroll: true });
+      const row = $(`#iz-${cell.dataset.izGo}`), only = $("[data-iz-only]", out);
+      if (only?.checked && row.classList.contains("low")) { only.checked = false; only.onchange(); }
+      row.scrollIntoView({ behavior: calmMotion() ? "auto" : "smooth", block: "center" }); row.focus({ preventScroll: true });
     } else if (e.target.closest("[data-iz-word]")) {
-      saveDocx(`Yapay zekâ izi raporu ${r.name.replace(/\.\w+$/, "")}`, [{ h: 1, text: `Yapay zekâ izi raporu: ${r.name}` }, { text: `${r.passages} paragraf, ${r.words} kelime. Belirgin iz %${r.share.high}, belirsiz %${r.share.mid}, iz yok %${r.share.low}.` },
+      saveDocx(`Yapay zekâ izi raporu ${r.name.replace(/\.\w+$/, "")}`, [{ h: 1, text: `Yapay zekâ izi raporu: ${r.name}` }, { text: `${r.passages} paragraf, ${r.words} kelime. Belirgin iz %${r.share.high}, belirsiz %${r.share.mid}, düşük %${r.share.low}.` },
         { text: `Bu sonuç tek başına kanıt değildir. Denemede insan yazısı her 100 paragraftan yaklaşık ${r.measured.false_high} tanesi yanlışlıkla belirgin iz olarak işaretlendi.` }, { h: 2, text: "Bölümler" }, ...r.chapters.map((c) => ({ text: `${c.title}: belirgin %${c.high}, belirsiz %${c.mid}` })),
-        ...(marked.length ? [{ h: 2, text: "İşaretlenen paragraflar" }, ...marked.map((x) => ({ text: `[${IZ_LEVEL[x.level]}] ${x.chapter}, ${page(x)}: ${x.text}` }))] : [])]);
+        ...(marked.length ? [{ h: 2, text: "İşaretlenen paragraflar" }, ...marked.map(([x, i]) => ({ text: `[%${x.percent}, ${IZ_LEVEL[x.level]}] ${x.chapter}, ${place(x, i)}: ${x.sentences.join(" ")}` }))] : [])]);
     } else if (e.target.closest("[data-iz-del]")) {
       try { await api(`/api/ai-trace/${encodeURIComponent(id)}`, { method: "DELETE" }); toast("Sonuç silindi."); location.hash = "#/tez-kontrol?sekme=iz"; } catch (err) { toast(esc(err.message)); }
     }
