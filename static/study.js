@@ -196,21 +196,88 @@ const TZ_GROUPS = [["bolumler", "layers", "Bölümler ve sayfalar"], ["dagilim",
 const TZ_STATE = { miss: ["Düzelt", "x"], check: ["Bak", "info"], ok: ["Tamam", "check"] };
 const tzSize = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`;
 
+// Two checks on one page. Both panes stay in the document, so a running check or a chosen file is not lost on a tab change.
 async function viewThesis(params) {
-  const id = params.get("id") || "";
-  setCrumbs([{ label: "Ana sayfa", href: "#/" }, id ? { label: "Tez kontrol", href: "#/tez-kontrol" } : { label: "Tez kontrol" }]);
-  setView(`<div class="section-head"><div><h1>Tez kontrol</h1><p>Yüksek lisans ya da doktora tezini yükle; eksik bölümler, bölüm dağılımı, kaynakça ve içerik kontrol edilsin.</p></div></div><div class="st-page" id="tzOut"></div>`);
-  const out = $("#tzOut"), hash = location.hash, active = () => out.isConnected && location.hash === hash;
-  if (!id) { drawThesisForm(out); return; }
-  const steps = (stage) => { out.innerHTML = `<div class="card st-wait">${studySteps(TZ_STEPS, stage)}<p>Uzun tezlerde birkaç dakika sürebilir. Bu sayfa açık kalsın.</p></div>`; hydrateIcons(out); };
-  steps("read");
-  let shown = "read", r;
-  try { r = await studyPoll(`/api/thesis-check/${encodeURIComponent(id)}`, active, (stage) => { if (stage !== shown) { shown = stage; steps(stage); } }); }
-  catch (e) { if (active()) { out.innerHTML = `<div class="card">${emptyState("file", "Kontrol sonucu yok", esc(e.message), `<a class="btn sm primary" href="#/tez-kontrol">Tezi yükle</a>`)}</div>`; hydrateIcons(out); } return; }
-  if (r && active()) drawThesis(out, r, id);
+  const tab = params.get("sekme") === "iz" ? "iz" : "yapi", ids = { yapi: params.get("id") || "", iz: params.get("iz") || "" };
+  setCrumbs([{ label: "Ana sayfa", href: "#/" }, ids[tab] ? { label: "Tez kontrol", href: "#/tez-kontrol" } : { label: "Tez kontrol" }]);
+  setView(`<div class="section-head"><div><h1>Tez kontrol</h1><p>Yüksek lisans ya da doktora tezinin eksiklerini bul, yapay zekâ metnine benzeyen paragrafları gör.</p></div></div>
+    <div class="tzt-bar" role="tablist" aria-label="Kontrol türü">${[["yapi", "filecheck", "Yapı kontrolü"], ["iz", "sparkle", "Yapay zekâ izi"]].map(([k, ic, l]) => `<button type="button" role="tab" id="tzt-${k}" aria-controls="tzp-${k}" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}" data-tzt="${k}">${icon(ic)}<span>${l}</span></button>`).join("")}</div>
+    <div class="tzt-stage"><div class="st-page" id="tzp-yapi" role="tabpanel" aria-labelledby="tzt-yapi" ${tab === "yapi" ? "" : "hidden"}></div><div class="st-page" id="tzp-iz" role="tabpanel" aria-labelledby="tzt-iz" ${tab === "iz" ? "" : "hidden"}></div></div>`);
+  const bar = $(".tzt-bar"), stage = $(".tzt-stage");
+  hydrateIcons(bar);
+  let now = tab;
+  const open = (key) => {
+    if (key === now) return;
+    const old = $(`#tzp-${now}`), next = $(`#tzp-${key}`), forward = key === "iz";
+    now = key;
+    $$("[data-tzt]", bar).forEach((b) => { const on = b.dataset.tzt === key; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
+    history.replaceState(history.state, "", thesisHash(ids, key));
+    tzScan(stage, old, next, forward);
+  };
+  bar.onclick = (e) => { const b = e.target.closest("[data-tzt]"); if (b) open(b.dataset.tzt); };
+  bar.onkeydown = (e) => { if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return; e.preventDefault(); open(now === "iz" ? "yapi" : "iz"); $(`[data-tzt="${now}"]`, bar).focus(); };
+  thesisPane($("#tzp-yapi"), ids.yapi, { url: "/api/thesis-check/", steps: TZ_STEPS, first: "read", note: "Uzun tezlerde birkaç dakika sürebilir. Bu sayfa açık kalsın.", again: "#/tez-kontrol", form: (el) => drawThesisForm(el, ids), draw: drawThesis });
+  thesisPane($("#tzp-iz"), ids.iz, { url: "/api/ai-trace/", steps: IZ_STEPS, first: "wait", note: "Tezler sırayla incelenir. Bu sayfa açık kalsın.", again: "#/tez-kontrol?sekme=iz", form: (el) => drawTraceForm(el, ids), draw: drawTrace });
+}
+const thesisHash = (ids, tab) => {
+  const q = new URLSearchParams(Object.entries({ id: ids.yapi, iz: ids.iz, sekme: tab === "iz" ? "iz" : "" }).filter(([, v]) => v)).toString();
+  return `#/tez-kontrol${q ? `?${q}` : ""}`;
+};
+
+// A scanner line crosses the page; behind it the other pane appears.
+function tzScan(stage, old, next, forward) {
+  stage._end?.();
+  next.hidden = false;
+  if (calmMotion()) { old.hidden = true; return; }
+  const line = document.createElement("i"), from = old.offsetHeight;
+  line.className = "tzt-line"; line.setAttribute("aria-hidden", "true");
+  old.classList.add("leaving"); old.inert = true;
+  stage.append(line);
+  const time = { duration: 720, easing: "cubic-bezier(.65,0,.25,1)", fill: "both" }, wide = stage.clientWidth, to = next.offsetHeight;
+  const runs = [
+    next.animate([{ clipPath: forward ? "inset(0 100% 0 0)" : "inset(0 0 0 100%)" }, { clipPath: "inset(0 0 0 0)" }], time),
+    old.animate([{ clipPath: "inset(0 0 0 0)", opacity: 1 }, { clipPath: forward ? "inset(0 0 0 100%)" : "inset(0 100% 0 0)", opacity: .35 }], time),
+    line.animate([{ transform: `translateX(${forward ? 0 : wide}px)`, opacity: 0 }, { opacity: 1, offset: .08 }, { opacity: 1, offset: .9 }, { transform: `translateX(${forward ? wide : 0}px)`, opacity: 0 }], time),
+    stage.animate([{ height: `${from}px` }, { height: `${to}px` }], time),
+  ];
+  const end = () => { if (stage._end !== end) return; stage._end = null; runs.forEach((a) => a.cancel()); line.remove(); old.classList.remove("leaving"); old.inert = false; old.hidden = true; };
+  stage._end = end;
+  runs[0].finished.then(end, () => {});
 }
 
-function drawThesisForm(out) {
+async function thesisPane(out, id, o) {
+  if (!id) { o.form(out); return; }
+  const steps = (stage) => { out.innerHTML = `<div class="card st-wait">${studySteps(o.steps, stage)}<p>${o.note}</p></div>`; hydrateIcons(out); };
+  steps(o.first);
+  let shown = o.first, r;
+  try { r = await studyPoll(`${o.url}${encodeURIComponent(id)}`, () => out.isConnected, (stage) => { if (stage !== shown) { shown = stage; steps(stage); } }); }
+  catch (e) { if (out.isConnected) { out.innerHTML = `<div class="card">${emptyState("file", "Kontrol sonucu yok", esc(e.message), `<a class="btn sm primary" href="${o.again}">Tezi yükle</a>`)}</div>`; hydrateIcons(out); } return; }
+  if (r && out.isConnected) o.draw(out, r, id);
+}
+
+// The drop area shared by both forms. Returns a function that gives the chosen file.
+const tzFits = (f) => {
+  if (!/\.(pdf|docx)$/i.test(f.name)) { toast("Yalnız PDF ya da .docx dosyası yüklenebilir."); return false; }
+  if (f.size > 40e6) { toast("Dosya 40 MB'tan büyük; resimleri küçültüp yeniden kaydet."); return false; }
+  return true;
+};
+function tzPicker(drop) {
+  const file = $("input[type=file]", drop);
+  let chosen = null;
+  const take = (f) => {
+    if (!f || !tzFits(f)) return;
+    chosen = f; drop.classList.add("has");
+    $("b", drop).textContent = f.name; $("small", drop).textContent = `${tzSize(f.size)}. Değiştirmek için yeniden seç.`;
+  };
+  file.onchange = () => take(file.files[0]);
+  ["dragenter", "dragover"].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", (e) => take(e.dataTransfer.files[0]));
+  return () => chosen;
+}
+const tzSend = (url, f) => api(url, { method: "POST", body: f, headers: { "Content-Type": "application/octet-stream" } });
+
+function drawThesisForm(out, ids) {
   out.innerHTML = `<form class="tz-form" id="tzForm">
       <label class="tz-drop" data-tz-drop><input type="file" accept=".pdf,.docx" data-tz-file><span class="tz-sheet" aria-hidden="true">${icon("file")}</span><b data-tz-name>Tezini buraya bırak ya da seç</b><small data-tz-info>PDF ya da Word (.docx), en çok 40 MB</small></label>
       <div class="tz-side"><fieldset><legend>Hangi tez?</legend><div class="tz-levels">${[["yl", "Yüksek lisans", "Yönteme hâkimiyet, soru ile bulgunun uyumu"], ["dr", "Doktora", "Bunlara ek olarak özgün katkı ve kuramsal derinlik"]].map(([k, l, s], i) => `<label><input type="radio" name="tzLevel" value="${k}" ${i ? "" : "checked"}><span><b>${l}</b><small>${s}</small></span></label>`).join("")}</div></fieldset>
@@ -220,37 +287,24 @@ function drawThesisForm(out) {
     <section class="tz-what"><div><h2>Neye bakılır?</h2><ul><li>Olması gereken bölümler ve sayfalar</li><li>Bölümlerin uzunluğu ve birbirine oranı</li><li>Metindeki atıfların kaynakçayla eşleşmesi, geri çekilmiş yayınlar</li><li>Metinde anılmayan tablo ve şekiller</li><li>Amaç, yöntem, bulgu ve sonucun tutarlılığı</li></ul></div>
       <div><h2>Dosyana ne olur?</h2><p>Dosya diske kaydedilmez, kontrol bitince metni bellekten silinir. Sonuç iki saat açık kalır; istersen hemen silebilirsin. Kaynakça kayıtları doğrulama için Crossref'te aranır.</p><p>Bu bir intihal taraması değildir ve jüri ya da enstitü onayının yerine geçmez.</p></div></section>`;
   hydrateIcons(out);
-  const form = $("#tzForm"), drop = $("[data-tz-drop]", form), file = $("[data-tz-file]", form), guide = $("[data-tz-guide]", form);
-  let thesis = null;
+  const form = $("#tzForm"), drop = $("[data-tz-drop]", form), guide = $("[data-tz-guide]", form);
+  const thesisFile = tzPicker(drop);
   api("/api/thesis-check/info", { quiet: true }).then((d) => {
     if (!form.isConnected) return;
     if (d.provider) { $("[data-tz-provider]", form).textContent = `Açıkken tezin metni ${d.provider} hizmetine gönderilir. Kapatırsan yalnız sayılabilen kurallara bakılır.`; return; }
     const box = $("[data-tz-ai]", form); box.checked = false; box.disabled = true; $("[data-tz-provider]", form).textContent = "Ayarlar'da yapay zekâ anahtarı yok; yalnız sayılabilen kurallara bakılır.";
   }).catch(() => {});
-  const fits = (f) => {
-    if (!/\.(pdf|docx)$/i.test(f.name)) { toast("Yalnız PDF ya da .docx dosyası yüklenebilir."); return false; }
-    if (f.size > 40e6) { toast("Dosya 40 MB'tan büyük; resimleri küçültüp yeniden kaydet."); return false; }
-    return true;
-  };
-  const take = (f) => {
-    if (!f || !fits(f)) return;
-    thesis = f; drop.classList.add("has");
-    $("[data-tz-name]", form).textContent = f.name; $("[data-tz-info]", form).textContent = `${tzSize(f.size)}. Değiştirmek için yeniden seç.`;
-  };
-  file.onchange = () => take(file.files[0]);
-  guide.onchange = () => { const f = guide.files[0]; if (f && !fits(f)) guide.value = ""; $("[data-tz-guide-name]", form).textContent = guide.files[0]?.name || "Okulunun tez yazım kılavuzu"; };
-  ["dragenter", "dragover"].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.add("over"); }));
-  ["dragleave", "drop"].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
-  drop.addEventListener("drop", (e) => take(e.dataTransfer.files[0]));
+  guide.onchange = () => { const f = guide.files[0]; if (f && !tzFits(f)) guide.value = ""; $("[data-tz-guide-name]", form).textContent = guide.files[0]?.name || "Okulunun tez yazım kılavuzu"; };
   form.onsubmit = async (e) => {
     e.preventDefault();
+    const thesis = thesisFile();
     if (!thesis) { toast("Önce tezini seç."); return; }
-    const btn = $("[type=submit]", form), label = btn.innerHTML, send = (url, f) => api(url, { method: "POST", body: f, headers: { "Content-Type": "application/octet-stream" } });
+    const btn = $("[type=submit]", form), label = btn.innerHTML, send = tzSend;
     btn.disabled = true; btn.textContent = "Yükleniyor…";
     try {
       const g = guide.files[0] ? (await send(`/api/thesis-check/guide?name=${encodeURIComponent(guide.files[0].name)}`, guide.files[0])).id : "";
       const job = await send(`/api/thesis-check?name=${encodeURIComponent(thesis.name)}&level=${form.elements.tzLevel.value}&guide=${g}&ai=${$("[data-tz-ai]", form).checked}`, thesis);
-      if (form.isConnected) location.hash = `#/tez-kontrol?id=${job.id}`;
+      if (form.isConnected) location.hash = thesisHash({ ...ids, yapi: job.id }, "yapi");
     } catch (err) { toast(esc(err.message)); btn.disabled = false; btn.innerHTML = label; hydrateIcons(btn); }
   };
 }
@@ -293,6 +347,60 @@ function drawThesis(out, r, id) {
         ...TZ_GROUPS.flatMap(([k, , l]) => r.groups[k].length ? [{ h: 2, text: l }, ...r.groups[k].map((x) => ({ text: `[${TZ_STATE[x.status][0]}] ${x.title}${x.page ? ` (${page(x)})` : ""}${x.detail ? `. ${x.detail}` : ""}${x.quote ? ` Alıntı: “${x.quote}”` : ""}${x.fix ? ` Öneri: ${x.fix}` : ""}` }))] : [])]);
     } else if (e.target.closest("[data-tz-del]")) {
       try { await api(`/api/thesis-check/${encodeURIComponent(id)}`, { method: "DELETE" }); toast("Sonuç silindi."); location.hash = "#/tez-kontrol"; } catch (err) { toast(esc(err.message)); }
+    }
+  };
+}
+
+// ------------------------------------------------------------------ wording that resembles a language model
+const IZ_STEPS = [["wait", "Sıra bekleniyor"], ["read", "Paragraflar inceleniyor"]];
+const IZ_LEVEL = { high: "Belirgin iz", mid: "Belirsiz", low: "İz yok" };
+
+function drawTraceForm(out, ids) {
+  out.innerHTML = `<form class="tz-form" id="izForm">
+      <label class="tz-drop" data-iz-drop><input type="file" accept=".pdf,.docx"><span class="tz-sheet" aria-hidden="true">${icon("sparkle")}</span><b>Tezini buraya bırak ya da seç</b><small>PDF ya da Word (.docx), en çok 40 MB</small></label>
+      <div class="tz-side iz-side"><div><h2>Paragraf paragraf bakılır</h2><p>Tez 120-250 kelimelik parçalara ayrılır. Her parçanın dili, yapay zekâ metinlerine ne kadar benzediğine göre işaretlenir.</p>
+          <ul class="iz-key">${Object.entries({ high: "Yapay zekâ metnine açıkça benziyor", mid: "İki yöne de yorulabilir", low: "Belirgin bir benzerlik görülmedi" }).map(([k, t]) => `<li class="${k}"><i aria-hidden="true"></i><b>${IZ_LEVEL[k]}</b><span>${t}</span></li>`).join("")}</ul></div>
+        <button class="btn primary" type="submit">${icon("search")}Tezi incele</button></div></form>
+    <section class="tz-what"><div><h2>Ne kadar güvenilir?</h2><p>Tek başına kanıt değildir. İnsan yazısı da işaretlenebilir, yapay zekâ metni de gözden kaçabilir. Sonucu taslaklar, notlar ve yazarla konuşarak değerlendir.</p><p>Yalnız Türkçe metinde çalışır. İntihal taraması yapmaz.</p></div>
+      <div><h2>Dosyana ne olur?</h2><p>İnceleme bu sunucuda yapılır; metin hiçbir yapay zekâ hizmetine gönderilmez ve diske yazılmaz. İşaretlenen paragraflar sonuçla birlikte iki saat bellekte durur, istersen hemen silebilirsin.</p></div></section>`;
+  hydrateIcons(out);
+  const form = $("#izForm"), chosen = tzPicker($("[data-iz-drop]", form));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const file = chosen();
+    if (!file) { toast("Önce tezini seç."); return; }
+    const btn = $("[type=submit]", form), label = btn.innerHTML;
+    btn.disabled = true; btn.textContent = "Yükleniyor…";
+    try {
+      const job = await tzSend(`/api/ai-trace?name=${encodeURIComponent(file.name)}`, file);
+      if (form.isConnected) location.hash = thesisHash({ ...ids, iz: job.id }, "iz");
+    } catch (err) { toast(esc(err.message)); btn.disabled = false; btn.innerHTML = label; hydrateIcons(btn); }
+  };
+}
+
+function drawTrace(out, r, id) {
+  const page = (x) => `${r.exact_pages ? "" : "yaklaşık "}${r.kind === "pdf" ? "PDF sayfası" : "sayfa"} ${x.page}`;
+  const marked = r.parts.map((x, i) => ({ ...x, i })).filter((x) => x.level !== "low"), count = (k) => r.parts.filter((x) => x.level === k).length;
+  const head = r.share.high ? `Metnin yüzde ${r.share.high} kadarında belirgin iz var` : count("high") ? "Çok az yerde belirgin iz var" : "Belirgin bir iz bulunmadı";
+  out.innerHTML = `<section class="card tz-panel tz-sum"><header><div><h2>${head}</h2><p>${esc(r.name)}. ${fmtNum(r.passages)} paragraf, ${fmtNum(r.words)} kelime incelendi.${r.foreign ? ` Türkçe olmayan ${fmtNum(r.foreign)} parça atlandı.` : ""}</p></div>
+      <div class="st-bar"><button class="btn sm primary" type="button" data-iz-word>${icon("download")}Raporu indir</button><a class="btn sm" href="#/tez-kontrol?sekme=iz">${icon("refresh")}Yeni inceleme</a><button class="btn sm ghost" type="button" data-iz-del>${icon("trash")}Sonucu sil</button></div></header>
+    <ul class="iz-sums">${["high", "mid", "low"].map((k) => `<li class="${k}"><i aria-hidden="true"></i><b>%${r.share[k]}</b><span>${IZ_LEVEL[k]}</span><small>${fmtNum(count(k))} paragraf</small></li>`).join("")}</ul>
+    <h3>Tezin haritası</h3><p class="faint">Her kutu bir paragraftır, soldan sağa okuma sırasıyla. İşaretli kutuya basınca metni açılır.</p>
+    ${r.chapters.map((c) => `<div class="iz-row"><span>${esc(c.title)}<small>${c.high ? `%${c.high} belirgin` : c.mid ? `%${c.mid} belirsiz` : "iz yok"}</small></span><div>${r.parts.map((x, i) => x.chapter !== c.title ? "" : x.level === "low" ? `<i class="low" title="${page(x)}"></i>` : `<button type="button" class="${x.level}" data-iz-go="${i}" aria-label="${IZ_LEVEL[x.level]}, ${page(x)}" title="${IZ_LEVEL[x.level]}, ${page(x)}"></button>`).join("")}</div></div>`).join("")}
+    <p class="iz-note">${icon("info")}<span><b>Bu sonuç tek başına kanıt değildir.</b> Denememizde insan yazısı her 100 paragraftan yaklaşık ${r.measured.false_high} tanesi yanlışlıkla “belirgin iz”, ${r.measured.false_any} tanesi en az “belirsiz” çıktı. Ayar eski makale metinleri ve Gemini yazılarıyla yapıldı; başka araçların yazdığı ya da elle düzeltilmiş metni gözden kaçırabilir.</span></p></section>
+  ${marked.length ? `<section class="card tz-panel iz-list"><h2>İşaretlenen paragraflar</h2>${marked.map((x) => `<details id="iz-${x.i}" class="${x.level}"><summary><i aria-hidden="true"></i><b>${IZ_LEVEL[x.level]}</b><span>${esc(x.chapter)}, ${page(x)}</span></summary><blockquote>${esc(x.text)}</blockquote></details>`).join("")}</section>` : ""}`;
+  hydrateIcons(out);
+  out.onclick = async (e) => {
+    const cell = e.target.closest("[data-iz-go]");
+    if (cell) {
+      const row = $(`#iz-${cell.dataset.izGo}`);
+      row.open = true; row.scrollIntoView({ behavior: calmMotion() ? "auto" : "smooth", block: "center" }); $("summary", row).focus({ preventScroll: true });
+    } else if (e.target.closest("[data-iz-word]")) {
+      saveDocx(`Yapay zekâ izi raporu ${r.name.replace(/\.\w+$/, "")}`, [{ h: 1, text: `Yapay zekâ izi raporu: ${r.name}` }, { text: `${r.passages} paragraf, ${r.words} kelime. Belirgin iz %${r.share.high}, belirsiz %${r.share.mid}, iz yok %${r.share.low}.` },
+        { text: `Bu sonuç tek başına kanıt değildir. Denemede insan yazısı her 100 paragraftan yaklaşık ${r.measured.false_high} tanesi yanlışlıkla belirgin iz olarak işaretlendi.` }, { h: 2, text: "Bölümler" }, ...r.chapters.map((c) => ({ text: `${c.title}: belirgin %${c.high}, belirsiz %${c.mid}` })),
+        ...(marked.length ? [{ h: 2, text: "İşaretlenen paragraflar" }, ...marked.map((x) => ({ text: `[${IZ_LEVEL[x.level]}] ${x.chapter}, ${page(x)}: ${x.text}` }))] : [])]);
+    } else if (e.target.closest("[data-iz-del]")) {
+      try { await api(`/api/ai-trace/${encodeURIComponent(id)}`, { method: "DELETE" }); toast("Sonuç silindi."); location.hash = "#/tez-kontrol?sekme=iz"; } catch (err) { toast(esc(err.message)); }
     }
   };
 }

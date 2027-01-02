@@ -33,7 +33,7 @@ window.HomeCards = (() => {
           pair("Ada Örnek","Ege Kurgu")+line(1,"file","Önceki ortak yayın","Yok")+line(3,"partners","Ortak konu","Akıllı lens")],
         ["Hakem bulma","Makalenizin konusuna uygun hakem adaylarını görün. Yazarlar aday listesinden çıkarılır.","hakem",4,"ref",
           line(0,"book","Makale · Tıbbi tanı")+line(1,"user","Ada Örnek","Yazar","iz-remove")+line(2,"user","Ege Kurgu","Aday")+line(4,"check","Hakem önerisi","Ege Kurgu")],
-        ["Tez kontrolü","Eksik bölümleri, tablo numaralarındaki atlamaları ve kaynakçada bulunmayan atıfları belirleyin.","tez-kontrol",4,"scan",
+        ["Tez kontrolü","Eksik bölümleri, kaynakçada bulunmayan atıfları ve yapay zekâ metnine benzeyen paragrafları belirleyin.","tez-kontrol",4,"scan",
           line(0,"file","Tez taslağı")+rows("search",[["Eksik bölüm","Yöntem"],["Atlanan numara","Tablo 2"],["Kaynakçada yok","[7]"]])],
         ["Dergi önerileri","Makalenizin konusuyla dergilerin yayın kapsamını yan yana inceleyin.","",4,"journal",
           typed("Makale · Optik tanı")+line(1,"book","Örnek Optik","Optik")+line(2,"book","Kurgu Tıp","Tanı")+line(4,"check","Örnek Tıbbi Optik","Optik ve tanı")]

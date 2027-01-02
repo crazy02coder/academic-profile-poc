@@ -297,7 +297,52 @@ div.tg-row.st-thesis {cursor:default}
 .tz-fine .tz-item {padding:11px 0}
 .tz-plain {display:grid;gap:10px;margin:12px 0 0;padding-left:18px;color:var(--text-2);font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
 
+/* Two thesis checks: a scanner line crosses the page when the tab changes. */
+.tzt-bar {display:flex;gap:30px;margin-top:22px;border-bottom:1px solid var(--line)}
+.tzt-bar button {position:relative;display:flex;align-items:center;gap:10px;min-height:52px;padding:0 2px;border:0;background:none;color:var(--muted);font:600 17px/1.2 var(--font-display);cursor:pointer;transition:color .2s}
+.tzt-bar button::after {content:"";position:absolute;inset:auto 0 -1px;height:3px;border-radius:3px 3px 0 0;background:var(--brand);transform:scaleX(0);transform-origin:right;transition:transform .45s cubic-bezier(.65,0,.25,1)}
+.tzt-bar [aria-selected=true] {color:var(--text)}
+.tzt-bar [aria-selected=true]::after {transform:none;transform-origin:left}
+.tzt-bar button:focus-visible {outline:3px solid var(--glow);outline-offset:2px;border-radius:8px}
+.tzt-bar svg {display:block;width:20px;height:20px}
+.tzt-stage {position:relative}
+.tzt-stage>[hidden] {display:none}
+.tzt-stage>.leaving {position:absolute;inset:0 0 auto;pointer-events:none}
+.tzt-line {position:absolute;z-index:3;top:0;bottom:0;left:-1px;width:2px;background:var(--brand);box-shadow:0 0 22px 5px var(--brand);pointer-events:none}
+.iz-side h2 {margin:0 0 10px;font:600 23px/1.3 var(--font-display)}
+.iz-side p {margin:0;color:var(--text-2);font-size:15px;line-height:1.6}
+.iz-key,.iz-sums {margin:20px 0 0;padding:0;list-style:none}
+.iz-key li {display:grid;grid-template-columns:16px 104px minmax(0,1fr);align-items:baseline;gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:14.5px}
+.iz-key span {color:var(--muted)}
+:is(.iz-key li,.iz-sums li,.iz-list summary)>i {width:14px;height:14px;border-radius:4px}
+:is(.iz-key,.iz-sums,.iz-list) .high>i,.iz-list .high>summary>i,.iz-row .high {background:var(--err)}
+:is(.iz-key,.iz-sums) .mid>i,.iz-list .mid>summary>i,.iz-row .mid {background:repeating-linear-gradient(135deg,#d08a17 0 4px,#efb95a 4px 7px)}
+:is(.iz-key,.iz-sums) .low>i,.iz-row .low {background:var(--line-2)}
+.iz-sums {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.iz-sums li {display:grid;grid-template-columns:14px minmax(0,1fr);align-items:center;gap:2px 10px;padding-top:14px;border-top:1px solid var(--line)}
+.iz-sums b {font:600 32px/1.1 var(--font-display);font-variant-numeric:tabular-nums}
+.iz-sums :is(span,small) {grid-column:2;font-size:14px}
+.iz-sums small {color:var(--muted)}
+.iz-row {display:grid;grid-template-columns:minmax(0,26%) minmax(0,1fr);gap:20px;padding:13px 0;border-top:1px solid var(--line)}
+.iz-row>span {font-size:14px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.iz-row small {display:block;margin-top:3px;color:var(--muted);font-weight:400}
+.iz-row>div {display:flex;flex-wrap:wrap;gap:5px;align-content:flex-start}
+.iz-row>div>* {width:24px;height:24px;padding:0;border:0;border-radius:6px}
+.iz-row button {cursor:pointer;transition:transform .15s}
+.iz-row button:focus-visible,.iz-list summary:focus-visible {outline:3px solid var(--brand);outline-offset:2px}
+.tz-panel>.iz-note {display:flex;gap:12px;margin:24px 0 0;padding:16px 18px;border-radius:14px;background:var(--surface-2);color:var(--text-2)}
+.iz-note svg {display:block;flex:none;width:20px;height:20px;color:var(--primary)}
+#view .iz-list {margin-top:18px}
+.iz-list details {border-top:1px solid var(--line)}
+.iz-list summary {display:flex;align-items:center;gap:11px;min-height:50px;padding:8px 0;cursor:pointer;list-style:none;font-size:14.5px}
+.iz-list summary::-webkit-details-marker {display:none}
+.iz-list summary>i {flex:none}
+.iz-list summary b {flex:none;min-width:96px}
+.iz-list summary span {min-width:0;color:var(--muted);overflow-wrap:anywhere}
+.iz-list blockquote {max-width:76ch;margin:2px 0 20px 25px;color:var(--text-2);font:500 16.5px/1.65 var(--font-display);overflow-wrap:anywhere}
+
 @media(hover:hover) {
+  .iz-row button:hover {transform:scale(1.18)}
   .pill-nav button:not([aria-pressed=true]):hover {border-color:var(--brand);color:var(--text)}
   .sn-nav :is(a,button):not([aria-current=page],[aria-pressed=true]):hover {background:var(--surface-3);color:var(--text)}
   .tg-row:is(a,button):hover {background:var(--surface-2)}
@@ -312,6 +357,10 @@ div.tg-row.st-thesis {cursor:default}
   .st-steps {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @container (max-width:640px) {
+  .iz-row {grid-template-columns:minmax(0,1fr);gap:9px}
+  .iz-key li {grid-template-columns:16px minmax(0,1fr)}
+  .iz-key span {grid-column:2}
+  .iz-sums b {font-size:25px}
   .fd-ask {padding:22px 18px 16px}
   .fd-bar {padding:16px 18px 18px}
   .fd-extra {padding:0 18px 16px}
@@ -348,7 +397,7 @@ div.tg-row.st-thesis {cursor:default}
   .sn-nav {display:flex;overflow-x:auto;scrollbar-width:none}
   .sn-nav :is(a,button) {width:auto;flex:none;white-space:nowrap}
 }
-@media(prefers-reduced-motion:reduce) {.sn-nav :is(a,button),.pill-nav button,.tg-row,.tg-row>i[data-icon],.fd-examples button,.tz-sheet {transition:none}}
+@media(prefers-reduced-motion:reduce) {.tzt-bar button,.tzt-bar button::after,.iz-row button {transition:none}.sn-nav :is(a,button),.pill-nav button,.tg-row,.tg-row>i[data-icon],.fd-examples button,.tz-sheet {transition:none}}
 
 /* CV against a job posting, in a dialog */
 .cv-modal .cv-form {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin:0}

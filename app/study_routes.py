@@ -1,4 +1,4 @@
-"""Endpoints of the literature review, the thesis check and the CV comparison. The first two run as background jobs that the page polls."""
+"""Endpoints of the literature review, the two thesis checks and the CV comparison. All but the last run as background jobs that the page polls."""
 from __future__ import annotations
 
 import base64
@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import ai_settings, cv_match, literature, thesis_check
+from . import ai_settings, ai_trace, cv_match, literature, thesis_check
 
 router = APIRouter(prefix="/api")
 
@@ -83,6 +83,28 @@ async def thesis_status(key: str):
 @router.delete("/thesis-check/{key}")
 async def thesis_delete(key: str):
     return {"deleted": thesis_check.remove(key)}
+
+
+@router.post("/ai-trace")
+async def trace_start(request: Request, name: str = ""):
+    raw = await _body(request)
+    try:
+        return ai_trace.public(ai_trace.start(name[:160], raw))
+    except thesis_check.ThesisError as exc:
+        raise HTTPException(429, str(exc)) from exc
+
+
+@router.get("/ai-trace/{key}")
+async def trace_status(key: str):
+    job = ai_trace.JOBS.get(key)
+    if not job:
+        raise HTTPException(404, "Bu incelemenin sonucu artık durmuyor; tezi yeniden yükle.")
+    return ai_trace.public(job)
+
+
+@router.delete("/ai-trace/{key}")
+async def trace_delete(key: str):
+    return {"deleted": ai_trace.remove(key)}
 
 
 class CvIn(BaseModel):

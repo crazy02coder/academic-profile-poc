@@ -275,6 +275,8 @@
     { sel: ".tz-guide", side: "left", title: "Okul kılavuzu", text: "Enstitünüzün yazım kılavuzunu da eklerseniz biçim kuralları onunla karşılaştırılır." },
     { sel: ".tz-ai", side: "left", title: "Yapay zekâ incelemesi", text: "Açıkken içerik de okunur. Kapatırsanız yalnızca sayılabilen kurallara bakılır ve metin yapay zekâya gitmez." },
 
+    { sel: "#tzt-iz", side: "bottom", title: "Yapay zekâ izi", text: "Tezdeki paragrafların yapay zekâ metnine ne kadar benzediğini gösterir. Metin bu sunucudan dışarı çıkmaz; sonuç tek başına kanıt değildir." },
+
     { pre: go("#/karsilastir"), sel: "#cmpPick", must: true, wait: 6000, side: "bottom", title: "Karşılaştır", text: "Üniversite, akademisyen ya da firma ekleyin; en az iki, en çok altı seçim yapılır. Sonuç grafik ve tabloda yan yana gelir." },
 
     { pre: go("#/kutuphane"), sel: ".section-head", must: true, side: "bottom", title: "Kütüphanem", text: "Yıldızladığınız ve favorilere eklediğiniz her şey burada toplanır." },
