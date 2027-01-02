@@ -155,7 +155,8 @@ def passages(doc: dict, tree: dict) -> tuple[list[dict], int]:
             while run < half and cut < len(rows) - 1:
                 run += len(rows[cut][0].split())
                 cut += 1
-            groups += [rows[:cut], rows[cut:]]
+            halves = [rows[:cut], rows[cut:]]
+            groups += halves if all(sum(len(x.split()) for x, _ in h) >= LEAST for h in halves) else [rows]
         for rows in groups:
             words = sum(len(s.split()) for s, _ in rows)
             if words < LEAST:
